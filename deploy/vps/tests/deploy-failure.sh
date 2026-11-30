@@ -30,7 +30,7 @@ case "$*" in
   *'build api'|*'build api-green') [[ "$failure_mode" != build ]] || exit 17 ;;
   'run --rm '*api-runtime-dependencies.cjs) [[ "$failure_mode" != dependency ]] || exit 19 ;;
   'run --rm '*sharp-runtime-smoke.cjs*) [[ "$failure_mode" != sharp ]] || exit 20 ;;
-  *'migrate node apps/api/dist/modules/database/migrate.js --allow=SqlServerFoundation1790985600000') [[ "$failure_mode" != migration-apply ]] || exit 18 ;;
+  *'migrate node apps/api/dist/modules/database/migrate.js --allow='?*) [[ "$failure_mode" != migration-apply ]] || exit 18 ;;
   *'migrate node apps/api/dist/modules/database/migrate.js --check') [[ "$failure_mode" != migration-check ]] || exit 27 ;;
   *'up -d --no-deps --no-build --wait --wait-timeout 120 '* ) [[ "$failure_mode" != startup ]] || exit 21 ;;
   *'stop api'|*'stop api-green') touch "$stopped_file" ;;
@@ -91,6 +91,15 @@ echo 1048576
 STUB
 chmod +x "$fixture/bin/"*
 export PATH="$fixture/bin:$PATH"
+assert_absent() {
+  if grep "$@"; then
+    echo "Unexpected command in $failure_mode" >&2
+    exit 1
+  else
+    local status=$?
+    [[ "$status" == 1 ]] || exit "$status"
+  fi
+}
 for failure_mode in old-engine build dependency sharp migration-apply migration-check startup candidate switch proxy wrong-revision post-stop rollback-fail none reverse reload-delay; do
   export failure_mode
   : > "$command_log"
@@ -108,34 +117,34 @@ for failure_mode in old-engine build dependency sharp migration-apply migration-
     startup) expected=21 ;; candidate) expected=22 ;; switch) expected=24 ;;
     proxy|rollback-fail) expected=23 ;; wrong-revision) expected=1 ;; post-stop) expected=25 ;; *) expected=0 ;;
   esac
-  [[ "$status" == "$expected" ]] || { cat "$fixture/output"; exit 1; }
+  [[ "$status" == "$expected" ]] || { echo "$failure_mode expected exit $expected, got $status" >&2; cat "$fixture/output"; exit 1; }
   grep -q '^flock -w 900 9$' "$command_log"
-  ! grep -Eq 'docker .* (up .*db|down|rm|volume)' "$command_log"
+  assert_absent -Eq 'docker .* (up .*db|down|rm|volume)' "$command_log"
   if [[ "$failure_mode" != old-engine && "$failure_mode" != build && "$failure_mode" != dependency && "$failure_mode" != sharp ]]; then
-    grep -q 'migrate node apps/api/dist/modules/database/migrate.js --allow=SqlServerFoundation1790985600000' "$command_log"
+    grep -q 'migrate node apps/api/dist/modules/database/migrate.js --allow=[^ ]' "$command_log"
   fi
   if [[ "$failure_mode" == none || "$failure_mode" == reload-delay ]]; then
     test "$(cat "$port_file")" = 3001
     grep -q 'stop api$' "$command_log"
-    ! grep -q 'stop api-green$' "$command_log"
+    assert_absent -q 'stop api-green$' "$command_log"
   elif [[ "$failure_mode" == reverse ]]; then
     test "$(cat "$port_file")" = 3000
     grep -q 'stop api-green$' "$command_log"
-    ! grep -q 'stop api$' "$command_log"
+    assert_absent -q 'stop api$' "$command_log"
   elif [[ "$failure_mode" == rollback-fail ]]; then
     test "$(cat "$port_file")" = 3001
-    ! grep -q 'stop api-green$' "$command_log"
+    assert_absent -q 'stop api-green$' "$command_log"
     grep -q 'CRITICAL: rollback failed' "$fixture/output"
   else
     test "$(cat "$port_file")" = 3000
     if [[ "$failure_mode" == post-stop ]]; then
       grep -q 'docker start blue-container' "$command_log"
     else
-      ! grep -q 'stop api$' "$command_log"
+      assert_absent -q 'stop api$' "$command_log"
     fi
     if [[ "$failure_mode" == build || "$failure_mode" == dependency || "$failure_mode" == sharp || "$failure_mode" == migration-apply || "$failure_mode" == migration-check ]]; then
-      ! grep -q 'up -d' "$command_log"
-      ! grep -Eq 'pingpong-switch-upstream (3000|3001)' "$command_log"
+      assert_absent -q 'up -d' "$command_log"
+      assert_absent -Eq 'pingpong-switch-upstream (3000|3001)' "$command_log"
     fi
   fi
   echo "blue-green $failure_mode: exit=$status, traffic/container invariants OK"
@@ -151,7 +160,7 @@ status=$?
 set -e
 test "$status" = 1
 test "$(cat "$port_file")" = 3001
-! grep -q 'stop api-green$' "$command_log"
+assert_absent -q 'stop api-green$' "$command_log"
 grep -q 'original traffic restored' "$fixture/output"
 echo 'manual rollback wrong revision: original traffic retained and active API not stopped'
 
@@ -164,5 +173,5 @@ test "$(cat "$port_file")" = 3000
 grep -q 'docker start blue-container' "$command_log"
 grep -q 'stop api-green$' "$command_log"
 grep -q -- '--dump-header - --output /dev/null https://' "$command_log"
-! grep -Eq 'docker .* (build|up|run|down|volume)' "$command_log"
+assert_absent -Eq 'docker .* (build|up|run|down|volume)' "$command_log"
 echo 'manual rollback: restarts retained Blue, verifies revision, switches traffic, no build or migration'

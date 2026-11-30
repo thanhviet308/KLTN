@@ -26,13 +26,15 @@
     "start:api": "npm run start --workspace=@chat/api",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test:chat-customization": "npm run build --workspace=@chat/api && node --test apps/api/tests/conversation-customization.test.cjs apps/web/tests/conversation-customization.test.mjs",
-    "test:api": "npm run build --workspace=@chat/api && node --test apps/api/tests/*.test.cjs",
+    "test:api": "npm run build --workspace=@chat/api && npm run test:api:built",
+    "test:api:built": "node --test apps/api/tests/*.test.cjs",
     "test:web": "node --test apps/web/tests/*.test.mjs",
-    "test": "npm run test:api && npm run test:web && npm test --workspace=@chat/android -- --runInBand",
+    "test": "npm run build --workspace=@chat/api && npm run test:built",
+    "test:built": "npm run test:api:built && npm run test:web && npm test --workspace=@chat/android -- --runInBand",
     "lint": "eslint apps/api/src apps/web/src && npm run lint --workspace=@chat/android",
     "format:check": "prettier --check .",
     "format": "prettier --write .",
-    "check": "npm run lint && npm run typecheck && npm run build && npm test && npm run format:check"
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test:built"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
