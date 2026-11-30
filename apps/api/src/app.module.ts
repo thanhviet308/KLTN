@@ -17,6 +17,7 @@ import { GamesModule } from './modules/games/games.module';
 import { NotesModule } from './modules/notes/notes.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { ReportsModule } from './modules/reports/reports.module';
+import { AdminModule } from './modules/admin/admin.module';
 import { WorkspaceModule } from './modules/workspace/workspace.module';
 
 @Module({
@@ -42,6 +43,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module';
     NotesModule,
     NotificationsModule,
     ReportsModule,
+    AdminModule,
     WorkspaceModule,
   ],
 })

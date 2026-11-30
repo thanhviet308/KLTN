@@ -123,7 +123,7 @@ export function Chat({
   onExpired: () => void;
   onLatestMessage?: (message: Message) => void;
   active?: boolean;
-  onReadSequence?: (sequence: string) => void;
+  onReadSequence?: (sequence: string, loaded: readonly Message[]) => void;
   onMessagesChange?: (messages: Message[]) => void;
   initialLastReadSequence?: string | null;
   initialUnreadCount?: number;
@@ -496,7 +496,8 @@ export function Chat({
       acked.current.add(key);
       if (read) acked.current.add(`${message.id}:delivered`);
       receipt(result.receipt);
-      if (read && alive.current) readCallback.current?.(message.sequence);
+      if (read && alive.current)
+        readCallback.current?.(message.sequence, messageCache.current);
     } catch (e) {
       if (e instanceof api.ApiError && e.code === 'MESSAGE_NOT_FOUND') return;
       if (e instanceof api.ApiError && e.status === 429) {
@@ -1402,21 +1403,23 @@ export function Chat({
               {showTime && !isFirstUnread && (
                 <TimeDivider createdAt={message.createdAt} />
               )}
-              {isFirstUnread && unreadCount.current > 0 && (
-                <UnreadDivider
-                  count={unreadCount.current}
-                  onSummarize={
-                    canSummarizeUnread
-                      ? () =>
-                          setAi({
-                            kind: 'summary',
-                            selectedIds: unreadTexts.map((item) => item.id),
-                            quickStart: true,
-                          })
-                      : undefined
-                  }
-                />
-              )}
+              {isFirstUnread &&
+                initialUnreadCount > 0 &&
+                unreadCount.current > 0 && (
+                  <UnreadDivider
+                    count={unreadCount.current}
+                    onSummarize={
+                      canSummarizeUnread
+                        ? () =>
+                            setAi({
+                              kind: 'summary',
+                              selectedIds: unreadTexts.map((item) => item.id),
+                              quickStart: true,
+                            })
+                        : undefined
+                    }
+                  />
+                )}
               <MessageBubble
                 message={message}
                 mine={mine}

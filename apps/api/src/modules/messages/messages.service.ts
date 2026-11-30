@@ -722,6 +722,10 @@ export class MessagesService {
       );
       await manager.getRepository(Message).save(message);
       await manager.query(
+        'DELETE FROM message_search_tokens WHERE conversation_id = @0 AND message_id = @1',
+        [conversationId, message.id],
+      );
+      await manager.query(
         'DELETE FROM message_search_index WHERE message_id = @0',
         [message.id],
       );

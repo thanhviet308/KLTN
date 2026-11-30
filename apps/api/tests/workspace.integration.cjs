@@ -14,9 +14,7 @@ const {
 const {
   WorkspaceService,
 } = require('../dist/modules/workspace/workspace.service');
-const {
-  AccountsService,
-} = require('../dist/modules/workspace/accounts.service');
+const { AccountsService } = require('../dist/modules/admin/accounts.service');
 const { User } = require('../dist/modules/database/entities/user.entity');
 const {
   Friendship,

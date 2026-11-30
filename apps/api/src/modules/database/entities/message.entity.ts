@@ -4,7 +4,6 @@ import {
   Column,
   CreateDateColumn,
   Entity,
-  Index,
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
@@ -39,7 +38,6 @@ import {
 @Unique('messages_conversation_sequence', ['conversationId', 'sequence'])
 @Unique('messages_conversation_id', ['conversationId', 'id'])
 @Unique('messages_conversation_sender_id', ['conversationId', 'senderId', 'id'])
-@Index('messages_sender_idx', ['senderId'])
 export class Message {
   @PrimaryGeneratedColumn('uuid') id!: string;
   @Column({ name: 'conversation_id', type: 'uniqueidentifier' })

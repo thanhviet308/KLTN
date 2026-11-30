@@ -10,7 +10,7 @@ import type {
   AdminDashboardDto,
   AdminUsersDto,
   RetentionPolicyDto,
-} from './workspace.dto';
+} from './admin.dto';
 import { RealtimeEvents } from '../realtime/realtime-events.module';
 import { ChatFilesService } from '../messages/chat-files.service';
 

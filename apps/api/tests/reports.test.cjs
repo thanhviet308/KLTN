@@ -422,9 +422,7 @@ test('review enforces ownership and terminal states; resolution notifies the rep
   );
 });
 
-const {
-  AccountsService,
-} = require('../dist/modules/workspace/accounts.service');
+const { AccountsService } = require('../dist/modules/admin/accounts.service');
 const {
   AccountRoleDto,
   AccountStatusDto,
@@ -432,7 +430,7 @@ const {
   AdminDashboardDto,
   AdminUsersDto,
   RetentionPolicyDto,
-} = require('../dist/modules/workspace/workspace.dto');
+} = require('../dist/modules/admin/admin.dto');
 
 test('admin workspace DTOs validate dashboard, filters, roles, audit logs and retention inputs', async () => {
   assert.equal(

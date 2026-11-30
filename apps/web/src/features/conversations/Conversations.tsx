@@ -1491,13 +1491,15 @@ export function Conversations({
             background={selected.background}
             active={active}
             initialLastReadSequence={selected.membership.lastReadSequence}
-            initialUnreadCount={selected.unreadCount ?? 0}
+            initialUnreadCount={
+              selectedLiveItem?.unreadCount ?? selected.unreadCount ?? 0
+            }
             jumpTarget={jumpTarget}
             messageRequest={selectedMessageRequest}
             requestActionBusy={busy}
             onAcceptMessageRequest={() => void acceptSelectedMessageRequest()}
             onRejectMessageRequest={() => void rejectSelectedMessageRequest()}
-            onReadSequence={(sequence) =>
+            onReadSequence={(sequence, loaded) =>
               setItems((previous) =>
                 previous.map((item) =>
                   item.id === selected.id &&
@@ -1513,7 +1515,22 @@ export function Conversations({
                           item.lastMessage &&
                           BigInt(sequence) >= BigInt(item.lastMessage.sequence)
                             ? 0
-                            : item.unreadCount,
+                            : Math.max(
+                                0,
+                                (item.unreadCount ?? 0) -
+                                  loaded.filter(
+                                    (message) =>
+                                      !message.deletedAt &&
+                                      message.senderId !== user.id &&
+                                      BigInt(message.sequence) >
+                                        BigInt(
+                                          item.membership.lastReadSequence ??
+                                            '0',
+                                        ) &&
+                                      BigInt(message.sequence) <=
+                                        BigInt(sequence),
+                                  ).length,
+                              ),
                       }
                     : item,
                 ),

@@ -16,6 +16,10 @@ import { User } from './user.entity';
 @Entity('message_requests')
 @Check('message_requests_distinct_users', 'requester_id <> recipient_id')
 @Check(
+  'message_requests_pair_ordered',
+  'CONVERT(char(36), pair_low_id) < CONVERT(char(36), pair_high_id) AND ((pair_low_id = requester_id AND pair_high_id = recipient_id) OR (pair_low_id = recipient_id AND pair_high_id = requester_id))',
+)
+@Check(
   'message_requests_status_valid',
   "status IN ('pending', 'accepted', 'rejected', 'cancelled')",
 )

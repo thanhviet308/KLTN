@@ -12,6 +12,7 @@ import {
 } from 'typeorm';
 import type { Relation } from 'typeorm';
 import { ConversationMember } from './conversation-member.entity';
+import { User } from './user.entity';
 import { messageTextTransformer } from '../message-encryption';
 
 @Entity('calls')
@@ -50,6 +51,9 @@ export class Call {
     nullable: true,
   })
   summaryRecorderId!: string | null;
+  @ManyToOne(() => User, { nullable: true, onDelete: 'NO ACTION' })
+  @JoinColumn({ name: 'summary_recorder_id' })
+  summaryRecorder!: Relation<User> | null;
 
   @Column({
     name: 'summary_audio_key',

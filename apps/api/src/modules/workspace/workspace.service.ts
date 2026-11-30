@@ -97,22 +97,37 @@ export class WorkspaceService implements OnModuleInit, OnModuleDestroy {
     this.indexing = true;
     try {
       await this.db.transaction(async (manager) => {
-        const rows: { id: string; body: string }[] = await manager.query(
-          `SELECT TOP (100) m.id, COALESCE(m.edited_body, m.body) AS body
+        const rows: { id: string; conversation_id: string; body: string }[] =
+          await manager.query(
+            `SELECT TOP (100) m.id, m.conversation_id, COALESCE(m.edited_body, m.body) AS body
            FROM messages m WITH (UPDLOCK, ROWLOCK, READPAST)
            WHERE m.type = 'text' AND m.deleted_at IS NULL
              AND NOT EXISTS (SELECT 1 FROM message_search_index i WHERE i.message_id = m.id)
            ORDER BY m.id`,
-        );
-        for (const row of rows) {
-          const tokensJson = JSON.stringify(
-            searchTokens(decryptMessageText(row.body)),
           );
+        for (const row of rows) {
+          const tokens = searchTokens(decryptMessageText(row.body));
+          const tokensJson = JSON.stringify(tokens);
           await manager.query(
             `IF NOT EXISTS (SELECT 1 FROM message_search_index WITH (UPDLOCK, HOLDLOCK) WHERE message_id = @0)
                INSERT INTO message_search_index(message_id, tokens) VALUES (@0, @1)`,
             [row.id, tokensJson],
           );
+          if (tokens.length) {
+            await manager.query(
+              `INSERT INTO message_search_tokens(conversation_id, token_hash, message_id)
+               SELECT @0, CAST(j.[value] AS char(64)), @1
+               FROM OPENJSON(@2) j
+               WHERE LEN(j.[value]) = 64
+                 AND NOT EXISTS (
+                   SELECT 1 FROM message_search_tokens t
+                   WHERE t.conversation_id = @0
+                     AND t.token_hash = CAST(j.[value] AS char(64))
+                     AND t.message_id = @1
+                 )`,
+              [row.conversation_id, row.id, tokensJson],
+            );
+          }
         }
       });
     } finally {
@@ -132,7 +147,6 @@ export class WorkspaceService implements OnModuleInit, OnModuleDestroy {
       const query = manager
         .getRepository(Message)
         .createQueryBuilder('message')
-        .innerJoin('message_search_index', 'idx', 'idx.message_id = message.id')
         .where(
           "message.deletedAt IS NULL AND EXISTS (SELECT 1 FROM users u WHERE u.id=message.sender_id AND u.status='active')",
         )
@@ -157,9 +171,12 @@ export class WorkspaceService implements OnModuleInit, OnModuleDestroy {
         .orderBy('message.id', 'ASC')
         .take(input.limit + 1);
       tokens.forEach((tok, idx) => {
-        query.andWhere(`idx.tokens LIKE :tok_${idx}`, {
-          [`tok_${idx}`]: `%"${tok}"%`,
-        });
+        query.andWhere(
+          `EXISTS (SELECT 1 FROM message_search_tokens st_${idx} WHERE st_${idx}.conversation_id = message.conversation_id AND st_${idx}.message_id = message.id AND st_${idx}.token_hash = :tok_${idx})`,
+          {
+            [`tok_${idx}`]: tok,
+          },
+        );
       });
       if (input.conversationId)
         query.andWhere('message.conversationId=:id', {

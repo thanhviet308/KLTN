@@ -125,7 +125,8 @@ export class MessageHistoryDto {
 }
 
 export class MessageReceiptDto {
-  @IsUUID('4')
+  // SQL Server also issues sequential uniqueidentifiers for stored messages.
+  @Matches(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i)
   messageId!: string;
 }
 

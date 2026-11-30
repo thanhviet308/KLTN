@@ -23,6 +23,10 @@ import { Attachment } from './attachment.entity';
   "(CASE WHEN reported_user_id IS NULL THEN 0 ELSE 1 END + CASE WHEN reported_conversation_id IS NULL THEN 0 ELSE 1 END + CASE WHEN reported_message_id IS NULL THEN 0 ELSE 1 END + CASE WHEN reported_call_id IS NULL THEN 0 ELSE 1 END + CASE WHEN reported_attachment_id IS NULL THEN 0 ELSE 1 END) = 1 AND ((target_type = 'user' AND reported_user_id IS NOT NULL) OR (target_type = 'conversation' AND reported_conversation_id IS NOT NULL) OR (target_type = 'message' AND reported_message_id IS NOT NULL) OR (target_type = 'call' AND reported_call_id IS NOT NULL) OR (target_type = 'attachment' AND reported_attachment_id IS NOT NULL))",
 )
 @Check(
+  'reports_target_id_matches',
+  "(target_type = 'user' AND target_id = reported_user_id) OR (target_type = 'conversation' AND target_id = reported_conversation_id) OR (target_type = 'message' AND target_id = reported_message_id) OR (target_type = 'call' AND target_id = reported_call_id) OR (target_type = 'attachment' AND target_id = reported_attachment_id)",
+)
+@Check(
   'reports_status_valid',
   "status IN ('open', 'reviewing', 'resolved', 'dismissed')",
 )
