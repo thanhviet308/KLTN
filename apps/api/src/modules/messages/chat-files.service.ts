@@ -10,6 +10,12 @@ import {
   decryptMessageBytes,
   encryptMessageBytes,
 } from '../database/message-encryption';
+import {
+  deleteR2Object,
+  getR2Config,
+  getR2Object,
+  putR2Object,
+} from './r2-storage';
 import type { UploadMessageDto } from './messages.dto';
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -22,13 +28,32 @@ export class ChatFilesService {
   private readonly root = resolve(process.env.CHAT_FILES_DIR ?? 'storage/chat');
   private active = 0;
 
-  path(key: string) {
-    if (!/^[0-9a-f-]{36}$/.test(key)) invalid('ATTACHMENT_NOT_FOUND', 404);
-    return resolve(this.root, key);
+  private normalizeKey(key: string) {
+    const normalized = key.trim().toLowerCase();
+    if (!/^[0-9a-f-]{36}$/.test(normalized))
+      invalid('ATTACHMENT_NOT_FOUND', 404);
+    return normalized;
   }
 
-  remove(key: string) {
-    return rm(this.path(key), { force: true });
+  private r2Key(key: string) {
+    return `chat/${this.normalizeKey(key)}`;
+  }
+
+  path(key: string) {
+    return resolve(this.root, this.normalizeKey(key));
+  }
+
+  async remove(key: string) {
+    const normalized = this.normalizeKey(key);
+    const r2 = getR2Config();
+    if (r2) {
+      await Promise.all([
+        deleteR2Object(r2, `chat/${normalized}`),
+        rm(resolve(this.root, normalized), { force: true }),
+      ]);
+      return;
+    }
+    await rm(resolve(this.root, normalized), { force: true });
   }
 
   async copy(key: string) {
@@ -37,9 +62,14 @@ export class ChatFilesService {
 
   async saveBuffer(bytes: Buffer) {
     const id = randomUUID();
+    const stored = encryptMessageBytes(bytes);
+    const r2 = getR2Config();
+    if (r2) {
+      await putR2Object(r2, `chat/${id}`, stored);
+      return id;
+    }
     const path = this.path(id);
     const temporary = `${path}.tmp`;
-    const stored = encryptMessageBytes(bytes);
     await mkdir(this.root, { recursive: true, mode: 0o700 });
     try {
       await writeFile(temporary, stored, { flag: 'wx', mode: 0o600 });
@@ -65,7 +95,6 @@ export class ChatFilesService {
     const timer = setTimeout(() => abort.abort(), 60000);
     let size = 0;
     try {
-      await mkdir(this.root, { recursive: true, mode: 0o700 });
       const chunks: Buffer[] = [];
       const limit = new Transform({
         transform(chunk: Buffer, _encoding, callback) {
@@ -139,10 +168,16 @@ export class ChatFilesService {
       size = bytes.length;
       if (size > MAX_BYTES) invalid('FILE_TOO_LARGE', 413);
       // Compare the plaintext bytes and metadata for retries of the same message,
-      // while writing only authenticated ciphertext to disk.
+      // while writing only authenticated ciphertext to R2 (or local disk fallback).
       const stored = encryptMessageBytes(bytes);
-      await writeFile(temporary, stored, { flag: 'wx', mode: 0o600 });
-      await rename(temporary, path);
+      const r2 = getR2Config();
+      if (r2) {
+        await putR2Object(r2, `chat/${id}`, stored);
+      } else {
+        await mkdir(this.root, { recursive: true, mode: 0o700 });
+        await writeFile(temporary, stored, { flag: 'wx', mode: 0o600 });
+        await rename(temporary, path);
+      }
       return {
         id,
         objectKey: id,
@@ -153,9 +188,13 @@ export class ChatFilesService {
         type: input.type,
       };
     } catch (error) {
+      const r2 = getR2Config();
       await Promise.all([
         rm(temporary, { force: true }),
         rm(path, { force: true }),
+        r2
+          ? deleteR2Object(r2, `chat/${id}`).catch(() => undefined)
+          : Promise.resolve(),
       ]);
       if (error instanceof HttpException) throw error;
       if (abort.signal.aborted) invalid('UPLOAD_TIMEOUT', 408);
@@ -167,9 +206,15 @@ export class ChatFilesService {
   }
 
   async readBuffer(key: string): Promise<Buffer> {
+    const normalized = this.normalizeKey(key);
+    const r2 = getR2Config();
+    if (r2) {
+      const remote = await getR2Object(r2, this.r2Key(normalized));
+      if (remote) return decryptMessageBytes(remote);
+    }
     let raw: Buffer;
     try {
-      raw = await readFile(this.path(key));
+      raw = await readFile(resolve(this.root, normalized));
     } catch (error) {
       if (
         error &&
