@@ -45,7 +45,7 @@ function encodeS3Path(path: string): string {
 
 function signR2Request(
   config: R2Config,
-  method: 'GET' | 'PUT' | 'DELETE',
+  method: 'GET' | 'HEAD' | 'PUT' | 'DELETE',
   objectKey: string,
   payloadHash: string,
   extraHeaders: Record<string, string> = {},
@@ -152,6 +152,29 @@ export async function getR2Object(
     throw new Error(`R2 GET ${objectKey} failed with HTTP ${response.status}`);
   }
   return Buffer.from(await response.arrayBuffer());
+}
+
+export async function headR2Object(
+  config: R2Config,
+  objectKey: string,
+): Promise<boolean> {
+  const payloadHash = sha256Hex('');
+  const { url, headers } = signR2Request(
+    config,
+    'HEAD',
+    objectKey,
+    payloadHash,
+  );
+  const response = await fetch(url, {
+    method: 'HEAD',
+    headers,
+    signal: AbortSignal.timeout(15000),
+  });
+  if (response.status === 404) return false;
+  if (!response.ok) {
+    throw new Error(`R2 HEAD ${objectKey} failed with HTTP ${response.status}`);
+  }
+  return true;
 }
 
 export async function deleteR2Object(
