@@ -994,11 +994,15 @@ export function MessageMedia({
       if (ephemeralUrl.current) URL.revokeObjectURL(ephemeralUrl.current);
     };
   }, []);
-  async function load(download = false) {
+  async function load(download = false, automatic = false) {
     setLoading(true);
     setError('');
     try {
-      const result = await api.chatFileUrl(message.conversationId, message.id);
+      const result = await api.chatFileUrl(
+        message.conversationId,
+        message.id,
+        automatic,
+      );
       if (!alive.current) {
         if (result.ephemeral) URL.revokeObjectURL(result.url);
         return;
@@ -1032,7 +1036,7 @@ export function MessageMedia({
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
         observer.disconnect();
-        void load();
+        void load(false, true);
       }
     });
     observer.observe(holder.current);

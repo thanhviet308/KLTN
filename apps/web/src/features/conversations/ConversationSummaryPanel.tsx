@@ -14,6 +14,9 @@ import { MessageMedia } from '../chat/ChatMedia';
 import { ReportButton } from '../reports/ReportDialog';
 import { SharedFileRow } from './SharedFileRow';
 
+const previews = new Map<string, Message[]>();
+api.onSessionClear(() => previews.clear());
+
 /** Live (non-deleted) shared messages of one type in a conversation. */
 function sharedOfType(
   messages: Message[],
@@ -32,6 +35,7 @@ function sharedOfType(
 
 export function ConversationSummaryPanel({
   conversationId,
+  previewKey,
   heading,
   peer,
   memberCount,
@@ -50,6 +54,7 @@ export function ConversationSummaryPanel({
   onViewAll,
 }: {
   conversationId: string;
+  previewKey: string;
   heading: string | null;
   peer?: Peer;
   memberCount: number;
@@ -71,9 +76,9 @@ export function ConversationSummaryPanel({
   useEffect(() => {
     setConfirmClear(false);
   }, [conversationId]);
-  const [preview, setPreview] = useState<Message[]>([]);
+  const [preview, setPreview] = useState(() => previews.get(previewKey) ?? []);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
-    'loading',
+    previews.has(previewKey) ? 'ready' : 'loading',
   );
   useEffect(() => {
     if (!timelineReady) return;
@@ -85,7 +90,11 @@ export function ConversationSummaryPanel({
     ])
       .then(([images, files]) => {
         if (!active) return;
-        setPreview([...images.items, ...files.items]);
+        const next = [...images.items, ...files.items];
+        previews.delete(previewKey);
+        if (previews.size >= 50) previews.delete(previews.keys().next().value!);
+        previews.set(previewKey, next);
+        setPreview(next);
         setStatus('ready');
       })
       .catch(() => {
@@ -94,7 +103,7 @@ export function ConversationSummaryPanel({
     return () => {
       active = false;
     };
-  }, [conversationId, timelineReady]);
+  }, [conversationId, previewKey, timelineReady]);
   const messages = [
     ...new Map(
       [...preview, ...sharedMessages].map((message) => [message.id, message]),
@@ -106,7 +115,8 @@ export function ConversationSummaryPanel({
       : status === 'error'
         ? 'Không tải được danh sách. Bấm Xem tất cả để thử lại.'
         : `Chưa có ${kind} được chia sẻ.`;
-  const images = sharedOfType(messages, conversationId, 'image');
+  const images =
+    status === 'loading' ? [] : sharedOfType(messages, conversationId, 'image');
   const files = sharedOfType(messages, conversationId, 'file');
   return (
     <aside className="chat-summary-panel" aria-label="Tóm tắt cuộc trò chuyện">

@@ -320,6 +320,11 @@ export const homeStyles = {
     resizeMode: 'cover',
     backgroundColor: '#efe5d8',
   },
+  chatImagePlaceholder: {
+    width: 230,
+    height: 190,
+    borderRadius: 13,
+  },
   composerShell: {
     paddingHorizontal: 10,
     paddingTop: 8,

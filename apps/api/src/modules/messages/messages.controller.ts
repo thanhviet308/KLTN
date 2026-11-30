@@ -194,7 +194,16 @@ export class MessagesController {
       id.toLowerCase(),
       messageId.toLowerCase(),
     );
-    response.setHeader('Cache-Control', 'private, no-store');
+    if (attachment.mimeType.startsWith('image/')) {
+      response.setHeader('Cache-Control', 'private, no-cache');
+      response.setHeader('ETag', `"image-${attachment.id}"`);
+      if (response.req.fresh) {
+        response.status(304);
+        return;
+      }
+    } else {
+      response.setHeader('Cache-Control', 'private, no-store');
+    }
     response.setHeader('X-Content-Type-Options', 'nosniff');
     return new StreamableFile(await this.files.stream(attachment.objectKey), {
       type: attachment.mimeType,

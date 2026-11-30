@@ -173,7 +173,7 @@ export function MessageMedia({
       <Pressable
         disabled={loading}
         onPress={onLoad}
-        style={styles.mediaLoading}
+        style={[styles.chatImagePlaceholder, styles.mediaLoading]}
       >
         {loading ? (
           <ActivityIndicator color={mine ? 'white' : '#b75020'} />

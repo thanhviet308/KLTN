@@ -131,6 +131,7 @@ function scheduledRequest(path: string, run: () => Promise<Response>) {
 const fileCache = new Map<string, Blob>();
 const fileUrlCache = new Map<string, string>();
 const pendingFiles = new Map<string, Promise<Blob>>();
+const missingFileUntil = new Map<string, number>();
 let fileCacheBytes = 0;
 const FILE_CACHE_LIMIT = 50 * 1024 * 1024;
 
@@ -420,9 +421,15 @@ export function peekChatFileUrl(conversationId: string, messageId: string) {
   return objectUrlForFile(key, cached);
 }
 
-export async function chatFileUrl(conversationId: string, messageId: string) {
-  const blob = await chatFile(conversationId, messageId);
+export async function chatFileUrl(
+  conversationId: string,
+  messageId: string,
+  automatic = false,
+) {
   const key = `${conversationId}:${messageId}`;
+  if (automatic && (missingFileUntil.get(key) ?? 0) > Date.now())
+    throw new ApiError(404, 'ATTACHMENT_NOT_FOUND');
+  const blob = await chatFile(conversationId, messageId);
   if (fileCache.has(key))
     return { url: objectUrlForFile(key, blob), ephemeral: false };
   return { url: URL.createObjectURL(blob), ephemeral: true };
@@ -462,6 +469,25 @@ export async function chatFile(conversationId: string, messageId: string) {
       }
       return blob;
     })
+    .then(
+      (blob) => {
+        missingFileUntil.delete(key);
+        return blob;
+      },
+      (error: unknown) => {
+        if (
+          generation === sessionGeneration &&
+          error instanceof ApiError &&
+          error.code === 'ATTACHMENT_NOT_FOUND'
+        ) {
+          const now = Date.now();
+          for (const [id, until] of missingFileUntil)
+            if (until <= now) missingFileUntil.delete(id);
+          missingFileUntil.set(key, now + 60_000);
+        }
+        throw error;
+      },
+    )
     .finally(() => {
       if (pendingFiles.get(key) === request) pendingFiles.delete(key);
     });
@@ -537,6 +563,7 @@ export function clearSession() {
   for (const key of fileUrlCache.keys()) revokeCachedUrl(key);
   fileCache.clear();
   pendingFiles.clear();
+  missingFileUntil.clear();
   fileCacheBytes = 0;
   clearHistoryCache();
   sessionClearListeners.forEach((listener) => listener());

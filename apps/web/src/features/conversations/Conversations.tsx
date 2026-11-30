@@ -1954,6 +1954,7 @@ export function Conversations({
       {selected && !creating && !showInfo && (
         <ConversationSummaryPanel
           key={`${selected.id}:${selected.membership.clearedAfterSequence}`}
+          previewKey={`${selected.id}:${selected.membership.clearedAfterSequence}`}
           conversationId={selected.id}
           heading={heading}
           peer={selectedPeer ?? undefined}
