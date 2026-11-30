@@ -70,6 +70,7 @@ export function Conversations({
   const [cursor, setCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<Conversation>();
   const [members, setMembers] = useState<Member[]>([]);
+  const [readyTimeline, setReadyTimeline] = useState<string | null>(null);
   const [sharedMessages, setSharedMessages] = useState<Message[]>([]);
   const [incomingNotice, setIncomingNotice] = useState<Message>();
   useEffect(() => {
@@ -1482,6 +1483,7 @@ export function Conversations({
             conversationId={selected.id}
             isGroup={selected.type === 'group'}
             onMessagesChange={setSharedMessages}
+            onTimelineReady={setReadyTimeline}
             user={user}
             peers={members.map((member) => ({
               ...member.user,
@@ -1962,6 +1964,7 @@ export function Conversations({
           searchActive={workspacePanel === 'search'}
           pinsActive={workspacePanel === 'group'}
           sharedMessages={sharedMessages}
+          timelineReady={readyTimeline === selected.id}
           onToggleSearch={() => toggleWorkspacePanel('search')}
           onTogglePins={() => toggleWorkspacePanel('group')}
           onToggleMute={() => toggleMute(selected.id)}

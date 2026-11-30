@@ -784,6 +784,35 @@ export class MessagesService {
     return { message: result.message };
   }
 
+  async pinnedMessages(actorId: string, conversationId: string) {
+    return this.db.transaction(async (manager) => {
+      await this.conversations.requireTimelineAccess(
+        manager,
+        conversationId,
+        actorId,
+      );
+      const rows = await this.visible(
+        manager
+          .getRepository(Message)
+          .createQueryBuilder('message')
+          .innerJoin(
+            'message_pins',
+            'pin',
+            'pin.message_id = message.id AND pin.conversation_id = message.conversationId',
+          )
+          .where('message.conversationId = :conversationId', {
+            conversationId,
+          }),
+        actorId,
+      )
+        .orderBy('pin.created_at', 'DESC')
+        .addOrderBy('message.id', 'DESC')
+        .limit(50)
+        .getMany();
+      return { items: rows.map((message) => this.view(message)) };
+    });
+  }
+
   async history(
     actorId: string,
     conversationId: string,
@@ -792,7 +821,7 @@ export class MessagesService {
     if (input.cursor !== undefined && BigInt(input.cursor) > MAX_SEQUENCE)
       fail(400, 'INVALID_MESSAGE_CURSOR', 'Cursor exceeds bigint range');
     return this.db.transaction(async (manager) => {
-      const { conversation } = await this.conversations.requireAccess(
+      const highWatermark = await this.conversations.requireTimelineAccess(
         manager,
         conversationId,
         actorId,
@@ -827,7 +856,7 @@ export class MessagesService {
       return {
         items,
         nextCursor: rows.length > input.limit ? items.at(-1)!.sequence : null,
-        highWatermark: conversation.lastMessageSequence,
+        highWatermark,
         direction: input.direction,
       };
     });

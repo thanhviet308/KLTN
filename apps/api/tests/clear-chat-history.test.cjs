@@ -202,6 +202,7 @@ test('messages, search and AI visibility queries all enforce cleared_after_seque
   };
   const db = { transaction: (work) => work(manager) };
   const conversations = {
+    requireTimelineAccess: async () => '10',
     requireAccess: async () => ({
       conversation: { id: 'conv-1', lastMessageSequence: '10' },
       member: { role: 'member', lastReadSequence: null },

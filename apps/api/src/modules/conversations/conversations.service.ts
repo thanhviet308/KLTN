@@ -244,6 +244,35 @@ export class ConversationsService {
     return { conversation, member };
   }
 
+  // The caller's transaction holds the conversation stable until it reads the
+  // messages. Fetch only the access decision and bigint cursor in one trip.
+  async requireTimelineAccess(
+    manager: EntityManager,
+    id: string,
+    actorId: string,
+  ) {
+    const [row] = await manager.query<
+      { watermark: string; unavailable: number }[]
+    >(
+      `SELECT CONVERT(varchar(20), c.last_message_sequence) AS watermark,
+              CASE WHEN EXISTS (
+                SELECT 1 FROM users u WHERE u.status <> 'active'
+                AND (u.id = @1 OR (c.type = 'direct' AND u.id IN (c.direct_user_low_id, c.direct_user_high_id)))
+              ) THEN 1 ELSE 0 END AS unavailable
+       FROM conversations c WITH (HOLDLOCK)
+       JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = @1
+       WHERE c.id = @0 AND c.deleted_at IS NULL AND EXISTS (
+         SELECT 1 FROM conversation_member_periods p
+         WHERE p.conversation_id = c.id AND p.user_id = @1 AND p.left_at IS NULL
+       )`,
+      [id, actorId],
+    );
+    if (!row) fail(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found');
+    if (row.unavailable)
+      fail(404, 'CONVERSATION_NOT_FOUND', 'Conversation unavailable');
+    return row.watermark;
+  }
+
   private requireGroup(conversation: Conversation) {
     if (conversation.type !== 'group')
       fail(

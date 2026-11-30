@@ -199,28 +199,8 @@ export class WorkspaceService implements OnModuleInit, OnModuleDestroy {
       };
     });
   }
-  async pins(actorId: string, conversationId: string) {
-    await this.db.transaction((manager) =>
-      this.conversations.requireAccess(manager, conversationId, actorId),
-    );
-    const pins: { message_id: string }[] = await this.db.query(
-      'SELECT TOP (50) message_id FROM message_pins WHERE conversation_id = @0 ORDER BY created_at DESC',
-      [conversationId],
-    );
-    const items = [];
-    for (const pin of pins) {
-      try {
-        const result = await this.messages.get(
-          actorId,
-          conversationId,
-          pin.message_id,
-        );
-        if (!result.message.deletedAt) items.push(result.message);
-      } catch (e) {
-        if (!(e instanceof HttpException) || e.getStatus() !== 404) throw e;
-      }
-    }
-    return { items };
+  pins(actorId: string, conversationId: string) {
+    return this.messages.pinnedMessages(actorId, conversationId);
   }
   async pin(
     actorId: string,

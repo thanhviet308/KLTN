@@ -196,6 +196,7 @@ export function Chat({
   const [mediaSheetOpen, setMediaSheetOpen] = useState(false);
   const [gameOpen, setGameOpen] = useState(false);
   const [currentGame, setCurrentGame] = useState<CaroSession | null>(null);
+  const receivedGameUpdate = useRef(false);
   const [reactions, setReactions] = useState<
     Record<string, { emoji: string; count: number; reacted: boolean }[]>
   >({});
@@ -278,21 +279,24 @@ export function Chat({
     setCallSummaries({});
     voicePendingRef.current.clear();
     callSummaryPendingRef.current.clear();
+  }, [conversation.id]);
+
+  useEffect(() => {
+    if (loading || receivedGameUpdate.current) return;
     let activeFetch = true;
-    setCurrentGame(null);
-    setGameOpen(false);
     void api
       .authenticated<{ game: CaroSession | null }>(
         `/conversations/${conversation.id}/games/current`,
       )
       .then(res => {
-        if (activeFetch && mountedRef.current) setCurrentGame(res.game);
+        if (activeFetch && !receivedGameUpdate.current)
+          setCurrentGame(res.game);
       })
       .catch(() => {});
     return () => {
       activeFetch = false;
     };
-  }, [conversation.id]);
+  }, [conversation.id, loading]);
 
   const accept = useCallback((incoming: api.Message[]) => {
     if (!mountedRef.current) return;
@@ -408,40 +412,49 @@ export function Chat({
     }
   }, [accept, conversation.id, fail, history, updateOlder]);
 
-  const loadMembers = useCallback(async () => {
-    try {
-      const [loadedMembers, pinsRes, convRes] = await Promise.all([
-        allPages<{
-          id: string;
-          user: Peer;
-          role: 'owner' | 'admin' | 'member';
-        }>(`/conversations/${conversation.id}/members`),
-        api
-          .authenticated<{ items: api.Message[] }>(
-            `/conversations/${conversation.id}/pins`,
-          )
-          .catch(() => ({ items: [] as api.Message[] })),
-        api
-          .authenticated<{ conversation: api.Conversation }>(
-            `/conversations/${conversation.id}`,
-          )
-          .catch(() => undefined),
-      ]);
-      setMembers(loadedMembers);
-      setPins(pinsRes.items ?? []);
-      if (convRes?.conversation) {
-        if (convRes.conversation.background) {
-          setBackground(convRes.conversation.background);
+  useEffect(() => {
+    if (loading) return;
+    let active = true;
+    async function loadDetails() {
+      try {
+        const [loadedMembers, pinsRes, convRes] = await Promise.all([
+          allPages<{
+            id: string;
+            user: Peer;
+            role: 'owner' | 'admin' | 'member';
+          }>(`/conversations/${conversation.id}/members`),
+          api
+            .authenticated<{ items: api.Message[] }>(
+              `/conversations/${conversation.id}/pins`,
+            )
+            .catch(() => ({ items: [] as api.Message[] })),
+          api
+            .authenticated<{ conversation: api.Conversation }>(
+              `/conversations/${conversation.id}`,
+            )
+            .catch(() => undefined),
+        ]);
+        if (!active) return;
+        setMembers(loadedMembers);
+        setPins(pinsRes.items ?? []);
+        if (convRes?.conversation) {
+          if (convRes.conversation.background) {
+            setBackground(convRes.conversation.background);
+          }
+          if (convRes.conversation.nicknames) {
+            setNicknames(convRes.conversation.nicknames);
+          }
+          setPendingRequest(convRes.conversation.messageRequest ?? null);
         }
-        if (convRes.conversation.nicknames) {
-          setNicknames(convRes.conversation.nicknames);
-        }
-        setPendingRequest(convRes.conversation.messageRequest ?? null);
+      } catch (next) {
+        if (active) fail(next);
       }
-    } catch (next) {
-      fail(next);
     }
-  }, [conversation.id, fail]);
+    void loadDetails();
+    return () => {
+      active = false;
+    };
+  }, [conversation.id, fail, loading]);
 
   async function togglePinMessage(target: api.Message) {
     const isPinned = pins.some(p => p.id === target.id);
@@ -630,6 +643,7 @@ export function Chat({
       (result?: { game?: CaroSession }) => {
         if (!result?.game || result.game.conversationId !== conversation.id)
           return;
+        receivedGameUpdate.current = true;
         setCurrentGame(result.game);
         if (
           result.game.status === 'invited' &&
@@ -672,7 +686,6 @@ export function Chat({
       if (!subscribed && AppState.currentState === 'active') recover();
     }, 5000);
     void syncThroughApi();
-    void loadMembers();
     if (socket.isConnected()) subscribe();
     return () => {
       stopped = true;
@@ -699,15 +712,7 @@ export function Chat({
       socket.release();
       socketRef.current = undefined;
     };
-  }, [
-    accept,
-    applyClearedHistory,
-    conversation.id,
-    loadMembers,
-    onExpired,
-    sync,
-    user.id,
-  ]);
+  }, [accept, applyClearedHistory, conversation.id, onExpired, sync, user.id]);
 
   const hasTyping = Object.keys(typing).length > 0;
   useEffect(() => {

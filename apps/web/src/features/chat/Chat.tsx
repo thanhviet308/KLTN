@@ -107,6 +107,7 @@ export function Chat({
   active = true,
   onReadSequence,
   onMessagesChange,
+  onTimelineReady,
   initialLastReadSequence,
   initialUnreadCount = 0,
   jumpTarget,
@@ -124,6 +125,7 @@ export function Chat({
   onLatestMessage?: (message: Message) => void;
   active?: boolean;
   onReadSequence?: (sequence: string, loaded: readonly Message[]) => void;
+  onTimelineReady?: (conversationId: string) => void;
   onMessagesChange?: (messages: Message[]) => void;
   initialLastReadSequence?: string | null;
   initialUnreadCount?: number;
@@ -139,9 +141,14 @@ export function Chat({
   const draftKey = `${user.id}:${conversationId}`;
   const [cached] = useState(() => cachedHistory(draftKey));
   const [messages, setMessages] = useState<Message[]>(cached?.messages ?? []);
+  const [loading, setLoading] = useState(!cached);
+  useEffect(() => {
+    if (!loading) onTimelineReady?.(conversationId);
+  }, [loading, conversationId, onTimelineReady]);
   const [pins, setPins] = useState<Message[]>([]);
   const pinRefresh = useRef<() => void>(() => {});
   useEffect(() => {
+    if (loading) return;
     let disposed = false;
     let revision = 0;
     async function refresh() {
@@ -174,7 +181,7 @@ export function Chat({
       window.removeEventListener('chat:pins', changed);
       window.removeEventListener('focus', focus);
     };
-  }, [conversationId]);
+  }, [conversationId, loading]);
   async function unpin(message: Message) {
     try {
       await api.authenticated(
@@ -342,9 +349,8 @@ export function Chat({
   const [gameOpen, setGameOpen] = useState(false);
   const [currentGame, setCurrentGame] = useState<CaroSession | null>(null);
   useEffect(() => {
+    if (loading) return;
     let activeFetch = true;
-    setCurrentGame(null);
-    setGameOpen(false);
     void api
       .authenticated<{ game: CaroSession | null }>(
         `/conversations/${conversationId}/games/current`,
@@ -356,7 +362,7 @@ export function Chat({
     return () => {
       activeFetch = false;
     };
-  }, [conversationId]);
+  }, [conversationId, loading]);
   useDismissOnOutside(
     emojiOpen,
     () => setEmojiOpen(false),
@@ -377,7 +383,6 @@ export function Chat({
     olderRef.current = next;
     setOlder(next);
   };
-  const [loading, setLoading] = useState(!cached);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);

@@ -41,6 +41,7 @@ export function ConversationSummaryPanel({
   searchActive,
   pinsActive,
   sharedMessages,
+  timelineReady,
   onToggleSearch,
   onTogglePins,
   onToggleMute,
@@ -58,6 +59,7 @@ export function ConversationSummaryPanel({
   searchActive?: boolean;
   pinsActive?: boolean;
   sharedMessages: Message[];
+  timelineReady: boolean;
   onToggleSearch: () => void;
   onTogglePins: () => void;
   onToggleMute: () => void;
@@ -74,6 +76,7 @@ export function ConversationSummaryPanel({
     'loading',
   );
   useEffect(() => {
+    if (!timelineReady) return;
     let active = true;
     const history = `/conversations/${conversationId}/messages`;
     void Promise.all([
@@ -91,7 +94,7 @@ export function ConversationSummaryPanel({
     return () => {
       active = false;
     };
-  }, [conversationId]);
+  }, [conversationId, timelineReady]);
   const messages = [
     ...new Map(
       [...preview, ...sharedMessages].map((message) => [message.id, message]),

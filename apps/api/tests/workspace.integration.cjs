@@ -121,10 +121,33 @@ test(
         code('CONVERSATION_NOT_FOUND'),
       );
       await workspace.pin(peer.id, conversationId, message.id, false);
-      assert.equal(
-        (await workspace.pins(peer.id, conversationId)).items.length,
-        1,
+      await assert.rejects(
+        workspace.pins(outsider.id, conversationId),
+        code('CONVERSATION_NOT_FOUND'),
       );
+      const { message: secondPin } = await send(owner, 'Second pin');
+      await workspace.pin(owner.id, conversationId, secondPin.id, false);
+      const statements = [];
+      const logQuery = db.logger.logQuery;
+      db.logger.logQuery = (sql) => statements.push(sql);
+      try {
+        const { items } = await workspace.pins(peer.id, conversationId);
+        assert.deepEqual(
+          new Set(items.map((item) => item.id)),
+          new Set([message.id, secondPin.id]),
+        );
+        assert.equal(
+          items.find((item) => item.id === message.id).body,
+          message.body,
+        );
+        assert.equal(
+          statements.filter((sql) => /^\s*SELECT\b/i.test(sql)).length,
+          2,
+        );
+      } finally {
+        db.logger.logQuery = logQuery;
+      }
+      await workspace.pin(owner.id, conversationId, secondPin.id, true);
       await workspace.pin(peer.id, conversationId, message.id, true);
       assert.equal(
         (await workspace.pins(owner.id, conversationId)).items.length,

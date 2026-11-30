@@ -109,17 +109,14 @@ test('reopening Android chat shows recent messages while the server refresh is p
   const history = new ChatHistoryCache();
   const empty = { items: [], nextCursor: null, highWatermark: '1' };
   const page = { ...empty, items: [message] };
-  let finishRefresh!: (value: typeof empty) => void;
+  let finishRefresh!: (value: typeof page) => void;
   const request = jest
     .spyOn(api, 'authenticated')
     .mockImplementation(async path => {
       if (path.includes('/messages?'))
-        return request.mock.calls.filter(([url]) => url.includes('/messages?'))
-          .length === 1
-          ? page
-          : new Promise(resolve => {
-              finishRefresh = resolve;
-            });
+        return new Promise(resolve => {
+          finishRefresh = resolve;
+        });
       return empty;
     });
   const token = jest.spyOn(api, 'accessToken').mockResolvedValue('token');
@@ -143,7 +140,21 @@ test('reopening Android chat shows recent messages while the server refresh is p
       .some(text => text.props.children === message.body);
   try {
     await open();
+    const requestedDetails = () =>
+      request.mock.calls
+        .map(([url]) => url.split('?')[0])
+        .filter(url =>
+          [
+            '/conversations/chat-1',
+            '/conversations/chat-1/members',
+            '/conversations/chat-1/games/current',
+            '/conversations/chat-1/pins',
+          ].includes(url),
+        );
+    expect(requestedDetails()).toEqual([]);
+    await ReactTestRenderer.act(async () => finishRefresh(page));
     expect(visible()).toBe(true);
+    expect(new Set(requestedDetails()).size).toBe(4);
     await ReactTestRenderer.act(async () => tree.unmount());
     await open();
     expect(visible()).toBe(true);

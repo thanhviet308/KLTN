@@ -32,6 +32,10 @@ function fixture(type = 'direct', denied = false) {
     },
   };
   const messages = {
+    pinnedMessages: async (actor, conversationId) => {
+      queries.push({ args: [actor, conversationId] });
+      return { items: [] };
+    },
     get: async () => ({ message: { id: 'message', body: 'hello' } }),
   };
   return {
@@ -87,5 +91,5 @@ test('non-members cannot pin or unpin', async () => {
 test('direct conversation pins can be listed', async () => {
   const { service, queries } = fixture();
   assert.deepEqual(await service.pins('alice', 'conversation'), { items: [] });
-  assert.deepEqual(queries[0].args, ['conversation']);
+  assert.deepEqual(queries[0].args, ['alice', 'conversation']);
 });
