@@ -60,7 +60,7 @@ export function ThreadListItem({
           )}
         </span>
         <span className="thread-summary">
-          <strong>{title}</strong>
+          <strong title={title}>{title}</strong>
           <div className="thread-preview-row">
             <small>
               {item.lastMessage

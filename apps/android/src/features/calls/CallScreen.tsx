@@ -408,7 +408,11 @@ export function CallScreen({
                 />
                 <DockButton
                   icon="✕"
-                  label="Kết thúc"
+                  label={
+                    call?.status === 'active' && call.participants.length > 2
+                      ? 'Rời cuộc gọi'
+                      : 'Kết thúc'
+                  }
                   danger
                   disabled={busy && !canHangupWhileBusy}
                   onPress={onHangup}
@@ -478,7 +482,14 @@ export function CallScreen({
                   />
                   <DockButton
                     icon="✕"
-                    label={incoming ? 'Từ chối' : 'Kết thúc'}
+                    label={
+                      incoming
+                        ? 'Từ chối'
+                        : call?.status === 'active' &&
+                            call.participants.length > 2
+                          ? 'Rời cuộc gọi'
+                          : 'Kết thúc'
+                    }
                     danger
                     disabled={busy && !canHangupWhileBusy}
                     onPress={onHangup}

@@ -20,7 +20,8 @@ function extractActorId(
   if (!payload) return undefined;
   for (const key of ACTOR_PAYLOAD_KEYS) {
     const value = payload[key];
-    if (typeof value === 'string' && value.length > 0) return value;
+    if (typeof value === 'string' && value.length > 0)
+      return value.toLowerCase();
   }
   return undefined;
 }
@@ -67,7 +68,9 @@ export class NotificationsService {
         .createQueryBuilder('user')
         .where('user.id IN (:...ids)', { ids: actorIds })
         .getMany();
-      actorById = new Map(users.map((user) => [user.id, publicUserView(user)]));
+      actorById = new Map(
+        users.map((user) => [user.id.toLowerCase(), publicUserView(user)]),
+      );
     }
     const items = page.items.map((row) => {
       const actorId = extractActorId(row.payload);

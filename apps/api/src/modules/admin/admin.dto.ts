@@ -1,3 +1,4 @@
+import { IsDatabaseId } from '../../common/database-id';
 import { Transform } from 'class-transformer';
 import {
   IsIn,
@@ -5,7 +6,6 @@ import {
   IsISO8601,
   IsOptional,
   IsString,
-  IsUUID,
   Length,
   Max,
   MaxLength,
@@ -54,7 +54,7 @@ export class AccountRoleDto {
 
 export class AdminAuditLogsDto extends PageDto {
   @IsOptional()
-  @IsUUID('4')
+  @IsDatabaseId()
   actorId?: string;
 
   @IsOptional()
@@ -62,7 +62,7 @@ export class AdminAuditLogsDto extends PageDto {
   targetType?: string;
 
   @IsOptional()
-  @IsUUID('4')
+  @IsDatabaseId()
   targetId?: string;
 
   @IsOptional()

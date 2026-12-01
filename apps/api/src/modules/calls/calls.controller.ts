@@ -1,3 +1,4 @@
+import { DatabaseIdPipe } from '../../common/database-id';
 import {
   Body,
   Controller,
@@ -5,7 +6,6 @@ import {
   HttpCode,
   Inject,
   Param,
-  ParseUUIDPipe,
   Post,
   Query,
   Req,
@@ -20,7 +20,7 @@ import { CallsService } from './calls.service';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- DTO runtime metadata.
 import { AcceptCallDto, CreateCallDto } from './calls.dto';
 
-const uuid = () => new ParseUUIDPipe();
+const uuid = () => new DatabaseIdPipe();
 
 @Controller()
 export class CallsController {

@@ -1,6 +1,11 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { AppState, PermissionsAndroid, Platform } from 'react-native';
+import {
+  AppState,
+  PermissionsAndroid,
+  Platform,
+  Vibration,
+} from 'react-native';
 import { CallProvider, useCalls } from '../src/features/calls/CallProvider';
 import { CallScreen } from '../src/features/calls/CallScreen';
 import {
@@ -67,7 +72,7 @@ const incoming: Call = {
   initiatorId: 'peer',
   type: 'video',
   status: 'ringing',
-  ringExpiresAt: '2030-01-01T00:00:00Z',
+  ringExpiresAt: new Date(Date.now() + 45_000).toISOString(),
   startedAt: null,
   updatedAt: '2026-11-01T00:00:00Z',
   participants: [
@@ -168,7 +173,82 @@ test('late ringing events cannot reopen an ended call or replace a different ong
   expect(canJoin(incoming, 'me')).toBe(false);
   expect(hangupAction(incoming, 'me')).toBe('reject');
   expect(hangupAction(active, 'me')).toBe('leave');
-  expect(hangupAction(active, 'peer')).toBe('end');
+  expect(hangupAction(incoming, 'peer')).toBe('end');
+  expect(hangupAction(active, 'peer')).toBe('leave');
+});
+
+test('third invited member can answer after the group call is already active', async () => {
+  const vibrate = jest.spyOn(Vibration, 'vibrate');
+  const cancel = jest.spyOn(Vibration, 'cancel');
+  await mount();
+  await receive(incoming);
+  expect(vibrate).toHaveBeenCalledTimes(1);
+  await receive(
+    {
+      ...active,
+      participants: [
+        ...incoming.participants,
+        { userId: 'third', status: 'joined' },
+      ],
+    },
+    'call:updated',
+  );
+  expect(screen().incoming).toBe(true);
+  expect(cancel).toHaveBeenCalled();
+  expect(vibrate).toHaveBeenCalledTimes(1);
+  await act(async () => screen().onJoin());
+  expect(request).toHaveBeenCalledWith('/calls/call-1/accept', {});
+  expect(WebRtcRoom).toHaveBeenCalled();
+});
+
+test('group invitation displays the group title without loading members and stops vibrating at expiry', async () => {
+  jest.useFakeTimers();
+  try {
+    const cancel = jest.spyOn(Vibration, 'cancel');
+    await mount();
+    request.mockResolvedValueOnce({
+      conversation: { type: 'group', title: 'Nhóm dự án' },
+    });
+    await receive({
+      ...incoming,
+      ringExpiresAt: new Date(Date.now() + 500).toISOString(),
+    });
+    expect(screen().title).toBe('Nhóm dự án');
+    expect(
+      request.mock.calls.some(([path]) => path.includes('/members?')),
+    ).toBe(false);
+    expect(cancel).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(cancel).toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('initiator leaves an active group call and later group updates keep it dismissed', async () => {
+  const group: Call = {
+    ...active,
+    initiatorId: 'me',
+    participants: [
+      ...active.participants,
+      { userId: 'third', status: 'joined' },
+    ],
+  };
+  const afterLeave: Call = {
+    ...group,
+    participants: group.participants.map(p =>
+      p.userId === 'me' ? { ...p, status: 'left' } : p,
+    ),
+  };
+  await mount();
+  await receive(group, 'call:updated');
+  request.mockResolvedValueOnce({ call: afterLeave });
+  await act(async () => screen().onHangup());
+  expect(request).toHaveBeenCalledWith('/calls/call-1/leave', {});
+  await receive(afterLeave, 'call:updated');
+  expect(screen().call).toBeUndefined();
 });
 
 test('incoming call is visible outside chat and denied permission does not accept or publish', async () => {

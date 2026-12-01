@@ -110,8 +110,8 @@ const id = randomUUID();
     );
   } finally {
     if (db.isInitialized) {
-      await db.query('DELETE FROM sessions WHERE user_id=$1', [id]);
-      await db.query('DELETE FROM users WHERE id=$1', [id]);
+      await db.query('DELETE FROM sessions WHERE user_id=@0', [id]);
+      await db.query('DELETE FROM users WHERE id=@0', [id]);
       await db.destroy();
     }
   }

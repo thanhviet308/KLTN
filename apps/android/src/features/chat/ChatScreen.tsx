@@ -66,6 +66,7 @@ import { useCalls } from '../calls/CallProvider';
 import { GameModal } from '../games/GameModal';
 import { GAME_INFO, type CaroSession } from '../games/game-rules';
 import { ChatHistoryCache, isFreshHistory } from './chat-history-cache';
+import { useReadReceipts } from './use-read-receipts';
 
 async function requestMicrophonePermission() {
   if (Platform.OS !== 'android') return true;
@@ -741,16 +742,12 @@ export function Chat({
     [],
   );
 
-  useEffect(() => {
-    if (!verifiedHistory.current) return;
-    const newest = messages.at(-1);
-    if (!newest || newest.senderId === user.id || newest.deletedAt) return;
-    void api
-      .authenticated(`/conversations/${conversation.id}/messages/read`, {
-        messageId: newest.id,
-      })
-      .catch(fail);
-  }, [conversation.id, fail, messages, user.id]);
+  const trackVisibleMessages = useReadReceipts(
+    conversation.id,
+    user.id,
+    !!verifiedHistory.current && !infoOpen && !gameOpen && !calls.busy,
+    fail,
+  );
 
   async function send(rawText: string) {
     const text = rawText.trim();
@@ -1729,6 +1726,7 @@ export function Chat({
             inverted
             contentContainerStyle={styles.messageListInverted}
             data={invertedMessages}
+            onViewableItemsChanged={trackVisibleMessages}
             initialNumToRender={16}
             maxToRenderPerBatch={12}
             windowSize={9}

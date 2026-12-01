@@ -534,6 +534,12 @@
 }
 
 .call-hero-name {
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.4px;

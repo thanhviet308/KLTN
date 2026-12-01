@@ -1,4 +1,17 @@
 /* Warm Sand workspace, separate from the approved authentication theme. */
+.home-shell .conversation-info-name,
+.home-shell .summary-profile h2 {
+  overflow-wrap: anywhere;
+}
+
+.home-shell .thread-summary > strong,
+.home-shell .chat-header-name {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .home-shell .conversation-toolbar {
   display: flex;
   align-items: center;

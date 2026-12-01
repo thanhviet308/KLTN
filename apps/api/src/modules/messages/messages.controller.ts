@@ -1,3 +1,4 @@
+import { DatabaseIdPipe } from '../../common/database-id';
 import {
   Body,
   BadRequestException,
@@ -11,7 +12,6 @@ import {
   HttpCode,
   Inject,
   Param,
-  ParseUUIDPipe,
   Post,
   Put,
   Query,
@@ -35,7 +35,7 @@ import {
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- DTO runtime metadata.
 import { PageDto } from '../../common/page.dto';
 
-const uuid = () => new ParseUUIDPipe({ version: '4' });
+const uuid = () => new DatabaseIdPipe();
 
 @Controller('conversations/:conversationId')
 export class MessagesController {

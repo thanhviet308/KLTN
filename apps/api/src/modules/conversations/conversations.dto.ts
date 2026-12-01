@@ -1,3 +1,4 @@
+import { IsDatabaseId } from '../../common/database-id';
 import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -22,7 +23,7 @@ export class CreateConversationDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.toLowerCase() : value,
   )
-  @IsUUID('4')
+  @IsDatabaseId()
   recipientId?: string;
 
   @ValidateIf(
@@ -58,7 +59,7 @@ export class CreateConversationDto {
   @ArrayMinSize(1)
   @ArrayMaxSize(49)
   @ArrayUnique()
-  @IsUUID('4', { each: true })
+  @IsDatabaseId({ each: true })
   memberIds?: string[];
 }
 
@@ -89,7 +90,7 @@ export class AddConversationMemberDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.toLowerCase() : value,
   )
-  @IsUUID('4')
+  @IsDatabaseId()
   userId!: string;
 }
 
@@ -102,6 +103,6 @@ export class TransferOwnershipDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.toLowerCase() : value,
   )
-  @IsUUID('4')
+  @IsDatabaseId()
   userId!: string;
 }

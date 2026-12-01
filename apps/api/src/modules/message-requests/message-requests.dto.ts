@@ -1,12 +1,13 @@
+import { IsDatabaseId } from '../../common/database-id';
 import { Transform } from 'class-transformer';
-import { IsIn, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { IsIn, IsString, MaxLength, MinLength } from 'class-validator';
 import { PageDto } from '../../common/page.dto';
 
 export class CreateMessageRequestDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.toLowerCase() : value,
   )
-  @IsUUID('4')
+  @IsDatabaseId()
   recipientId!: string;
 
   @Transform(({ value }: { value: unknown }) =>

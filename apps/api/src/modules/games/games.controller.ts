@@ -1,3 +1,4 @@
+import { DatabaseIdPipe } from '../../common/database-id';
 import {
   Body,
   Controller,
@@ -5,7 +6,6 @@ import {
   HttpCode,
   Inject,
   Param,
-  ParseUUIDPipe,
   Post,
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/auth.decorators';
@@ -14,7 +14,7 @@ import { GamesService } from './games.service';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- DTO runtime metadata.
 import { CreateGameDto, GameMoveDto } from './games.dto';
 
-const uuid = () => new ParseUUIDPipe({ version: '4' });
+const uuid = () => new DatabaseIdPipe();
 
 @Controller()
 export class GamesController {

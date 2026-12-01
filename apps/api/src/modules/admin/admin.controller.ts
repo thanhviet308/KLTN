@@ -1,3 +1,4 @@
+import { DatabaseIdPipe } from '../../common/database-id';
 import {
   Body,
   Controller,
@@ -5,7 +6,6 @@ import {
   Get,
   Inject,
   Param,
-  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -25,7 +25,7 @@ import {
   RetentionPolicyDto,
 } from './admin.dto';
 
-const uuid = () => new ParseUUIDPipe({ version: '4' });
+const uuid = () => new DatabaseIdPipe();
 
 @Controller()
 export class AdminController {

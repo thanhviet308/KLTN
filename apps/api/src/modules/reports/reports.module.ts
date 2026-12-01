@@ -1,3 +1,4 @@
+import { DatabaseIdPipe } from '../../common/database-id';
 import {
   Body,
   Controller,
@@ -5,7 +6,6 @@ import {
   Inject,
   Module,
   Param,
-  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -42,7 +42,7 @@ export class ReportsController {
   @Patch('admin/reports/:id')
   review(
     @CurrentUser() user: User,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new DatabaseIdPipe()) id: string,
     @Body() input: ReviewReportDto,
   ) {
     return this.reports.review(user, id, input);
@@ -50,7 +50,7 @@ export class ReportsController {
   @Get('admin/reports/:id/image')
   async image(
     @CurrentUser() user: User,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new DatabaseIdPipe()) id: string,
     @Res({ passthrough: true }) response: Response,
   ) {
     const attachment = await this.reports.image(user, id);

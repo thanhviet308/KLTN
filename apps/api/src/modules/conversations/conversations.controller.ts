@@ -1,3 +1,4 @@
+import { DatabaseIdPipe } from '../../common/database-id';
 import {
   Body,
   Controller,
@@ -6,7 +7,6 @@ import {
   HttpCode,
   Inject,
   Param,
-  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -27,7 +27,7 @@ import {
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Runtime DTO metadata for validation.
 import { PageDto } from '../../common/page.dto';
 
-const uuid = () => new ParseUUIDPipe({ version: '4' });
+const uuid = () => new DatabaseIdPipe();
 
 @Controller('conversations')
 export class ConversationsController {

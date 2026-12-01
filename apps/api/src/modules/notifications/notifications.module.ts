@@ -1,10 +1,10 @@
+import { DatabaseIdPipe } from '../../common/database-id';
 import {
   Controller,
   Get,
   Inject,
   Module,
   Param,
-  ParseUUIDPipe,
   Patch,
   Query,
 } from '@nestjs/common';
@@ -31,7 +31,7 @@ export class NotificationsController {
   @Patch(':id/read')
   read(
     @CurrentUser() user: User,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new DatabaseIdPipe()) id: string,
   ) {
     return this.service.read(user.id, id);
   }

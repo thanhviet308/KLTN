@@ -1293,8 +1293,11 @@ export function Conversations({
                     peer={selected.peer ?? { displayName: heading ?? 'Nhóm' }}
                   />
                 </span>
-                <span className="chat-header-title">
-                  {heading}
+                <span
+                  className="chat-header-title"
+                  title={heading ?? undefined}
+                >
+                  <span className="chat-header-name">{heading}</span>
                   <small>
                     {selected.type === 'group' ? (
                       'Trò chuyện nhóm'
@@ -1618,7 +1621,9 @@ export function Conversations({
             >
               ← Quay lại trò chuyện
             </button>
-            <h2>Thông tin cuộc trò chuyện</h2>
+            <h2 className="conversation-info-name">
+              {isGroup ? heading : 'Thông tin cuộc trò chuyện'}
+            </h2>
             <ConversationCustomization
               key={selected.id}
               conversation={selected}

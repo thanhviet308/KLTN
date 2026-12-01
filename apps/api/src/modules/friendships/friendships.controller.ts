@@ -1,3 +1,4 @@
+import { DatabaseIdPipe } from '../../common/database-id';
 import {
   Body,
   Controller,
@@ -6,7 +7,6 @@ import {
   HttpCode,
   Inject,
   Param,
-  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -44,7 +44,7 @@ export class FriendshipsController {
   @Patch('friend-requests/:id')
   respond(
     @CurrentUser() user: User,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new DatabaseIdPipe()) id: string,
     @Body() input: RespondFriendRequestDto,
   ) {
     return this.friendships.respond(user.id, id, input.action);
@@ -59,7 +59,7 @@ export class FriendshipsController {
   @HttpCode(204)
   remove(
     @CurrentUser() user: User,
-    @Param('userId', new ParseUUIDPipe({ version: '4' })) userId: string,
+    @Param('userId', new DatabaseIdPipe()) userId: string,
   ) {
     return this.friendships.remove(user.id, userId);
   }

@@ -431,6 +431,8 @@ export const chatStyles = {
     paddingVertical: 22,
   },
   infoTitle: {
+    maxWidth: '100%',
+    textAlign: 'center',
     marginTop: 12,
     color: '#2f2016',
     fontSize: 20,

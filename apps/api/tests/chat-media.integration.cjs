@@ -9,6 +9,7 @@ const { JwtService } = require('@nestjs/jwt');
 const { DataSource } = require('typeorm');
 
 process.loadEnvFile('apps/api/.env');
+process.env.NODE_ENV = 'test';
 assert.ok(
   ['localhost', '127.0.0.1'].includes(
     new URL(process.env.DATABASE_URL).hostname,
@@ -54,9 +55,14 @@ const {
         passwordHash: 'not-a-login-password',
       })),
     );
-    await db
-      .getRepository(Friendship)
-      .insert({ requesterId: ids[0], recipientId: ids[1], status: 'accepted' });
+    const [pairLowId, pairHighId] = ids.slice(0, 2).sort();
+    await db.getRepository(Friendship).insert({
+      requesterId: ids[0],
+      recipientId: ids[1],
+      pairLowId,
+      pairHighId,
+      status: 'accepted',
+    });
     conversationId = (
       await app
         .get(ConversationsService)
@@ -287,7 +293,7 @@ const {
     assert.equal(webmMessage.content.mimeType, 'audio/webm');
     assert.equal(webmMessage.content.durationSeconds, 9);
     const [storedAttachment] = await db.query(
-      'SELECT object_key, file_name, created_at, completed_at, upload_expires_at FROM attachments WHERE message_id = $1',
+      'SELECT object_key, file_name, created_at, completed_at, upload_expires_at FROM attachments WHERE message_id = @0',
       [webmMessage.id],
     );
     assert.ok(storedAttachment);
@@ -301,12 +307,13 @@ const {
     );
     assert.ok(!storedVoiceBytes.includes(Buffer.from('webm')));
     const [rawLocationRow] = await db.query(
-      'SELECT content FROM messages WHERE id = $1',
+      'SELECT content FROM messages WHERE id = @0',
       [located.id],
     );
-    assert.equal(rawLocationRow.content.latitude, undefined);
-    assert.equal(rawLocationRow.content.longitude, undefined);
-    assert.match(rawLocationRow.content.coordinates, /^enc:v1:/);
+    const storedContent = JSON.parse(rawLocationRow.content);
+    assert.equal(storedContent.latitude, undefined);
+    assert.equal(storedContent.longitude, undefined);
+    assert.match(storedContent.coordinates, /^enc:v1:/);
     assert.ok(
       storedAttachment.completed_at.getTime() >=
         storedAttachment.created_at.getTime(),
@@ -386,7 +393,7 @@ const {
       await db.transaction(async (manager) => {
         if (conversationId) {
           await manager.query(
-            'UPDATE conversation_members SET last_read_sequence = NULL WHERE conversation_id = $1',
+            'UPDATE conversation_members SET last_read_sequence = NULL WHERE conversation_id = @0',
             [conversationId],
           );
           for (const table of [
@@ -398,24 +405,25 @@ const {
             'conversation_members',
           ])
             await manager.query(
-              `DELETE FROM ${table} WHERE conversation_id = $1`,
+              `DELETE FROM ${table} WHERE conversation_id = @0`,
               [conversationId],
             );
-          await manager.query('DELETE FROM conversations WHERE id = $1', [
+          await manager.query('DELETE FROM conversations WHERE id = @0', [
             conversationId,
           ]);
         }
         await manager.query(
-          'DELETE FROM friendships WHERE requester_id = ANY($1::uuid[])',
-          [ids],
+          'DELETE FROM friendships WHERE requester_id IN (SELECT CONVERT(uniqueidentifier, [value]) FROM OPENJSON(@0))',
+          [JSON.stringify(ids)],
         );
         await manager.query(
-          'DELETE FROM sessions WHERE user_id = ANY($1::uuid[])',
-          [ids],
+          'DELETE FROM sessions WHERE user_id IN (SELECT CONVERT(uniqueidentifier, [value]) FROM OPENJSON(@0))',
+          [JSON.stringify(ids)],
         );
-        await manager.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [
-          ids,
-        ]);
+        await manager.query(
+          'DELETE FROM users WHERE id IN (SELECT CONVERT(uniqueidentifier, [value]) FROM OPENJSON(@0))',
+          [JSON.stringify(ids)],
+        );
       });
     if (app) await app.close();
     await rm(directory, { recursive: true, force: true });

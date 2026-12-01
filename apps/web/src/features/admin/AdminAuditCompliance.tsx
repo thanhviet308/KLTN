@@ -18,8 +18,7 @@ import {
   type AdminUserAccount,
 } from './admin-export';
 
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_RE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 const targetLabels: Record<string, string> = {
   user: 'Người dùng',
@@ -82,11 +81,11 @@ export function AdminAuditCompliance({
       const curTo = overrides?.to ?? to;
 
       if (curActor && !UUID_RE.test(curActor)) {
-        setError('Actor ID phải là UUID v4 hợp lệ.');
+        setError('Actor ID phải có định dạng 8-4-4-4-12 ký tự hex.');
         return;
       }
       if (curTarget && !UUID_RE.test(curTarget)) {
-        setError('Target ID phải là UUID v4 hợp lệ.');
+        setError('Target ID phải có định dạng 8-4-4-4-12 ký tự hex.');
         return;
       }
       if (curFrom && curTo && curFrom > curTo) {
@@ -162,7 +161,7 @@ export function AdminAuditCompliance({
     const id = exportUserId.trim();
     if (!UUID_RE.test(id)) {
       setComplianceError(
-        'Vui lòng chọn người dùng bên dưới hoặc nhập đúng mã UUID v4.',
+        'Vui lòng chọn người dùng bên dưới hoặc nhập đúng mã định danh tài khoản.',
       );
       return;
     }

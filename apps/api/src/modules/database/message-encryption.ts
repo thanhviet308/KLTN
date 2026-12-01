@@ -200,6 +200,14 @@ export function decryptMessageContent<T>(value: T): T {
   const next: Record<string, unknown> = {
     ...(value as Record<string, unknown>),
   };
+  // References embedded in older JSON retain the casing of the previous driver.
+  for (const key of ['callId', 'attachmentId']) {
+    if (typeof next[key] === 'string') next[key] = next[key].toLowerCase();
+  }
+  if (Array.isArray(next.mentions))
+    next.mentions = next.mentions.map((id: unknown) =>
+      typeof id === 'string' ? id.toLowerCase() : id,
+    );
   if (typeof next.fileName === 'string') {
     next.fileName = decryptMessageText(next.fileName);
   }
@@ -211,6 +219,10 @@ export function decryptMessageContent<T>(value: T): T {
     const replyTo: Record<string, unknown> = {
       ...(next.replyTo as Record<string, unknown>),
     };
+    for (const key of ['messageId', 'senderId']) {
+      if (typeof replyTo[key] === 'string')
+        replyTo[key] = replyTo[key].toLowerCase();
+    }
     if (typeof replyTo.excerpt === 'string') {
       replyTo.excerpt = decryptMessageText(replyTo.excerpt);
     }

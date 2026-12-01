@@ -1,3 +1,4 @@
+import { IsDatabaseId } from '../../common/database-id';
 import { Type, Transform } from 'class-transformer';
 import {
   IsIn,
@@ -70,7 +71,7 @@ export class SendMessageDto {
   @IsArray()
   @ArrayMaxSize(20)
   @ArrayUnique()
-  @IsUUID('4', { each: true })
+  @IsDatabaseId({ each: true })
   mentions?: string[];
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.toLowerCase() : value,
@@ -97,7 +98,7 @@ export class SendMessageDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
-  @IsUUID('4')
+  @IsDatabaseId()
   replyToMessageId?: string;
 }
 
@@ -126,7 +127,7 @@ export class MessageHistoryDto {
 
 export class MessageReceiptDto {
   // SQL Server also issues sequential uniqueidentifiers for stored messages.
-  @Matches(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i)
+  @IsDatabaseId()
   messageId!: string;
 }
 

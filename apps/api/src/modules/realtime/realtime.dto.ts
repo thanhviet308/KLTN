@@ -1,4 +1,5 @@
-import { IsBoolean, IsIn, IsObject, IsOptional, IsUUID } from 'class-validator';
+import { IsDatabaseId } from '../../common/database-id';
+import { IsBoolean, IsIn, IsObject, IsOptional } from 'class-validator';
 import { MessageHistoryDto, SendMessageDto } from '../messages/messages.dto';
 
 export class PresenceSocketDto {
@@ -8,22 +9,22 @@ export class PresenceSocketDto {
 }
 
 export class ConversationSocketDto {
-  @IsUUID('4')
+  @IsDatabaseId()
   conversationId!: string;
 }
 
 export class SendSocketDto extends SendMessageDto {
-  @IsUUID('4')
+  @IsDatabaseId()
   conversationId!: string;
 }
 
 export class SyncSocketDto extends MessageHistoryDto {
-  @IsUUID('4')
+  @IsDatabaseId()
   conversationId!: string;
 }
 
 export class ReceiptSocketDto extends ConversationSocketDto {
-  @IsUUID('4')
+  @IsDatabaseId()
   messageId!: string;
 }
 
@@ -33,7 +34,7 @@ export class TypingSocketDto extends ConversationSocketDto {
 }
 
 export class WebRtcJoinSocketDto {
-  @IsUUID('all')
+  @IsDatabaseId()
   callId!: string;
 
   @IsOptional()
@@ -46,12 +47,12 @@ export class WebRtcJoinSocketDto {
 }
 
 export class WebRtcLeaveSocketDto {
-  @IsUUID('all')
+  @IsDatabaseId()
   callId!: string;
 }
 
 export class WebRtcMediaStateSocketDto {
-  @IsUUID('all')
+  @IsDatabaseId()
   callId!: string;
 
   @IsBoolean()
@@ -62,10 +63,10 @@ export class WebRtcMediaStateSocketDto {
 }
 
 export class WebRtcSignalSocketDto {
-  @IsUUID('all')
+  @IsDatabaseId()
   callId!: string;
 
-  @IsUUID('all')
+  @IsDatabaseId()
   targetUserId!: string;
 
   @IsIn(['offer', 'answer', 'ice-candidate'])

@@ -1,13 +1,6 @@
+import { IsDatabaseId } from './database-id';
 import { Transform } from 'class-transformer';
-import {
-  IsInt,
-  IsString,
-  Matches,
-  Max,
-  MaxLength,
-  Min,
-  ValidateIf,
-} from 'class-validator';
+import { IsInt, IsString, Max, Min, ValidateIf } from 'class-validator';
 
 export class PageDto {
   @Transform(({ value }: { value: unknown }) =>
@@ -20,10 +13,7 @@ export class PageDto {
 
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsString()
-  @MaxLength(64)
-  @Matches(
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-  )
+  @IsDatabaseId()
   cursor?: string;
 }
 

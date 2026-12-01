@@ -1,3 +1,4 @@
+import { DatabaseIdPipe } from '../../common/database-id';
 import {
   Body,
   Controller,
@@ -5,7 +6,6 @@ import {
   HttpCode,
   Inject,
   Param,
-  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -41,7 +41,7 @@ export class MessageRequestsController {
   @Patch(':id')
   respond(
     @CurrentUser() user: User,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new DatabaseIdPipe()) id: string,
     @Body() input: RespondMessageRequestDto,
   ) {
     return this.requests.respond(user.id, id, input.action);

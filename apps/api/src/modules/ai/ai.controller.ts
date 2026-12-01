@@ -1,3 +1,4 @@
+import { DatabaseIdPipe } from '../../common/database-id';
 import {
   Body,
   Controller,
@@ -5,7 +6,6 @@ import {
   HttpCode,
   Inject,
   Param,
-  ParseUUIDPipe,
   Post,
   Res,
 } from '@nestjs/common';
@@ -45,7 +45,7 @@ export class AiController {
   @HttpCode(200)
   generate(
     @CurrentUser() user: User,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new DatabaseIdPipe()) id: string,
     @Body() input: AiRequestDto,
     @Res({ passthrough: true }) response: Response,
   ) {
@@ -57,8 +57,8 @@ export class AiController {
   @HttpCode(200)
   transcribe(
     @CurrentUser() user: User,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Param('messageId', new ParseUUIDPipe({ version: '4' })) messageId: string,
+    @Param('id', new DatabaseIdPipe()) id: string,
+    @Param('messageId', new DatabaseIdPipe()) messageId: string,
     @Body() input: AiTranscribeDto,
     @Res({ passthrough: true }) response: Response,
   ) {

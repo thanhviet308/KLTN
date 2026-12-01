@@ -140,13 +140,29 @@ export function CallProvider({
       if (!alive.current) return;
       if (closed.current.has(next.id) && isOpen(next)) return;
       const previous = current.current;
-      if (!isOpen(next)) {
+      const myStatus = next.participants.find(
+        peer => peer.userId === user.id,
+      )?.status;
+      const leftCall = myStatus === 'left' || myStatus === 'rejected';
+      if (!isOpen(next) || leftCall) {
+        if (
+          previous?.id === next.id &&
+          applyCall(previous, next) === previous &&
+          previous !== next
+        )
+          return;
         closed.current.add(next.id);
         if (closed.current.size > 100) {
           const oldest = closed.current.values().next().value;
           if (oldest) closed.current.delete(oldest);
         }
         if (previous?.id !== next.id) return;
+        if (leftCall && isOpen(next)) {
+          current.current = undefined;
+          setCall(undefined);
+          void closeMedia();
+          return;
+        }
       }
       const accepted = applyCall(previous, next);
       if (accepted === previous) return;
@@ -459,37 +475,46 @@ export function CallProvider({
     }
     if (titleConversationRef.current === conversationId) return;
     let disposed = false;
-    void Promise.all([
-      api.authenticated<{ conversation: api.Conversation }>(
-        `/conversations/${conversationId}`,
-      ),
-      api.authenticated<api.Page<{ user: api.User }>>(
-        `/conversations/${conversationId}/members?limit=100`,
-      ),
-    ])
-      .then(([{ conversation }, members]) => {
-        if (!disposed) {
-          titleConversationRef.current = conversationId;
-          setTitle(
-            conversation.type === 'group'
-              ? (conversation.title ?? 'Cuộc gọi nhóm')
-              : (members.items.find(member => member.user.id !== user.id)?.user
-                  .displayName ?? 'Cuộc gọi'),
-          );
-        }
-      })
-      .catch(() => {});
+    setTitle('Cuộc gọi');
+    async function loadTitle() {
+      const { conversation } = await api.authenticated<{
+        conversation: api.Conversation;
+      }>(`/conversations/${conversationId}`);
+      if (disposed) return;
+      let name = conversation.title ?? 'Cuộc gọi nhóm';
+      if (conversation.type === 'direct') {
+        const members = await api.authenticated<api.Page<{ user: api.User }>>(
+          `/conversations/${conversationId}/members?limit=2`,
+        );
+        name =
+          members.items.find(member => member.user.id !== user.id)?.user
+            .displayName ?? 'Cuộc gọi';
+      }
+      if (!disposed) {
+        titleConversationRef.current = conversationId;
+        setTitle(name);
+      }
+    }
+    void loadTitle().catch(() => {});
     return () => {
       disposed = true;
     };
   }, [conversationId, user.id]);
 
   const incoming = !!call && isInvited(call, user.id);
+  const ringDeadline =
+    incoming && call.status === 'ringing' ? call.ringExpiresAt : undefined;
   useEffect(() => {
-    if (!incoming) return;
+    if (!ringDeadline) return;
+    const remaining = Date.parse(ringDeadline) - Date.now();
+    if (!(remaining > 0)) return;
     Vibration.vibrate([0, 500, 1000], true);
-    return () => Vibration.cancel();
-  }, [incoming, call?.id]);
+    const timer = setTimeout(() => Vibration.cancel(), remaining);
+    return () => {
+      clearTimeout(timer);
+      Vibration.cancel();
+    };
+  }, [ringDeadline, call?.id]);
 
   const dismiss = () => {
     if (

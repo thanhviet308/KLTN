@@ -1,9 +1,9 @@
+import { IsDatabaseId } from '../../common/database-id';
 import { Transform } from 'class-transformer';
 import {
   IsIn,
   IsOptional,
   IsString,
-  IsUUID,
   MaxLength,
   MinLength,
 } from 'class-validator';
@@ -25,7 +25,7 @@ export class CreateReportDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.toLowerCase() : value,
   )
-  @IsUUID('4')
+  @IsDatabaseId()
   targetId!: string;
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,

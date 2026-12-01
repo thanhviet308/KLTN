@@ -1,3 +1,4 @@
+import { IsDatabaseId } from '../../common/database-id';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -8,7 +9,6 @@ import {
   IsIn,
   IsOptional,
   IsString,
-  IsUUID,
   Matches,
   MaxLength,
   MinLength,
@@ -23,7 +23,7 @@ export class AiRequestDto {
   @ArrayMinSize(1)
   @ArrayMaxSize(50)
   @ArrayUnique()
-  @IsUUID('4', { each: true })
+  @IsDatabaseId({ each: true })
   messageIds!: string[];
 
   @IsArray()
@@ -33,7 +33,7 @@ export class AiRequestDto {
   sourceRevisions!: string[];
 
   @IsOptional()
-  @IsUUID('4')
+  @IsDatabaseId()
   targetMessageId?: string;
 
   @IsOptional()

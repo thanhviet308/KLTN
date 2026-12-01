@@ -1,4 +1,5 @@
-import { IsIn, IsUUID } from 'class-validator';
+import { IsDatabaseId } from '../../common/database-id';
+import { IsIn } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { PageDto } from '../../common/page.dto';
 
@@ -6,7 +7,7 @@ export class CreateFriendRequestDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.toLowerCase() : value,
   )
-  @IsUUID('4')
+  @IsDatabaseId()
   recipientId!: string;
 }
 

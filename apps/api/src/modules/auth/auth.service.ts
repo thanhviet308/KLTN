@@ -1,3 +1,4 @@
+import { DATABASE_ID } from '../../common/database-id';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { DataSource, IsNull, MoreThan } from 'typeorm';
@@ -332,15 +333,13 @@ export class AuthService {
         'Access token is invalid or expired',
       );
     }
-    const uuid =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     if (
       payload.type !== 'access' ||
       typeof payload.exp !== 'number' ||
       typeof payload.sub !== 'string' ||
       typeof payload.sid !== 'string' ||
-      !uuid.test(payload.sub) ||
-      !uuid.test(payload.sid)
+      !DATABASE_ID.test(payload.sub) ||
+      !DATABASE_ID.test(payload.sid)
     ) {
       throw authError(
         401,

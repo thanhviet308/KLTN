@@ -1,3 +1,4 @@
+import { IsDatabaseId } from '../../common/database-id';
 import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -22,7 +23,7 @@ export class SearchMessagesDto extends PageDto {
   @IsString()
   @Length(1, 200)
   query!: string;
-  @IsOptional() @IsUUID('4') conversationId?: string;
+  @IsOptional() @IsDatabaseId() conversationId?: string;
 }
 
 export class CreatePollDto {
@@ -54,6 +55,6 @@ export class VoteDto {
 }
 
 export class ForwardDto {
-  @IsUUID('4') conversationId!: string;
+  @IsDatabaseId() conversationId!: string;
   @IsUUID('4') clientMessageId!: string;
 }

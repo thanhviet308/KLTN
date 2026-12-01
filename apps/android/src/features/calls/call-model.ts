@@ -29,7 +29,7 @@ export function canJoin(call: Call, userId: string) {
 
 export function isInvited(call: Call, userId: string) {
   return (
-    call.status === 'ringing' &&
+    isOpen(call) &&
     call.initiatorId !== userId &&
     call.participants.some(
       peer => peer.userId === userId && peer.status === 'invited',
@@ -49,5 +49,7 @@ export function applyCall(current: Call | undefined, next: Call) {
 
 export function hangupAction(call: Call, userId: string) {
   if (isInvited(call, userId)) return 'reject';
-  return call.initiatorId === userId ? 'end' : 'leave';
+  return call.status === 'ringing' && call.initiatorId === userId
+    ? 'end'
+    : 'leave';
 }

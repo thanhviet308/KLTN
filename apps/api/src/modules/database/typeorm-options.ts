@@ -27,6 +27,13 @@ export function typeormOptions(
   databaseUrl: string,
 ): SqlServerConnectionOptions {
   const url = new URL(databaseUrl);
+  const options = {
+    encrypt: true,
+    trustServerCertificate:
+      url.searchParams.get('trustServerCertificate') === 'true',
+    useUTC: true,
+    lowerCaseGuids: true,
+  };
   return {
     type: 'mssql',
     host: url.hostname,
@@ -35,12 +42,7 @@ export function typeormOptions(
     password: decodeURIComponent(url.password),
     database: decodeURIComponent(url.pathname.slice(1)),
     schema: 'dbo',
-    options: {
-      encrypt: true,
-      trustServerCertificate:
-        url.searchParams.get('trustServerCertificate') === 'true',
-      useUTC: true,
-    },
+    options,
     entities: [
       PasswordReset,
       RegistrationVerification,

@@ -1,3 +1,4 @@
+import { DatabaseIdPipe } from '../../common/database-id';
 import {
   Body,
   Controller,
@@ -6,7 +7,6 @@ import {
   Inject,
   Module,
   Param,
-  ParseUUIDPipe,
   Post,
   Put,
   Query,
@@ -22,7 +22,7 @@ import { CreatePollDto, SearchMessagesDto, VoteDto } from './workspace.dto';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Runtime validation metadata.
 import { PageDto } from '../../common/page.dto';
 
-const uuid = () => new ParseUUIDPipe({ version: '4' });
+const uuid = () => new DatabaseIdPipe();
 
 @Controller()
 class WorkspaceController {
