@@ -1,5 +1,21 @@
 /* PingPong Arcade — Warm Sand & Espresso Multi-Game System */
 
+.game-rules-details {
+  color: #69452e;
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.game-rules-details summary {
+  cursor: pointer;
+  padding: 0.6rem 0;
+  font-weight: 650;
+}
+
+.game-rules-details p {
+  margin: 0 0 0.5rem;
+}
+
 .composer-game {
   position: relative;
   display: grid;

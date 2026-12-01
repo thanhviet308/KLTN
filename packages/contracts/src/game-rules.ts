@@ -198,6 +198,35 @@ export const MEMORY_ICONS: Record<number, { emoji: string; label: string }> = {
   8: { emoji: '🐳', label: 'Cá Voi' },
 };
 
+const memoryDecks: (typeof MEMORY_ICONS)[] = [
+  MEMORY_ICONS,
+  {
+    1: { emoji: '🍎', label: 'Táo' },
+    2: { emoji: '🍌', label: 'Chuối' },
+    3: { emoji: '🍇', label: 'Nho' },
+    4: { emoji: '🍊', label: 'Cam' },
+    5: { emoji: '🍉', label: 'Dưa hấu' },
+    6: { emoji: '🍍', label: 'Dứa' },
+    7: { emoji: '🥭', label: 'Xoài' },
+    8: { emoji: '🍓', label: 'Dâu tây' },
+  },
+  {
+    1: { emoji: '🎸', label: 'Ghi-ta' },
+    2: { emoji: '🎹', label: 'Piano' },
+    3: { emoji: '🎺', label: 'Kèn đồng' },
+    4: { emoji: '🥁', label: 'Trống' },
+    5: { emoji: '🎻', label: 'Vĩ cầm' },
+    6: { emoji: '🪘', label: 'Trống tay' },
+    7: { emoji: '🪈', label: 'Sáo' },
+    8: { emoji: '🪗', label: 'Đàn xếp' },
+  },
+];
+
+export function memoryCard(sessionId: string, id: number) {
+  const seed = parseInt(sessionId.slice(-6), 16) || 0;
+  return memoryDecks[seed % memoryDecks.length]![id];
+}
+
 export const RPS_HANDS: Record<
   number,
   { emoji: string; name: string; desc: string }
@@ -212,7 +241,7 @@ export const GAME_INFO: Record<GameType, GameMeta> = {
     name: 'Lật Hình Trí Nhớ',
     subtitle: 'Trí nhớ & Quan sát',
     description:
-      'Lật 2 thẻ bài mỗi lượt để tìm 8 cặp thú cưng trùng khớp. Tìm đúng cặp sẽ được thưởng thêm lượt lật liên tiếp!',
+      'Tìm 8 cặp hình trong bộ thẻ động vật, trái cây hoặc nhạc cụ. Mỗi ván dùng cùng một bộ thẻ cho cả hai người.',
     badge: '4×4 · Lật thẻ bài',
     winRule: 'Tìm nhiều cặp hình nhất',
     category: 'puzzle_memory',
@@ -236,7 +265,7 @@ export const GAME_INFO: Record<GameType, GameMeta> = {
     description:
       'Bí mật khóa chiêu Búa ✊, Bao ✋ hoặc Kéo ✌️ trong từng hiệp đấu. Ai giành được 3 hiệp thắng trước sẽ lên ngôi vô địch!',
     badge: 'BO5 · Phản xạ & Tâm lý',
-    winRule: 'Thắng 3 trên 5 hiệp',
+    winRule: 'Chạm 3 hiệp thắng hoặc dẫn điểm sau 5 hiệp',
     category: 'party_adventure',
     rows: 1,
     columns: 3,
@@ -281,7 +310,7 @@ export const GAME_INFO: Record<GameType, GameMeta> = {
     description:
       'Bàn cờ 8×8 chuẩn quốc tế với đầy đủ Vua, Hậu, Xe, Tượng, Mã, Tốt và tự động phong Hậu khi Tốt chạm hàng cuối.',
     badge: '8×8 · Cờ quốc tế',
-    winRule: 'Chiếu bắt Vua đối phương',
+    winRule: 'Bắt Vua đối phương',
     category: 'strategy',
     rows: 8,
     columns: 8,
@@ -400,7 +429,7 @@ export const GAME_INFO: Record<GameType, GameMeta> = {
     description:
       'Dựa vào tín hiệu Radar tình báo trên bản đồ căn cứ 5×5 để cùng nhóm vây bắt 3 Gián điệp 🕵️ (+5đ), thu giữ Hồ sơ mật 📂 (+2đ) và tránh Bẫy báo động 🚨!',
     badge: 'Nhóm · Căn cứ 5×5',
-    winRule: 'Bắt nhiều gián điệp nhất',
+    winRule: 'Nhiều điểm điều tra nhất',
     category: 'group_deduction',
     rows: 5,
     columns: 5,
@@ -431,6 +460,49 @@ export const GAME_INFO: Record<GameType, GameMeta> = {
     groupOnly: true,
   },
 };
+
+export const GAME_GUIDES: Record<GameType, string> = {
+  memory_match:
+    'Lật hai thẻ. Ghép đúng được 1 điểm và chơi tiếp. Ghép sai thì đổi lượt. Khi tìm đủ 8 cặp, bên nhiều điểm hơn thắng.',
+  treasure_hunt:
+    'Đào một ô chưa mở. Radar cho 1 điểm và đếm kho báu ở tám ô xung quanh. Vàng cho 2 điểm, kim cương cho 4, bom trừ 2. So điểm khi hết 12 kho báu hoặc sau 24 lượt.',
+  rps_showdown:
+    'Mỗi bên bí mật chọn một tay. Búa thắng kéo, kéo thắng bao, bao thắng búa. Hai tay giống nhau cùng được 0 điểm. Ai thắng 3 hiệp trước sẽ thắng ván. Nếu hết 5 hiệp thì so số hiệp thắng.',
+  pirate_roulette:
+    'Chọn một khe trống để cắm kiếm rồi đổi lượt. Có 1 khe bẫy trong 20 khe. Ai chạm bẫy thua ngay, dù đã gom nhiều vàng hơn.',
+  sudoku_duel:
+    'Chọn ô trống rồi chọn số từ 1 đến 4. Mỗi hàng, cột và khối 2×2 phải có đủ bốn số khác nhau. Đúng được 2 điểm, sai mất 1 điểm rồi đổi lượt. Khi kín bàn, bên nhiều điểm hơn thắng.',
+  caro: 'Đặt một quân vào ô trống. Nối ít nhất 5 quân liền nhau theo hàng ngang, dọc hoặc chéo để thắng. Kín bàn mà chưa có hàng thắng thì hòa.',
+  tic_tac_toe:
+    'Hai bên lần lượt đặt X hoặc O vào ô trống. Nối 3 dấu theo hàng, cột hoặc đường chéo để thắng. Kín 9 ô mà chưa có hàng thắng thì hòa.',
+  connect_four:
+    'Chọn cột còn chỗ. Đĩa rơi xuống ô trống thấp nhất trong cột. Nối 4 đĩa cùng màu theo hàng ngang, dọc hoặc chéo. Nếu bàn đầy mà chưa có hàng thắng thì hòa.',
+  chess:
+    'Chọn quân của mình rồi chọn ô đích hợp lệ. Tốt tới hàng cuối tự phong Hậu. Ván kết thúc khi một bên bắt được Vua đối phương.',
+  xiangqi:
+    'Chọn quân rồi chọn giao điểm muốn đi. Ví dụ, Pháo cần đúng một quân ở giữa để bắt quân. Bắt được Tướng đối phương là thắng.',
+  othello:
+    'Đặt quân sao cho quân đối thủ bị kẹp giữa quân vừa đặt và quân của mình. Lật mọi dãy bị kẹp. Bên hết nước tự bỏ lượt. Khi cả hai hết nước, bên nhiều quân hơn thắng.',
+  checkers:
+    'Chọn quân rồi đi chéo sang ô trống hoặc nhảy qua một quân địch để bắt. Tới hàng cuối, quân được phong Vua. Thắng khi đối thủ hết quân hoặc hết nước đi.',
+  co_ganh:
+    'Đi một bước theo đường nối. Nếu quân vừa đi nằm giữa hai quân địch trên một đường thẳng, cả hai đổi màu. Thắng khi thu hết quân địch. Sau 120 lượt, bên nhiều quân hơn thắng.',
+  group_bomb_pass:
+    'Chọn một dây chưa cắt. Dây an toàn cho 10 điểm, dây thưởng cho 25. Cắt trúng dây nổ thì bên đang đi thua ngay, bất kể điểm số.',
+  group_truth_dare:
+    'Mở một phong bì rồi trả lời hoặc thực hiện yêu cầu trong chat. Sự thật được 15 điểm, Thử thách được 25 ngay khi mở. Sau 8 lượt, bên nhiều điểm hơn thắng.',
+  group_lucky_wheel:
+    'Mỗi lượt mở một rương. Vương miện cho 50 điểm, kim cương 30, lì xì 15, cỏ may mắn 10, ếch 0 và hố đen trừ 15. Sau 10 rương, so tổng điểm hai bên.',
+  group_spy_hunt:
+    'Khám xét một phòng. Radar cho 1 điểm và đếm gián điệp lẫn hồ sơ ở các ô lân cận. Gián điệp cho 5 điểm, hồ sơ cho 2, bẫy trừ 2. So điểm khi hết 8 mục tiêu hoặc sau 18 lượt.',
+  group_heist_vault:
+    'Chọn ổ khóa còn đóng rồi đoán số từ 1 đến 4. Đúng được 30 điểm và mở khóa. Sai được 5 điểm và lộ gợi ý lớn hơn hoặc nhỏ hơn. So điểm khi mở đủ 4 khóa hoặc sau 12 lượt.',
+  group_quiz_arena:
+    'Bên đang đi chọn một trong bốn đáp án. Đúng được 20 điểm, sai được 0. Hai bên thay phiên qua tổng cộng 5 câu rồi so điểm.',
+};
+
+export const GROUP_TURN_GUIDE =
+  'Người mở bàn đi bên X. Đến lượt O, một thành viên khác trong nhóm có thể đi cho bên O. Các lượt của bên O dùng chung điểm.';
 
 export const GAME_ICON_MAP: Record<GameType, string> = {
   memory_match: '🦊',

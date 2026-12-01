@@ -4,7 +4,7 @@ import {
   CHESS_PIECES,
   GAME_INFO,
   GROUP_QUIZ_BANK,
-  MEMORY_ICONS,
+  memoryCard,
   RPS_HANDS,
   XIANGQI_PIECES,
   isOwnCell,
@@ -551,6 +551,7 @@ export function GridBoardStage({
                       value,
                       cellSize,
                       isOthelloValid || (isValidTarget && !value),
+                      game.id,
                     )}
                   </Pressable>
                 );
@@ -568,6 +569,7 @@ function renderCellVisual(
   value: number,
   cellSize: number,
   showHintDot: boolean,
+  sessionId: string,
 ) {
   if (gameType === 'group_truth_dare') {
     if (!value) return <Text style={{ fontSize: 22 }}>💌</Text>;
@@ -657,7 +659,7 @@ function renderCellVisual(
       );
     }
     const iconId = value > 10 ? value - 10 : value;
-    const item = MEMORY_ICONS[iconId] ?? { emoji: '⭐', label: 'Thẻ' };
+    const item = memoryCard(sessionId, iconId) ?? { emoji: '⭐', label: 'Thẻ' };
     return (
       <View style={{ alignItems: 'center' }}>
         <Text style={{ fontSize: 22 }}>{item.emoji}</Text>

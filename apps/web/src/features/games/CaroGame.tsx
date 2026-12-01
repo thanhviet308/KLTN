@@ -39,6 +39,7 @@ import {
   GameMiniIllustration,
   XiangqiBoardOverlay,
   renderCellContent,
+  GameRules,
 } from './GameBoardVisuals';
 
 export { GAME_INFO, type CaroSession, type GameType };
@@ -782,6 +783,7 @@ export function CaroGame({
                 </div>
 
                 {/* Active Prompt Card for Group Truth or Dare */}
+                <GameRules key={game.id} gameType={game.gameType} />
                 {['active', 'won', 'draw', 'forfeited'].includes(game.status) &&
                   game.gameType === 'group_truth_dare' && (
                     <div className="truth-dare-banner">
@@ -1246,7 +1248,11 @@ export function CaroGame({
                                 }}
                                 onClick={() => handleCellClick(cell)}
                               >
-                                {renderCellContent(game.gameType, value)}
+                                {renderCellContent(
+                                  game.gameType,
+                                  value,
+                                  game.id,
+                                )}
                               </button>
                             );
                           },

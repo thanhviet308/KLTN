@@ -102,13 +102,35 @@ export function shuffle<T>(items: T[]): T[] {
   return arr;
 }
 
-export const SUDOKU_SOLUTIONS: number[][] = [
-  [1, 2, 3, 4, 3, 4, 1, 2, 2, 1, 4, 3, 4, 3, 2, 1],
-  [2, 1, 4, 3, 4, 3, 2, 1, 1, 2, 3, 4, 3, 4, 1, 2],
-  [3, 4, 1, 2, 1, 2, 3, 4, 4, 3, 2, 1, 2, 1, 4, 3],
-  [4, 3, 2, 1, 2, 1, 4, 3, 3, 4, 1, 2, 1, 2, 3, 4],
-  [1, 3, 4, 2, 4, 2, 1, 3, 2, 4, 3, 1, 3, 1, 2, 4],
-];
+function sudokuBoard() {
+  const solution = [1, 2, 3, 4, 3, 4, 1, 2, 2, 1, 4, 3, 4, 3, 2, 1];
+  // Each six-clue mask has one solution. Permuting symbols and rows/columns
+  // within their bands/stacks preserves both the boxes and uniqueness.
+  const masks = [
+    [0, 2, 5, 9, 12, 15],
+    [0, 3, 5, 8, 10, 15],
+    [1, 4, 7, 10, 12, 15],
+  ];
+  const clues = new Set(masks[Math.floor(Math.random() * masks.length)]!);
+  const axis = () =>
+    shuffle([
+      [0, 1],
+      [2, 3],
+    ]).flatMap((pair) => shuffle(pair));
+  const columns = axis();
+  const cells = axis().flatMap((row) =>
+    columns.map((column) => row * 4 + column),
+  );
+  const digits = shuffle([1, 2, 3, 4]);
+  const answer = cells.map((index) => digits[solution[index]! - 1]!);
+  return [
+    ...cells.map((index, i) => (clues.has(index) ? answer[i]! : 0)),
+    0,
+    0,
+    0,
+    ...answer,
+  ];
+}
 
 export function initialBoard(gameType: GameType): number[] {
   if (gameType === 'memory_match') {
@@ -166,15 +188,7 @@ export function initialBoard(gameType: GameType): number[] {
     // Public [0..15]: 4x4 grid (0=empty, 1..4=given clue, 11..14=X solved, 21..24=O solved)
     // [16]: X score, [17]: O score, [18]: lastStatus (0=init, 1=correct, -1=wrong)
     // Secret [19..34]: 16 solution cells
-    const sol =
-      SUDOKU_SOLUTIONS[Math.floor(Math.random() * SUDOKU_SOLUTIONS.length)]!;
-    const indices = shuffle(Array.from({ length: 16 }, (_, i) => i));
-    const puzzle = Array<number>(16).fill(0);
-    for (let i = 0; i < 6; i++) {
-      const idx = indices[i]!;
-      puzzle[idx] = sol[idx]!;
-    }
-    return [...puzzle, 0, 0, 0, ...sol];
+    return sudokuBoard();
   }
   if (gameType === 'group_bomb_pass') {
     // Public [0..15]: 16 wires (0=uncut, 1=X safe, 2=O safe, 3=X bonus, 4=O bonus, -9=BOMB!)

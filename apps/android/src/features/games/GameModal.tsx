@@ -18,6 +18,8 @@ import { acquireChatSocket } from '../../realtime';
 import {
   GAME_ICON_MAP,
   GAME_INFO,
+  GAME_GUIDES,
+  GROUP_TURN_GUIDE,
   TRUTH_DARE_PROMPTS,
   findWinningCells,
   getDefaultTurnLimitSeconds,
@@ -592,6 +594,7 @@ export function GameModal({
                 )}
               </View>
 
+              <GameRules key={game.id} type={game.gameType} />
               {game.status === 'invited' && (
                 <View style={s.inviteCard}>
                   <Text style={s.inviteEmoji}>
@@ -984,10 +987,7 @@ function GameCatalog({
 
       {isGroup && (
         <View style={s.groupNotice}>
-          <Text style={s.groupNoticeText}>
-            Chế độ Trò chuyện Nhóm: Bất kỳ thành viên nào trong nhóm cũng có thể
-            tham gia và đi lượt tiếp theo!
-          </Text>
+          <Text style={s.groupNoticeText}>{GROUP_TURN_GUIDE}</Text>
         </View>
       )}
 
@@ -1032,6 +1032,7 @@ function GameCatalog({
                 <Text style={s.catalogCardDesc}>{item.description}</Text>
               </View>
             </View>
+            <GameRules type={type} />
             <Pressable
               disabled={busy}
               onPress={() => onInvite(type)}
@@ -1045,5 +1046,29 @@ function GameCatalog({
         ))}
       </View>
     </>
+  );
+}
+
+function GameRules({ type }: { type: GameType }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen(!open)}
+        style={s.secondaryBtn}
+      >
+        <Text style={s.secondaryBtnText}>
+          {open ? 'Ẩn luật' : 'Luật chơi'} · {getDefaultTurnLimitSeconds(type)}{' '}
+          giây/lượt
+        </Text>
+      </Pressable>
+      {open && (
+        <Text style={s.catalogCardDesc}>
+          {GAME_GUIDES[type]} Hết giờ, bên đang đi thua ván.
+        </Text>
+      )}
+    </View>
   );
 }

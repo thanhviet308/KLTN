@@ -3,14 +3,21 @@ import { Crown, Users } from 'lucide-react';
 import {
   CHESS_PIECES,
   GAME_INFO,
-  MEMORY_ICONS,
+  GAME_GUIDES,
+  GROUP_TURN_GUIDE,
+  getDefaultTurnLimitSeconds,
+  memoryCard,
   XIANGQI_PIECES,
   type CaroSession,
   type GameCategory,
   type GameType,
 } from './game-rules';
 
-export function renderCellContent(gameType: GameType, value: number) {
+export function renderCellContent(
+  gameType: GameType,
+  value: number,
+  sessionId: string,
+) {
   if (gameType === 'group_truth_dare') {
     if (!value) {
       return (
@@ -140,7 +147,7 @@ export function renderCellContent(gameType: GameType, value: number) {
       );
     }
     const iconId = value > 10 ? value - 10 : value;
-    const item = MEMORY_ICONS[iconId] ?? { emoji: '⭐', label: 'Thẻ' };
+    const item = memoryCard(sessionId, iconId) ?? { emoji: '⭐', label: 'Thẻ' };
     return (
       <span
         className={`memory-card-face ${value <= 8 ? 'is-matched' : 'is-temp'}`}
@@ -764,11 +771,7 @@ export function GameCatalog({
       {isGroup && (
         <div className="game-group-notice" role="note">
           <Users size={18} aria-hidden="true" />
-          <span>
-            Đang ở <strong>chế độ Trò chuyện Nhóm</strong>: Chỉ hiển thị các trò
-            chơi dành riêng cho nhóm. Bất kỳ thành viên nào trong nhóm cũng có
-            thể bấm tham gia và đi lượt tiếp theo!
-          </span>
+          <span>{GROUP_TURN_GUIDE}</span>
         </div>
       )}
 
@@ -806,6 +809,7 @@ export function GameCatalog({
                 <p>{item.description}</p>
               </div>
             </div>
+            <GameRules gameType={type} />
             <button
               type="button"
               className="game-primary game-invite-btn"
@@ -818,5 +822,17 @@ export function GameCatalog({
         ))}
       </div>
     </div>
+  );
+}
+
+export function GameRules({ gameType }: { gameType: GameType }) {
+  return (
+    <details className="game-rules-details">
+      <summary>
+        Luật chơi · {getDefaultTurnLimitSeconds(gameType)} giây/lượt
+      </summary>
+      <p>{GAME_GUIDES[gameType]}</p>
+      <p>Hết giờ, bên đang đi thua ván.</p>
+    </details>
   );
 }
