@@ -1,3 +1,4 @@
+import { useTransientNotice } from '../../hooks/useTransientNotice';
 import { useEffect, useRef, useState } from 'react';
 import { Sparkles, X, Copy } from 'lucide-react';
 import * as api from '../../lib/api';
@@ -77,7 +78,7 @@ export function AiAssistant({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useTransientNotice('', 1800);
   const [output, setOutput] = useState<{
     result: AiResult;
     sources: Message[];
@@ -128,7 +129,7 @@ export function AiAssistant({
   const resetOutput = () => {
     setConsent(false);
     setOutput(undefined);
-    setCopied(false);
+    setCopied('');
     setError('');
   };
   function chooseRange() {
@@ -242,7 +243,7 @@ export function AiAssistant({
             ].join('\n');
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
+      setCopied('copied');
     } catch {
       setError(
         'Không thể sao chép. Bạn có thể chọn và sao chép nội dung trực tiếp.',

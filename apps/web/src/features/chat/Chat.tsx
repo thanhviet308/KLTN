@@ -1,3 +1,4 @@
+import { normalizeNameSearch } from '../../lib/normalize-name-search';
 import { PinnedMessages } from './PinnedMessages';
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { type Socket } from 'socket.io-client';
@@ -73,15 +74,6 @@ interface MentionTrigger {
   start: number;
   end: number;
   query: string;
-}
-
-function normalizeMentionSearch(value: string) {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/gi, 'd')
-    .toLowerCase()
-    .trim();
 }
 
 function findMentionTrigger(
@@ -1109,10 +1101,10 @@ export function Chat({
           .filter((peer) => peer.id !== user.id)
           .filter((peer) => {
             if (!mentionQuery.query) return true;
-            const needle = normalizeMentionSearch(mentionQuery.query);
+            const needle = normalizeNameSearch(mentionQuery.query);
             return (
-              normalizeMentionSearch(names(peer.id)).includes(needle) ||
-              normalizeMentionSearch(peer.displayName).includes(needle)
+              normalizeNameSearch(names(peer.id)).includes(needle) ||
+              normalizeNameSearch(peer.displayName).includes(needle)
             );
           })
           .slice(0, 8)

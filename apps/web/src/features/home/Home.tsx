@@ -1,3 +1,4 @@
+import { useTransientNotice } from '../../hooks/useTransientNotice';
 import '../../styles/workspace.css';
 import '../../styles/workspace-sand.css';
 import '../ai/ai.css';
@@ -124,7 +125,7 @@ export function Home({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useTransientNotice();
   const [name, setName] = useState(user.displayName);
   const [confirm, setConfirm] = useState<Row>();
   const [currentPassword, setCurrentPassword] = useState('');

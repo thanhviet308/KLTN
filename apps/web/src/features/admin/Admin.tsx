@@ -1,3 +1,4 @@
+import { useTransientNotice } from '../../hooks/useTransientNotice';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDownRight,
@@ -187,7 +188,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
   const [period, setPeriod] = useState('14');
   const [seriesMetric, setSeriesMetric] = useState<SeriesMetric>('messages');
   const [logs, setLogs] = useState<{ text: string; time: string }[]>([]);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useTransientNotice('', 4500);
   const [selected, setSelected] = useState<AdminUser | null>(null);
   const [focusUserId, setFocusUserId] = useState<string | null>(null);
 
@@ -279,12 +280,6 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
       dialog.current.close();
     }
   }, [selected]);
-
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setNotice(''), 4500);
-    return () => clearTimeout(timer);
-  }, [notice]);
 
   const current = sections.find((s) => s.id === section)!;
   const filtered = users.filter(

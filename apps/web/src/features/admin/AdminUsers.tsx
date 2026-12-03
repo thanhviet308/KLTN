@@ -1,3 +1,4 @@
+import { useTransientNotice } from '../../hooks/useTransientNotice';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
@@ -57,7 +58,7 @@ export function AdminUsers({
   const [roleFilter, setRoleFilter] = useState('');
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useTransientNotice();
   const [busy, setBusy] = useState(false);
 
   const [pendingAction, setPendingAction] = useState<{

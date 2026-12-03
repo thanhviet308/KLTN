@@ -424,18 +424,6 @@ export function MessageBubble({
           <Reply size={16} strokeWidth={2.2} />
         </span>
       )}
-      {isCall && message.content?.callId && (
-        <div className="message-tools call-report-tools">
-          <ReportButton
-            compact
-            target={{
-              targetType: 'call',
-              targetId: message.content.callId,
-              label: 'Báo cáo cuộc gọi',
-            }}
-          />
-        </div>
-      )}
       {!mine && (
         <span
           className={`message-sender-avatar${continuesGroup ? ' avatar-spacer' : ''}`}
@@ -486,6 +474,18 @@ export function MessageBubble({
           </div>
         )}
         <div className="message-body-anchor">
+          {isCall && message.content?.callId && (
+            <div className="message-tools call-report-tools">
+              <ReportButton
+                compact
+                target={{
+                  targetType: 'call',
+                  targetId: message.content.callId,
+                  label: 'Báo cáo cuộc gọi',
+                }}
+              />
+            </div>
+          )}
           {!isCall && (
             <MessageActions
               pinned={pinned}

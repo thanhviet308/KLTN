@@ -2004,8 +2004,6 @@ a:focus-visible {
 .chat-message:has(> .message-sender-avatar:hover)
   .message-body-anchor
   > .message-tools,
-.chat-message.call-event:hover > .message-tools.call-report-tools,
-.chat-message.call-event:has(:focus-visible) > .message-tools.call-report-tools,
 .message-tools:focus-within,
 .message-tools:hover {
   opacity: 1;
@@ -2123,7 +2121,7 @@ a:focus-visible {
     user-select: none;
   }
 
-  .chat-message.call-event:has(> .call-report-tools):is(
+  .message-body-anchor:has(> .call-report-tools):is(
       :hover,
       :focus-within,
       :active
@@ -2131,7 +2129,7 @@ a:focus-visible {
     padding-top: 46px;
   }
 
-  .chat-message.call-event > .message-tools.call-report-tools {
+  .message-body-anchor > .message-tools.call-report-tools {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -2140,12 +2138,22 @@ a:focus-visible {
     z-index: 5;
   }
 
-  .chat-message.call-event > .message-tools.call-report-tools button {
+  .chat-message.mine .message-body-anchor > .call-report-tools {
+    left: auto;
+    right: 0;
+  }
+
+  .chat-message:not(.mine) .message-body-anchor > .call-report-tools {
+    left: 0;
+    right: auto;
+  }
+
+  .message-body-anchor > .message-tools.call-report-tools button {
     width: 36px;
     height: 36px;
   }
 
-  .chat-message.call-event:is(:hover, :focus-within, :active)
+  .message-body-anchor:is(:hover, :focus-within, :active)
     > .message-tools.call-report-tools {
     opacity: 1;
     visibility: visible;

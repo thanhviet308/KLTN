@@ -822,6 +822,45 @@ export class ConversationsService {
     });
   }
 
+  async groupInvite(actorId: string, id: string, rotate = false) {
+    return this.db.transaction(async (manager) => {
+      const { conversation, member } = await this.requireAccess(
+        manager,
+        id,
+        actorId,
+        true,
+      );
+      this.requireGroup(conversation);
+      if (rotate && member.role !== 'owner')
+        fail(
+          403,
+          'CONVERSATION_FORBIDDEN',
+          'Only the owner can reset an invite',
+        );
+      const repo = manager.getRepository(Conversation);
+      const row = await repo.findOneOrFail({
+        where: { id },
+        select: { inviteKey: true, id: true },
+      });
+      if (!rotate && row.inviteKey) return row.inviteKey.toLowerCase();
+      const key = randomUUID();
+      await repo.update(id, { inviteKey: key });
+      return key;
+    });
+  }
+
+  async joinInvite(id: string, key: string, userId: string) {
+    return this.db.transaction(async (manager) => {
+      const conversation = await manager.getRepository(Conversation).findOne({
+        where: { id, inviteKey: key, deletedAt: IsNull(), type: 'group' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!conversation)
+        fail(404, 'GROUP_INVITE_INVALID', 'Invalid group invite');
+      return this.addGroupMember(manager, conversation, userId);
+    });
+  }
+
   async addMember(actorId: string, id: string, userId: string) {
     return this.db.transaction(async (manager) => {
       const { conversation, member } = await this.requireAccess(
@@ -832,33 +871,43 @@ export class ConversationsService {
       );
       this.requireGroup(conversation);
       this.requireManager(member);
-      const periods = manager.getRepository(ConversationMemberPeriod);
-      const current = await periods.findOneBy({
-        conversationId: id,
-        userId,
-        leftAt: IsNull(),
-      });
-      if (current)
-        return {
-          member: {
-            userId,
-            role: (
-              await manager
-                .getRepository(ConversationMember)
-                .findOneByOrFail({ conversationId: id, userId })
-            ).role,
-          },
-        };
-      if (
-        (await periods.countBy({ conversationId: id, leftAt: IsNull() })) >=
-        GROUP_LIMIT
-      )
-        fail(409, 'GROUP_MEMBER_LIMIT', 'Group supports at most 50 members');
-      await this.activeUsers(manager, [actorId, userId]);
-      await this.requireFriends(manager, actorId, [userId]);
-      const joined = await this.join(manager, conversation, userId, 'member');
-      return { member: { userId, role: joined.role } };
+      return this.addGroupMember(manager, conversation, userId, actorId);
     });
+  }
+
+  private async addGroupMember(
+    manager: EntityManager,
+    conversation: Conversation,
+    userId: string,
+    actorId?: string,
+  ) {
+    const id = conversation.id;
+    const periods = manager.getRepository(ConversationMemberPeriod);
+    const current = await periods.findOneBy({
+      conversationId: id,
+      userId,
+      leftAt: IsNull(),
+    });
+    if (current)
+      return {
+        member: {
+          userId,
+          role: (
+            await manager
+              .getRepository(ConversationMember)
+              .findOneByOrFail({ conversationId: id, userId })
+          ).role,
+        },
+      };
+    if (
+      (await periods.countBy({ conversationId: id, leftAt: IsNull() })) >=
+      GROUP_LIMIT
+    )
+      fail(409, 'GROUP_MEMBER_LIMIT', 'Group supports at most 50 members');
+    await this.activeUsers(manager, actorId ? [actorId, userId] : [userId]);
+    if (actorId) await this.requireFriends(manager, actorId, [userId]);
+    const joined = await this.join(manager, conversation, userId, 'member');
+    return { member: { userId, role: joined.role } };
   }
 
   async removeMember(actorId: string, id: string, userId: string) {

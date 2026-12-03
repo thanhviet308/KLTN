@@ -1,3 +1,4 @@
+import { useTransientNotice } from '../../hooks/useTransientNotice';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -55,12 +56,7 @@ export function MessageActions({
   onTranscribeVoice?: () => void;
 }) {
   const isText = !message.type || message.type === 'text';
-  const [toastNotice, setToastNotice] = useState('');
-  useEffect(() => {
-    if (!toastNotice) return;
-    const timer = window.setTimeout(() => setToastNotice(''), 2800);
-    return () => window.clearTimeout(timer);
-  }, [toastNotice]);
+  const [toastNotice, setToastNotice] = useTransientNotice('', 2800);
   const [report, setReport] = useState<ReportTarget>();
   const [mode, setMode] = useState<'forward' | 'edit' | 'recall'>();
   const [menu, setMenu] = useState<{ left: number; top: number }>();

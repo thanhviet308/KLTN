@@ -1,3 +1,6 @@
+import { ConfigService } from '@nestjs/config';
+import QRCode from 'qrcode';
+import { BadRequestException } from '@nestjs/common';
 import { DatabaseIdPipe } from '../../common/database-id';
 import {
   Body,
@@ -32,6 +35,7 @@ const uuid = () => new DatabaseIdPipe();
 @Controller('conversations')
 export class ConversationsController {
   constructor(
+    @Inject(ConfigService) private readonly config: ConfigService,
     @Inject(ConversationsService)
     private readonly conversations: ConversationsService,
   ) {}
@@ -96,6 +100,41 @@ export class ConversationsController {
       userId.toLowerCase(),
       input.nickname,
     );
+  }
+
+  @Post(':id/invite')
+  async invite(@CurrentUser() user: User, @Param('id', uuid()) id: string) {
+    const key = await this.conversations.groupInvite(user.id, id);
+    const url =
+      this.config.getOrThrow<string>('WEB_ORIGIN') + '/#join=' + id + '.' + key;
+    return { url, image: await QRCode.toDataURL(url, { width: 360 }) };
+  }
+
+  @Delete(':id/invite')
+  @HttpCode(204)
+  async resetInvite(
+    @CurrentUser() user: User,
+    @Param('id', uuid()) id: string,
+  ) {
+    await this.conversations.groupInvite(user.id, id, true);
+  }
+
+  @Post('invites/join')
+  async joinInvite(@CurrentUser() user: User, @Body('token') token: unknown) {
+    const uuidPattern =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const parts = typeof token === 'string' ? token.split('.') : [];
+    const [id, key] = parts;
+    if (
+      parts.length !== 2 ||
+      !id ||
+      !key ||
+      !uuidPattern.test(id) ||
+      !uuidPattern.test(key)
+    )
+      throw new BadRequestException('Invalid group invite');
+    await this.conversations.joinInvite(id, key, user.id);
+    return { id };
   }
 
   @Post(':id/members')

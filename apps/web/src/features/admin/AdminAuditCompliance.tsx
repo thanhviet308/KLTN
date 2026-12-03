@@ -1,3 +1,4 @@
+import { useTransientNotice } from '../../hooks/useTransientNotice';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowDownToLine,
@@ -52,7 +53,7 @@ export function AdminAuditCompliance({
     useState<AdminUserAccount | null>(null);
   const [exportUserId, setExportUserId] = useState('');
   const [complianceBusy, setComplianceBusy] = useState(false);
-  const [complianceMsg, setComplianceMsg] = useState('');
+  const [complianceMsg, setComplianceMsg] = useTransientNotice();
   const [complianceError, setComplianceError] = useState('');
 
   const [retentionDays, setRetentionDays] = useState('90');

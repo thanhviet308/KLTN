@@ -1,3 +1,5 @@
+import { InviteFriendPicker } from './InviteFriendPicker';
+import { useTransientNotice } from '../../hooks/useTransientNotice';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import './conversation-actions.css';
 import { acquireChatSocket } from '../../lib/realtime';
@@ -255,11 +257,20 @@ export function Conversations({
   const [type, setType] = useState<'direct' | 'group'>('direct');
   const [title, setTitle] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
-  const [invite, setInvite] = useState('');
+  const [qr, setQr] = useState<{ id: string; image: string; url: string }>();
+  const [joinToken, setJoinToken] = useState(() =>
+    new URLSearchParams(location.hash.slice(1)).get('join'),
+  );
+  useEffect(() => {
+    const sync = () =>
+      setJoinToken(new URLSearchParams(location.hash.slice(1)).get('join'));
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
   const [rename, setRename] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useTransientNotice();
   function applyCustomization(conversation: Conversation) {
     const merge = (previous: Conversation): Conversation => {
       if (
@@ -307,7 +318,13 @@ export function Conversations({
       window.removeEventListener('focus', refresh);
     };
   }, [active, selected?.id, busy]);
+  const [expandedMember, setExpandedMember] = useState<string>();
+  const confirmTrigger = useRef<HTMLButtonElement | null>(null);
   const [confirmation, setConfirmation] = useState<{
+    slot: string;
+    conversationId: string;
+    revokeInvite?: boolean;
+    label: string;
     text: string;
     path: string;
     body?: unknown;
@@ -315,6 +332,11 @@ export function Conversations({
     leave?: boolean;
     clearHistory?: boolean;
   }>();
+  function cancelConfirmation() {
+    setConfirmation(undefined);
+    confirmTrigger.current?.focus({ preventScroll: true });
+  }
+
   const requestKey = useRef<{ fingerprint: string; id: string } | undefined>(
     undefined,
   );
@@ -912,12 +934,152 @@ export function Conversations({
     }, 'Đã xóa tin nhắn chờ.');
   }
 
+  function confirmationAt(slot: string) {
+    if (
+      !selected ||
+      confirmation?.conversationId !== selected.id ||
+      confirmation.slot !== slot
+    )
+      return null;
+    return (
+      <section
+        key={confirmation.path + confirmation.method}
+        className="group-inline-confirm"
+        role="group"
+        aria-labelledby="group-action-title"
+        aria-describedby="group-action-description"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && !busy) {
+            event.stopPropagation();
+            cancelConfirmation();
+          }
+        }}
+      >
+        <strong id="group-action-title">{confirmation.label}?</strong>
+        <p id="group-action-description">{confirmation.text}</p>
+        {error && (
+          <p className="message error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="group-dialog-actions">
+          <button
+            type="button"
+            className="secondary"
+            autoFocus
+            disabled={busy}
+            onClick={cancelConfirmation}
+          >
+            Hủy
+          </button>
+          <button
+            className="danger"
+            disabled={busy}
+            onClick={() =>
+              void run(
+                async () => {
+                  let clearedResult:
+                    | {
+                        conversation: Conversation;
+                        clearedAfterSequence: string;
+                      }
+                    | undefined;
+                  try {
+                    const res = await api.authenticated(
+                      confirmation.path,
+                      confirmation.body,
+                      confirmation.method,
+                    );
+                    if (confirmation.clearHistory)
+                      clearedResult = res as {
+                        conversation: Conversation;
+                        clearedAfterSequence: string;
+                      };
+                  } catch (e) {
+                    if (
+                      confirmation.leave &&
+                      e instanceof api.ApiError &&
+                      e.status === 404
+                    ) {
+                      /* Already left. */
+                    } else {
+                      if (!confirmation.leave)
+                        await detail(selected.id).catch(() => {});
+                      throw e;
+                    }
+                  }
+                  const wasClearHistory = !!confirmation.clearHistory;
+                  const wasLeave = !!confirmation.leave;
+                  cancelConfirmation();
+                  if (confirmation.revokeInvite) {
+                    setQr(undefined);
+                    return;
+                  }
+                  if (wasLeave) {
+                    setSelected(undefined);
+                    setMembers([]);
+                  } else if (wasClearHistory && clearedResult) {
+                    applyClearedHistoryState(
+                      selected.id,
+                      clearedResult.clearedAfterSequence,
+                    );
+                    setWorkspacePanel(undefined);
+                    setShowInfo(false);
+                  } else {
+                    await detail(selected.id);
+                  }
+                  await list();
+                },
+                confirmation.revokeInvite
+                  ? 'Đã hủy liên kết cũ.'
+                  : confirmation.clearHistory
+                    ? 'Đã xóa lịch sử trò chuyện phía bạn.'
+                    : 'Đã cập nhật hội thoại.',
+              )
+            }
+          >
+            {confirmation.label}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section
       className={`conversations messenger-layout${selected || creating ? ' has-thread' : ''}${selected && !creating && !showInfo ? ' has-summary' : ''}`}
       aria-busy={busy}
     >
       <aside className="thread-sidebar" aria-label="Danh sách trò chuyện">
+        {joinToken && (
+          <div
+            className="invite-panel"
+            role="region"
+            aria-label="Lời mời vào nhóm"
+          >
+            <strong>Bạn có lời mời vào nhóm</strong>
+            <button
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const { id } = await api.authenticated<{ id: string }>(
+                    '/conversations/invites/join',
+                    { token: joinToken },
+                  );
+                  await Promise.all([list(), detail(id)]);
+                  history.replaceState(
+                    history.state,
+                    '',
+                    location.pathname + location.search,
+                  );
+                  setJoinToken(null);
+                })
+              }
+            >
+              Tham gia nhóm
+            </button>
+          </div>
+        )}
         <div className="thread-sidebar-heading">
           <h2>Đoạn chat</h2>
           <button
@@ -1611,6 +1773,7 @@ export function Conversations({
         )}
         {selected && showInfo && (
           <section
+            key={selected.id}
             className="conversation-details"
             aria-label="Thông tin cuộc trò chuyện"
           >
@@ -1624,28 +1787,6 @@ export function Conversations({
             <h2 className="conversation-info-name">
               {isGroup ? heading : 'Thông tin cuộc trò chuyện'}
             </h2>
-            <ConversationCustomization
-              key={selected.id}
-              conversation={selected}
-              members={members}
-              busy={busy}
-              onSave={(path, body) =>
-                run(async () => {
-                  let result: { conversation: Conversation };
-                  try {
-                    result = await api.authenticated<{
-                      conversation: Conversation;
-                    }>(`/conversations/${selected.id}/${path}`, body, 'PATCH');
-                  } catch (e) {
-                    if (e instanceof api.ApiError && e.code === 'HTTP_404') {
-                      throw new api.ApiError(404, 'CUSTOMIZATION_UNAVAILABLE');
-                    }
-                    throw e;
-                  }
-                  applyCustomization(result.conversation);
-                }, 'Đã cập nhật tùy chỉnh đoạn chat.')
-              }
-            />
             <p className="intro">
               {isGroup
                 ? `${members.length}/50 thành viên · ${roles[selected.membership.role]}`
@@ -1691,81 +1832,7 @@ export function Conversations({
             <h3>
               Thành viên <span className="member-count">{members.length}</span>
             </h3>
-            {confirmation && (
-              <div className="confirm-panel" role="alert">
-                <p>{confirmation.text}</p>
-                <button
-                  className="danger"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(
-                      async () => {
-                        let clearedResult:
-                          | {
-                              conversation: Conversation;
-                              clearedAfterSequence: string;
-                            }
-                          | undefined;
-                        try {
-                          const res = await api.authenticated(
-                            confirmation.path,
-                            confirmation.body,
-                            confirmation.method,
-                          );
-                          if (confirmation.clearHistory)
-                            clearedResult = res as {
-                              conversation: Conversation;
-                              clearedAfterSequence: string;
-                            };
-                        } catch (e) {
-                          if (
-                            confirmation.leave &&
-                            e instanceof api.ApiError &&
-                            e.status === 404
-                          ) {
-                            /* Already left. */
-                          } else {
-                            if (!confirmation.leave)
-                              await detail(selected.id).catch(() => {});
-                            throw e;
-                          }
-                        }
-                        const wasClearHistory = !!confirmation.clearHistory;
-                        const wasLeave = !!confirmation.leave;
-                        setConfirmation(undefined);
-                        if (wasLeave) {
-                          setSelected(undefined);
-                          setMembers([]);
-                        } else if (wasClearHistory && clearedResult) {
-                          applyClearedHistoryState(
-                            selected.id,
-                            clearedResult.clearedAfterSequence,
-                          );
-                          setWorkspacePanel(undefined);
-                          setShowInfo(false);
-                        } else {
-                          await detail(selected.id);
-                        }
-                        await list();
-                      },
-                      confirmation.clearHistory
-                        ? 'Đã xóa lịch sử trò chuyện phía bạn.'
-                        : 'Đã cập nhật hội thoại.',
-                    )
-                  }
-                >
-                  Xác nhận
-                </button>{' '}
-                <button
-                  className="secondary"
-                  disabled={busy}
-                  onClick={() => setConfirmation(undefined)}
-                >
-                  Hủy
-                </button>
-              </div>
-            )}
-            <ul className="people-list">
+            <ul className="people-list group-member-list">
               {members.map((member) => (
                 <li key={member.id}>
                   <span className="peer-avatar">
@@ -1784,153 +1851,267 @@ export function Conversations({
                         ` · ${presenceLabel(presence[member.user.id])}`}
                     </p>
                   </div>
-                  <div className="peer-actions">
-                    {owner && member.user.id !== user.id && (
-                      <>
-                        <button
-                          className="secondary"
-                          disabled={busy}
-                          onClick={() =>
-                            setConfirmation({
-                              text: `${member.role === 'admin' ? 'Gỡ quyền quản trị của' : 'Cấp quyền quản trị cho'} ${member.user.displayName}?`,
-                              path: `/conversations/${selected.id}/members/${member.user.id}`,
-                              method: 'PATCH',
-                              body: {
-                                role:
-                                  member.role === 'admin' ? 'member' : 'admin',
-                              },
-                            })
-                          }
-                        >
-                          {member.role === 'admin'
-                            ? 'Gỡ quản trị'
-                            : 'Cấp quản trị'}
-                        </button>
-                        <button
-                          className="secondary"
-                          disabled={busy}
-                          onClick={() =>
-                            setConfirmation({
-                              text: `Chuyển quyền chủ nhóm cho ${member.user.displayName}? Bạn sẽ trở thành quản trị viên.`,
-                              path: `/conversations/${selected.id}/transfer-ownership`,
-                              method: 'POST',
-                              body: { userId: member.user.id },
-                            })
-                          }
-                        >
-                          Chuyển chủ nhóm
-                        </button>
-                      </>
+                  {manager &&
+                    member.user.id !== user.id &&
+                    (owner || member.role === 'member') && (
+                      <button
+                        type="button"
+                        className="secondary group-member-toggle"
+                        aria-label={`Quản lý ${member.user.displayName}`}
+                        aria-expanded={expandedMember === member.id}
+                        disabled={busy}
+                        onClick={() => {
+                          setConfirmation(undefined);
+                          setExpandedMember(
+                            expandedMember === member.id
+                              ? undefined
+                              : member.id,
+                          );
+                        }}
+                      >
+                        Quản lý
+                      </button>
                     )}
-                    {manager &&
-                      member.user.id !== user.id &&
-                      (owner
-                        ? member.role !== 'owner'
-                        : member.role === 'member') && (
-                        <button
-                          className="danger"
-                          disabled={busy}
-                          onClick={() =>
-                            setConfirmation({
-                              text: `Xóa ${member.user.displayName} khỏi nhóm?`,
-                              path: `/conversations/${selected.id}/members/${member.user.id}`,
-                              method: 'DELETE',
-                            })
-                          }
-                        >
-                          Xóa khỏi nhóm
-                        </button>
+                  {expandedMember === member.id && (
+                    <div className="peer-actions group-member-actions">
+                      {owner && member.user.id !== user.id && (
+                        <>
+                          <button
+                            className="secondary"
+                            disabled={busy}
+                            onClick={(event) => {
+                              confirmTrigger.current = event.currentTarget;
+                              setError('');
+                              setConfirmation({
+                                slot: member.id,
+                                conversationId: selected.id,
+                                label:
+                                  member.role === 'admin'
+                                    ? 'Gỡ quyền quản trị'
+                                    : 'Cấp quyền quản trị',
+                                text: `${member.role === 'admin' ? 'Gỡ quyền quản trị của' : 'Cấp quyền quản trị cho'} ${member.user.displayName}?`,
+                                path: `/conversations/${selected.id}/members/${member.user.id}`,
+                                method: 'PATCH',
+                                body: {
+                                  role:
+                                    member.role === 'admin'
+                                      ? 'member'
+                                      : 'admin',
+                                },
+                              });
+                            }}
+                          >
+                            {member.role === 'admin'
+                              ? 'Gỡ quản trị'
+                              : 'Cấp quản trị'}
+                          </button>
+                          <button
+                            className="secondary"
+                            disabled={busy}
+                            onClick={(event) => {
+                              confirmTrigger.current = event.currentTarget;
+                              setError('');
+                              setConfirmation({
+                                slot: member.id,
+                                conversationId: selected.id,
+                                label: 'Chuyển chủ nhóm',
+                                text: `Chuyển quyền chủ nhóm cho ${member.user.displayName}? Bạn sẽ trở thành quản trị viên.`,
+                                path: `/conversations/${selected.id}/transfer-ownership`,
+                                method: 'POST',
+                                body: { userId: member.user.id },
+                              });
+                            }}
+                          >
+                            Chuyển chủ nhóm
+                          </button>
+                        </>
                       )}
-                  </div>
+                      {manager &&
+                        member.user.id !== user.id &&
+                        (owner
+                          ? member.role !== 'owner'
+                          : member.role === 'member') && (
+                          <button
+                            className="danger"
+                            disabled={busy}
+                            onClick={(event) => {
+                              confirmTrigger.current = event.currentTarget;
+                              setError('');
+                              setConfirmation({
+                                slot: member.id,
+                                conversationId: selected.id,
+                                label: 'Xóa khỏi nhóm',
+                                text: `Xóa ${member.user.displayName} khỏi nhóm?`,
+                                path: `/conversations/${selected.id}/members/${member.user.id}`,
+                                method: 'DELETE',
+                              });
+                            }}
+                          >
+                            Xóa khỏi nhóm
+                          </button>
+                        )}
+                      {confirmationAt(member.id)}
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
-            {manager && (
+            {isGroup && (
               <div className="invite-panel">
                 <button
                   className="secondary"
                   disabled={busy}
-                  onClick={() => void run(loadFriends)}
+                  onClick={() =>
+                    void run(async () => {
+                      const { image, url } = await api.authenticated<{
+                        url: string;
+                        image: string;
+                      }>(`/conversations/${selected.id}/invite`, {});
+                      setQr({ id: selected.id, image, url });
+                    })
+                  }
                 >
-                  Chọn bạn để mời
+                  Mã QR, link tham gia nhóm
                 </button>
-                {friends.length > 0 &&
-                  (() => {
-                    const invitable = friends.filter(
-                      (peer) =>
-                        !members.some((member) => member.user.id === peer.id),
-                    );
-                    if (invitable.length === 0) {
-                      return (
-                        <p className="hint">
-                          Tất cả bạn bè của bạn đã có trong nhóm.
-                        </p>
-                      );
-                    }
-                    return (
-                      <form
-                        noValidate
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (!invite) {
-                            setError('Chọn người bạn muốn mời.');
-                            return;
-                          }
-                          void run(async () => {
-                            await api.authenticated(
-                              `/conversations/${selected.id}/members`,
-                              { userId: invite },
-                            );
-                            setInvite('');
-                            await Promise.all([
-                              detail(selected.id),
-                              list(undefined, true),
-                            ]);
-                          }, 'Đã thêm thành viên.');
+                {qr?.id === selected.id && (
+                  <figure>
+                    <img
+                      src={qr.image}
+                      width="220"
+                      height="220"
+                      alt="Mã QR mời vào nhóm"
+                    />
+                    <figcaption>
+                      Quét mã hoặc mở liên kết để tham gia nhóm.
+                    </figcaption>
+                    <input
+                      aria-label="Liên kết tham gia nhóm"
+                      readOnly
+                      value={qr.url}
+                      onFocus={(e) => e.target.select()}
+                    />
+                    <button
+                      onClick={() =>
+                        void run(
+                          () => navigator.clipboard.writeText(qr.url),
+                          'Đã sao chép liên kết.',
+                        )
+                      }
+                    >
+                      Sao chép liên kết
+                    </button>
+                    <a href={qr.image} download="ma-qr-nhom.png">
+                      Tải mã QR
+                    </a>
+                    {owner && (
+                      <button
+                        disabled={busy}
+                        onClick={(event) => {
+                          confirmTrigger.current = event.currentTarget;
+                          setError('');
+                          setConfirmation({
+                            slot: 'qr',
+                            conversationId: selected.id,
+                            revokeInvite: true,
+                            label: 'Hủy liên kết',
+                            text: 'Mã QR và liên kết đã gửi sẽ hết hiệu lực.',
+                            path: `/conversations/${selected.id}/invite`,
+                            method: 'DELETE',
+                          });
                         }}
                       >
-                        <label>
-                          Mời thành viên
-                          <select
-                            value={invite}
-                            disabled={busy}
-                            onChange={(e) => setInvite(e.target.value)}
-                          >
-                            <option value="">Chọn một người bạn</option>
-                            {invitable.map((peer) => (
-                              <option key={peer.id} value={peer.id}>
-                                {peer.displayName}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <button
-                          className="secondary"
-                          disabled={busy || !invite || members.length >= 50}
-                        >
-                          Thêm vào nhóm
-                        </button>
-                      </form>
-                    );
-                  })()}
+                        Hủy liên kết hiện tại
+                      </button>
+                    )}
+                    {confirmationAt('qr')}
+                  </figure>
+                )}
               </div>
             )}
+            {manager && (
+              <div className="invite-panel">
+                {friendsLoading ? (
+                  <p role="status">Đang tải bạn bè…</p>
+                ) : friendsUnavailable ? (
+                  <button
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => void run(loadFriends)}
+                  >
+                    Tải lại danh sách bạn bè
+                  </button>
+                ) : (
+                  !friends.length && (
+                    <p className="hint">Danh sách bạn bè đang trống.</p>
+                  )
+                )}
+                {friends.length > 0 && (
+                  <InviteFriendPicker
+                    key={selected.id}
+                    friends={friends}
+                    members={members}
+                    busy={busy}
+                    onAdd={(peer) =>
+                      run(async () => {
+                        await api.authenticated(
+                          `/conversations/${selected.id}/members`,
+                          { userId: peer.id },
+                        );
+                        await Promise.all([
+                          detail(selected.id),
+                          list(undefined, true),
+                        ]);
+                      }, `Đã thêm ${peer.displayName} vào nhóm.`)
+                    }
+                  />
+                )}
+              </div>
+            )}
+            <ConversationCustomization
+              key={selected.id}
+              conversation={selected}
+              members={members}
+              busy={busy}
+              onSave={(path, body) =>
+                run(async () => {
+                  let result: { conversation: Conversation };
+                  try {
+                    result = await api.authenticated<{
+                      conversation: Conversation;
+                    }>(`/conversations/${selected.id}/${path}`, body, 'PATCH');
+                  } catch (e) {
+                    if (e instanceof api.ApiError && e.code === 'HTTP_404') {
+                      throw new api.ApiError(404, 'CUSTOMIZATION_UNAVAILABLE');
+                    }
+                    throw e;
+                  }
+                  applyCustomization(result.conversation);
+                }, 'Đã cập nhật tùy chỉnh đoạn chat.')
+              }
+            />
+            <h3>Lịch sử và quyền riêng tư</h3>
             <div className="conversation-danger-zone">
               <button
                 type="button"
                 className="danger"
                 disabled={busy}
-                onClick={() =>
+                onClick={(event) => {
+                  confirmTrigger.current = event.currentTarget;
+                  setError('');
                   setConfirmation({
-                    text: 'Xóa lịch sử trò chuyện phía bạn? Toàn bộ tin nhắn trước thời điểm này sẽ bị ẩn khỏi tài khoản của bạn. Người khác vẫn giữ nguyên lịch sử của họ.',
+                    slot: 'history',
+                    conversationId: selected.id,
+                    label: 'Xóa lịch sử trò chuyện',
+                    text: 'Tin nhắn đến thời điểm này sẽ được ẩn khỏi tài khoản của bạn. Các thành viên khác vẫn xem được lịch sử của họ.',
                     path: `/conversations/${selected.id}/history`,
                     method: 'DELETE',
                     clearHistory: true,
-                  })
-                }
+                  });
+                }}
               >
                 Xóa lịch sử trò chuyện
               </button>
+              {confirmationAt('history')}
               {isGroup &&
                 (owner ? (
                   <p className="hint">
@@ -1940,18 +2121,24 @@ export function Conversations({
                   <button
                     className="danger"
                     disabled={busy}
-                    onClick={() =>
+                    onClick={(event) => {
+                      confirmTrigger.current = event.currentTarget;
+                      setError('');
                       setConfirmation({
+                        slot: 'leave',
+                        conversationId: selected.id,
+                        label: 'Rời nhóm',
                         text: 'Rời nhóm này? Bạn sẽ không còn truy cập được hội thoại.',
                         path: `/conversations/${selected.id}/members/${user.id}`,
                         method: 'DELETE',
                         leave: true,
-                      })
-                    }
+                      });
+                    }}
                   >
                     Rời nhóm
                   </button>
                 ))}
+              {confirmationAt('leave')}
             </div>
           </section>
         )}

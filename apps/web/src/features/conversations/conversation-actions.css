@@ -164,3 +164,20 @@
   font-weight: 600;
   border-radius: 10px;
 }
+.invite-friend-picker {
+  display: grid;
+  gap: 8px;
+}
+
+.invite-friend-picker > button {
+  justify-self: start;
+}
+
+.home-shell .conversation-details .invite-friend-results {
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+}
+
+.conversation-details .invite-friend-results li strong {
+  flex: 1;
+}

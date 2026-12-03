@@ -1,3 +1,4 @@
+import { useTransientNotice } from '../../hooks/useTransientNotice';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
@@ -38,7 +39,7 @@ export function AuthPage({
   const [forgotPassword, setForgotPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialError);
-  const [notice, setNotice] = useState(initialNotice);
+  const [notice, setNotice] = useTransientNotice(initialNotice);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');

@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="vi">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Thông tin nhóm · PingPong</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f8f4ec;
+      color: #382c23;
+      font:
+        16px/1.5 'Segoe UI',
+        sans-serif;
+    }
+    main {
+      width: min(700px, calc(100% - 24px));
+      margin: clamp(12px, 5vw, 52px) auto;
+      background: #fffdf9;
+      border: 1px solid #e7dbcf;
+      border-radius: 18px;
+      padding: clamp(16px, 4vw, 36px);
+    }
+    header,
+    .person,
+    .buttons {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header {
+      padding-bottom: 20px;
+      border-bottom: 1px solid #e8ddd1;
+    }
+    .avatar {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 44px;
+      height: 44px;
+      background: #efdfce;
+      color: #874c29;
+      border-radius: 14px;
+      font-weight: 600;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 22px;
+    }
+    h2 {
+      margin: 22px 0 10px;
+      font-size: 16px;
+    }
+    small {
+      color: #755f4d;
+    }
+    .person {
+      padding: 14px 0;
+    }
+    .person > div {
+      flex: 1;
+      min-width: 0;
+    }
+    .person strong,
+    .person small {
+      display: block;
+    }
+    button,
+    summary {
+      font: inherit;
+      color: #874c29;
+      cursor: pointer;
+    }
+    button {
+      padding: 8px 12px;
+      border: 1px solid #ddcbb9;
+      border-radius: 9px;
+      background: #fffdf9;
+      min-height: 44px;
+    }
+    button:hover {
+      background: #fbf0e5;
+    }
+    .danger {
+      color: #ae3626;
+      border-color: #e8b8ac;
+    }
+    button:focus-visible,
+    summary:focus-visible {
+      outline: 3px solid #87502b;
+      outline-offset: 2px;
+    }
+    .buttons {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    details {
+      padding: 14px 0;
+      border-block: 1px solid #eee5da;
+    }
+    summary {
+      font-weight: 600;
+    }
+    .slot {
+      margin: 8px 0 14px;
+    }
+    .slot:empty {
+      display: none;
+    }
+    .home-shell .group-inline-confirm {
+      box-sizing: border-box;
+      flex: 0 0 100%;
+      width: 100%;
+      min-width: 0;
+      padding: 16px;
+      border: 1px solid #e9cbb9;
+      border-inline-start: 3px solid #b75020;
+      border-radius: 10px;
+      background: #fff7ef;
+      color: #443023;
+      text-align: start;
+    }
+
+    .group-inline-confirm p {
+      margin: 6px 0 14px;
+      line-height: 1.5;
+    }
+
+    .group-dialog-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  </style>
+  <body class="home-shell">
+    <main>
+      <header>
+        <span class="avatar">N</span>
+        <div>
+          <h1>NHÓM HỌC</h1>
+          <small>Thông tin nhóm</small>
+        </div>
+      </header>
+      <h2>Thành viên · 2</h2>
+      <div class="person">
+        <span class="avatar">D</span>
+        <div><strong>Đạt</strong><small>Thành viên</small></div>
+        <button id="manage" aria-expanded="false">Quản lý</button>
+      </div>
+      <div id="member" hidden>
+        <div class="buttons">
+          <button data-at="memberBox" data-text="Cấp quyền quản trị cho Đạt?">
+            Cấp quyền quản trị</button
+          ><button
+            data-at="memberBox"
+            data-text="Chuyển quyền chủ nhóm cho Đạt? Bạn sẽ trở thành quản trị viên."
+          >
+            Chuyển chủ nhóm</button
+          ><button
+            class="danger"
+            data-at="memberBox"
+            data-text="Xóa Đạt khỏi nhóm?"
+          >
+            Xóa khỏi nhóm
+          </button>
+        </div>
+        <div class="slot" id="memberBox"></div>
+      </div>
+      <div class="person">
+        <span class="avatar">N</span>
+        <div>
+          <strong>Nguyễn Thanh Việt (bạn)</strong><small>Chủ nhóm</small>
+        </div>
+      </div>
+      <details>
+        <summary>Mã QR, link tham gia nhóm</summary>
+        <button
+          data-at="qrBox"
+          data-text="Mã QR và liên kết đã gửi sẽ hết hiệu lực."
+        >
+          Hủy liên kết
+        </button>
+        <div class="slot" id="qrBox"></div>
+      </details>
+      <h2>Lịch sử và quyền riêng tư</h2>
+      <button
+        id="history"
+        class="danger"
+        data-at="historyBox"
+        data-text="Tin nhắn đến thời điểm này sẽ được ẩn khỏi tài khoản của bạn. Các thành viên khác vẫn xem được lịch sử của họ."
+      >
+        Xóa lịch sử trò chuyện
+      </button>
+      <div id="historyBox" class="slot"></div>
+    </main>
+    <template
+      ><section class="group-inline-confirm" role="group">
+        <strong></strong>
+        <p></p>
+        <div class="group-dialog-actions">
+          <button>Hủy</button><button class="danger"></button>
+        </div></section
+    ></template>
+    <script>
+      let trigger;
+      const manage = document.querySelector('#manage'),
+        member = document.querySelector('#member');
+      function closeBox() {
+        document.querySelectorAll('.slot').forEach((x) => x.replaceChildren());
+      }
+      function openBox(button, focus = true) {
+        closeBox();
+        trigger = button;
+        const panel = document
+          .querySelector('template')
+          .content.cloneNode(true);
+        panel.querySelector('strong').textContent = button.textContent + '?';
+        panel.querySelector('p').textContent = button.dataset.text;
+        panel.querySelector('.danger').textContent = button.textContent;
+        const slot = document.getElementById(button.dataset.at);
+        slot.append(panel);
+        if (focus) slot.querySelector('button').focus();
+      }
+      document.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b === manage) {
+          closeBox();
+          member.hidden = !member.hidden;
+          manage.setAttribute('aria-expanded', String(!member.hidden));
+        } else if (b.dataset.at) openBox(b);
+        else if (b.closest('.slot')) {
+          closeBox();
+          trigger.focus();
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && document.querySelector('.slot section')) {
+          closeBox();
+          trigger.focus();
+        }
+      });
+      openBox(document.querySelector('#history'), false);
+    </script>
+  </body>
+</html>

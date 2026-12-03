@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Flag, X } from 'lucide-react';
 import * as api from '../../lib/api';
@@ -40,6 +40,12 @@ export function ReportDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const closeAfterSuccess = useEffectEvent(onClose);
+  useEffect(() => {
+    if (!success) return;
+    const timer = window.setTimeout(() => closeAfterSuccess(), 3500);
+    return () => window.clearTimeout(timer);
+  }, [success]);
   const lock = useRef(false);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;

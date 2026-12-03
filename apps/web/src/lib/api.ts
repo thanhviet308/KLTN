@@ -643,6 +643,7 @@ export function errorMessage(error: unknown) {
         'Thông tin hội thoại chưa hợp lệ. Kiểm tra tên nhóm và thành viên.',
       IDEMPOTENCY_CONFLICT:
         'Yêu cầu tạo nhóm đã thay đổi. Hãy kiểm tra thông tin và tạo lại.',
+      GROUP_INVITE_INVALID: 'Liên kết đã bị hủy hoặc nhóm không còn tồn tại.',
       GROUP_MEMBER_LIMIT: 'Nhóm đã đủ giới hạn 50 thành viên.',
       OWNER_TRANSFER_REQUIRED: 'Hãy chuyển quyền chủ nhóm trước khi rời nhóm.',
       CALL_ALREADY_OPEN:

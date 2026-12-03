@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
+  Image,
+  Share,
   Pressable,
   ScrollView,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import BlobUtil from 'react-native-blob-util';
 import * as api from '../../api';
 import { Avatar, InlineNotice } from '../../components/Common';
 import { UiGlyph } from '../../components/Icons';
@@ -59,6 +62,7 @@ export function ConversationInfo({
   onBackgroundChange?: (background: string) => void;
   onNicknamesChange?: (nicknames: Record<string, string>) => void;
 }) {
+  const [qr, setQr] = useState<{ id: string; image: string; url: string }>();
   const [rename, setRename] = useState(currentTitle);
   const [targetMemberId, setTargetMemberId] = useState(
     members[0]?.id ?? user.id,
@@ -364,6 +368,119 @@ export function ConversationInfo({
             >
               <Text style={styles.compactPrimaryText}>Lưu tên nhóm</Text>
             </Pressable>
+          </View>
+        )}
+        {isGroup && (
+          <View style={styles.infoCard}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() =>
+                void run(
+                  async () => {
+                    const { image, url } = await api.authenticated<{
+                      url: string;
+                      image: string;
+                    }>(`/conversations/${conversation.id}/invite`, {});
+                    setQr({ id: conversation.id, image, url });
+                  },
+                  '',
+                  false,
+                )
+              }
+            >
+              <Text style={styles.infoSectionTitle}>
+                Mã QR, link tham gia nhóm
+              </Text>
+            </Pressable>
+            {qr?.id === conversation.id && (
+              <>
+                <Image
+                  accessibilityLabel="Mã QR mời vào nhóm"
+                  source={{ uri: qr.image }}
+                  style={{ width: 220, height: 220, alignSelf: 'center' }}
+                />
+                <Text>Quét mã hoặc mở liên kết để tham gia nhóm.</Text>
+                <Text selectable>{qr.url}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    void run(
+                      async () => {
+                        await Share.share({ message: qr.url });
+                      },
+                      '',
+                      false,
+                    )
+                  }
+                >
+                  <Text>Chia sẻ liên kết</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() =>
+                    void run(
+                      async () => {
+                        const name = `ma-qr-nhom-${Date.now()}.png`;
+                        const path = BlobUtil.fs.dirs.CacheDir + '/' + name;
+                        await BlobUtil.fs.writeFile(
+                          path,
+                          qr.image.slice(qr.image.indexOf(',') + 1),
+                          'base64',
+                        );
+                        try {
+                          await BlobUtil.MediaCollection.copyToMediaStore(
+                            { name, parentFolder: '', mimeType: 'image/png' },
+                            'Download',
+                            path,
+                          );
+                        } finally {
+                          await BlobUtil.fs.unlink(path);
+                        }
+                      },
+                      'Đã lưu mã QR vào thư mục tải xuống.',
+                      false,
+                    )
+                  }
+                >
+                  <Text>Tải mã QR</Text>
+                </Pressable>
+                {owner && (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() =>
+                      Alert.alert(
+                        'Hủy liên kết hiện tại?',
+                        'Mã QR và liên kết đã gửi sẽ hết hiệu lực.',
+                        [
+                          { text: 'Quay lại', style: 'cancel' },
+                          {
+                            text: 'Hủy liên kết',
+                            onPress: () =>
+                              void run(
+                                async () => {
+                                  await api.authenticated(
+                                    `/conversations/${conversation.id}/invite`,
+                                    undefined,
+                                    'DELETE',
+                                  );
+                                  setQr(undefined);
+                                },
+                                'Đã hủy liên kết cũ.',
+                                false,
+                              ),
+                          },
+                        ],
+                      )
+                    }
+                  >
+                    <Text>Hủy liên kết hiện tại</Text>
+                  </Pressable>
+                )}
+              </>
+            )}
           </View>
         )}
         {manager && availableFriends.length > 0 && (
