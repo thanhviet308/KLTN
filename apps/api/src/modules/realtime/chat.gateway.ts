@@ -806,6 +806,13 @@ export class ChatGateway
             continue;
           try {
             await this.auth.authenticate(connection.token);
+            if (current.name === 'conversation:dissolved') {
+              if (socket.connected) socket.emit(current.name, current.payload);
+              const normalizedId = current.conversationId.toLowerCase();
+              connection.rooms.delete(normalizedId);
+              await socket.leave(`conversation:${normalizedId}`);
+              continue;
+            }
             await this.messages.authorizedEvent(
               connection.userId,
               current.conversationId,

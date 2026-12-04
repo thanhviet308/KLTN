@@ -9,6 +9,7 @@ export interface ChatEvent {
     | 'message:receipt'
     | 'conversation:pins'
     | 'conversation:history-cleared'
+    | 'conversation:dissolved'
     | 'typing:update'
     | 'call:incoming'
     | 'call:updated'

@@ -200,4 +200,10 @@ export class ConversationsController {
   clearHistory(@CurrentUser() user: User, @Param('id', uuid()) id: string) {
     return this.conversations.clearHistory(user.id, id.toLowerCase());
   }
+
+  @Delete(':id')
+  @HttpCode(200)
+  dissolve(@CurrentUser() user: User, @Param('id', uuid()) id: string) {
+    return this.conversations.dissolve(user.id, id.toLowerCase());
+  }
 }

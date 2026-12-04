@@ -338,6 +338,8 @@ export function Conversations({
     body?: unknown;
     method: string;
     leave?: boolean;
+    dissolve?: boolean;
+    dissolveCommunity?: boolean;
     clearHistory?: boolean;
   }>();
   function cancelConfirmation() {
@@ -655,6 +657,20 @@ export function Conversations({
         event.clearedAfterSequence,
       );
     };
+    const onConversationDissolved = (event: { conversationId: string }) => {
+      if (stopped) return;
+      setItems((previous) =>
+        previous.filter((item) => item.id !== event.conversationId),
+      );
+      if (selectedId.current === event.conversationId) {
+        setSelected(undefined);
+        setMembers([]);
+        setShowInfo(false);
+        setWorkspacePanel(undefined);
+        setConfirmation(undefined);
+        setNotice('Nhóm trò chuyện đã được chủ nhóm giải tán.');
+      }
+    };
     const onFriendsUpdated = () => {
       if (stopped) return;
       void loadFriends().catch(() => {});
@@ -663,12 +679,14 @@ export function Conversations({
     client.on('account:visibility', onAccountVisibility);
     client.on('message:created', onMessageCreated);
     client.on('conversation:history-cleared', onHistoryCleared);
+    client.on('conversation:dissolved', onConversationDissolved);
     client.on('friends:updated', onFriendsUpdated);
     return () => {
       stopped = true;
       client.off('account:visibility', onAccountVisibility);
       client.off('message:created', onMessageCreated);
       client.off('conversation:history-cleared', onHistoryCleared);
+      client.off('conversation:dissolved', onConversationDissolved);
       client.off('friends:updated', onFriendsUpdated);
       hub.release();
     };
@@ -1021,14 +1039,20 @@ export function Conversations({
                   }
                   const wasClearHistory = !!confirmation.clearHistory;
                   const wasLeave = !!confirmation.leave;
+                  const targetId = selected.id;
                   cancelConfirmation();
                   if (confirmation.revokeInvite) {
                     setQr(undefined);
                     return;
                   }
                   if (wasLeave) {
+                    setItems((previous) =>
+                      previous.filter((item) => item.id !== targetId),
+                    );
                     setSelected(undefined);
                     setMembers([]);
+                    setShowInfo(false);
+                    setWorkspacePanel(undefined);
                   } else if (wasClearHistory && clearedResult) {
                     applyClearedHistoryState(
                       selected.id,
@@ -1045,7 +1069,11 @@ export function Conversations({
                   ? 'Đã hủy liên kết cũ.'
                   : confirmation.clearHistory
                     ? 'Đã xóa lịch sử trò chuyện phía bạn.'
-                    : 'Đã cập nhật hội thoại.',
+                    : confirmation.dissolve
+                      ? confirmation.dissolveCommunity
+                        ? 'Đã giải tán cộng đồng và hoàn lại suất Business.'
+                        : 'Đã giải tán nhóm.'
+                      : 'Đã cập nhật hội thoại.',
               )
             }
           >
@@ -2220,10 +2248,44 @@ export function Conversations({
                       {confirmationAt('history')}
                       {isGroup &&
                         (owner ? (
-                          <p className="hint">
-                            Chuyển quyền chủ nhóm cho một thành viên trước khi
-                            rời nhóm.
-                          </p>
+                          <>
+                            <p className="hint">
+                              Chuyển quyền chủ nhóm cho một thành viên trước khi
+                              rời nhóm, hoặc giải tán hoàn toàn nhóm.
+                            </p>
+                            <button
+                              type="button"
+                              className="danger"
+                              disabled={busy}
+                              onClick={(event) => {
+                                const isCommunity =
+                                  (selected.memberLimit ?? GROUP_MEMBER_LIMIT) >
+                                  GROUP_MEMBER_LIMIT;
+                                confirmTrigger.current = event.currentTarget;
+                                setError('');
+                                setConfirmation({
+                                  slot: 'dissolve',
+                                  conversationId: selected.id,
+                                  label: isCommunity
+                                    ? 'Giải tán cộng đồng'
+                                    : 'Giải tán nhóm',
+                                  text: isCommunity
+                                    ? 'Giải tán cộng đồng này? Mọi thành viên sẽ không còn truy cập được, liên kết mời sẽ bị hủy và suất cộng đồng Business sẽ được hoàn lại cho tài khoản của bạn.'
+                                    : 'Giải tán nhóm này? Mọi thành viên sẽ không còn truy cập được và liên kết mời cũ sẽ bị hủy.',
+                                  path: `/conversations/${selected.id}`,
+                                  method: 'DELETE',
+                                  leave: true,
+                                  dissolve: true,
+                                  dissolveCommunity: isCommunity,
+                                });
+                              }}
+                            >
+                              {(selected.memberLimit ?? GROUP_MEMBER_LIMIT) >
+                              GROUP_MEMBER_LIMIT
+                                ? 'Giải tán cộng đồng'
+                                : 'Giải tán nhóm'}
+                            </button>
+                          </>
                         ) : (
                           <button
                             className="danger"
@@ -2245,6 +2307,7 @@ export function Conversations({
                             Rời nhóm
                           </button>
                         ))}
+                      {confirmationAt('dissolve')}
                       {confirmationAt('leave')}
                     </div>
                   </>

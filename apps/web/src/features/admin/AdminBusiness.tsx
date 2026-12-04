@@ -187,93 +187,299 @@ function exportBusinessOrdersCsv(
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function readThreeDigits(n: number, showLeadingZero: boolean) {
+  const digits = [
+    'không',
+    'một',
+    'hai',
+    'ba',
+    'bốn',
+    'năm',
+    'sáu',
+    'bảy',
+    'tám',
+    'chín',
+  ];
+  const h = Math.floor(n / 100);
+  const t = Math.floor((n % 100) / 10);
+  const u = n % 10;
+  const parts: string[] = [];
+  if (h > 0 || showLeadingZero) parts.push(`${digits[h]} trăm`);
+  if (t > 1) {
+    parts.push(`${digits[t]} mươi`);
+    if (u === 1) parts.push('mốt');
+    else if (u === 5) parts.push('lăm');
+    else if (u > 0) parts.push(digits[u]);
+  } else if (t === 1) {
+    parts.push('mười');
+    if (u === 5) parts.push('lăm');
+    else if (u > 0) parts.push(digits[u]);
+  } else if (u > 0) {
+    if (h > 0 || showLeadingZero) parts.push('linh');
+    parts.push(digits[u]);
+  }
+  return parts.join(' ');
+}
+
+function vndToWords(amount: number) {
+  const value = Math.max(0, Math.round(amount));
+  if (value === 0) return 'Không đồng';
+  const units = ['', 'nghìn', 'triệu', 'tỷ'];
+  const groups: number[] = [];
+  let remaining = value;
+  while (remaining > 0) {
+    groups.push(remaining % 1000);
+    remaining = Math.floor(remaining / 1000);
+  }
+  const parts: string[] = [];
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const group = groups[i];
+    if (group === 0) continue;
+    const text = readThreeDigits(group, i < groups.length - 1);
+    parts.push(units[i] ? `${text} ${units[i]}` : text);
+  }
+  const sentence = `${parts.join(' ')} đồng`;
+  return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
 function printBusinessInvoice(
   order: AdminBusinessOrderItem,
   adminName: string,
 ) {
-  const win = window.open('', '_blank', 'width=820,height=920');
+  const win = window.open('', '_blank');
   if (!win) return false;
   const issuedAt = formatDateTime(new Date().toISOString());
-  const statusLabel =
-    order.status === 'paid' ? 'ĐÃ THANH TOÁN' : 'CHỜ THANH TOÁN';
-  const statusColor = order.status === 'paid' ? '#1e6f4c' : '#9c5b14';
-  const statusBg = order.status === 'paid' ? '#e6f4ec' : '#fef1df';
+  const isPaid = order.status === 'paid';
+  const statusLabel = isPaid ? 'ĐÃ THANH TOÁN' : 'CHỜ THANH TOÁN';
+  const amountWords = vndToWords(order.amount);
   const html = `<!doctype html>
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
-  <title>Hóa đơn ${escapeHtml(order.code)} - PingPong Business</title>
+  <title>Hóa đơn ${escapeHtml(order.code)} - PingPong</title>
   <style>
-    body { font-family: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif; color: #2c1e14; margin: 32px; background: #fff; }
-    .invoice { max-width: 720px; margin: 0 auto; border: 1px solid #e6dacb; border-radius: 16px; padding: 32px; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid #efe6db; padding-bottom: 20px; margin-bottom: 24px; }
-    .brand { font-size: 22px; font-weight: 800; color: #b75020; }
-    .sub { color: #766250; font-size: 13px; margin-top: 4px; }
-    .status { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; background: ${statusBg}; color: ${statusColor}; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; font-size: 14px; }
-    .box { background: #faf5ed; border: 1px solid #ece2d4; padding: 14px 16px; border-radius: 12px; }
-    .box h4 { margin: 0 0 8px; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: #766250; }
-    .box p { margin: 4px 0; }
-    table { width: 100%; border-collapse: collapse; margin: 16px 0 24px; font-size: 14px; }
-    th, td { text-align: left; padding: 12px; border-bottom: 1px solid #efe6db; }
-    th { background: #faf5ed; color: #766250; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; }
-    .right { text-align: right; }
-    .total { font-size: 18px; font-weight: 800; color: #b75020; }
-    .foot { display: flex; justify-content: space-between; font-size: 12.5px; color: #766250; border-top: 1px solid #efe6db; padding-top: 16px; }
-    @media print { body { margin: 0; } .invoice { border: 0; } }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+      color: #111;
+      margin: 0;
+      background: #e9e9e9;
+      font-size: 15px;
+      line-height: 1.5;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding: 12px 24px;
+      background: #fff;
+      border-bottom: 1px solid #d4d4d4;
+    }
+    .toolbar-title { font-size: 14px; font-weight: 700; color: #111; }
+    .toolbar-actions { display: flex; align-items: center; gap: 8px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid #111;
+      background: #fff;
+      color: #111;
+    }
+    .btn:hover { background: #f2f2f2; }
+    .btn-primary { background: #111; color: #fff; }
+    .btn-primary:hover { background: #333; }
+    .stage { padding: 32px 16px 56px; }
+    .receipt {
+      width: 100%;
+      max-width: 480px;
+      margin: 0 auto;
+      background: #fff;
+      color: #111;
+      padding: 32px 28px 28px;
+      border: 1px solid #cfcfcf;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.1);
+    }
+    .center { text-align: center; }
+    .brand {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin: 0;
+    }
+    .brand-sub { font-size: 13px; color: #444; margin-top: 3px; }
+    .dash { border: 0; border-top: 1px dashed #222; margin: 16px 0; }
+    .solid { border: 0; border-top: 1px solid #111; margin: 12px 0; }
+    .doc-title {
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin: 0;
+    }
+    .doc-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 14px;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+    .stamp {
+      display: inline-block;
+      margin-top: 10px;
+      padding: 3px 12px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      border: ${isPaid ? '1.5px solid #111' : '1.5px dashed #444'};
+      color: #111;
+    }
+    .kv { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .kv td { padding: 4px 0; vertical-align: top; }
+    .kv td:first-child { color: #444; white-space: nowrap; padding-right: 12px; }
+    .kv td:last-child { text-align: right; font-weight: 600; word-break: break-word; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .items { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+    .items th {
+      text-align: left;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 6px 0;
+      border-top: 1px solid #111;
+      border-bottom: 1px solid #111;
+    }
+    .items td { padding: 10px 0; vertical-align: top; border-bottom: 1px dashed #666; }
+    .items .num { text-align: right; white-space: nowrap; }
+    .items .qty { text-align: center; width: 42px; }
+    .item-sub { display: block; font-size: 12.5px; color: #444; margin-top: 2px; }
+    .totals { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+    .totals td { padding: 4px 0; }
+    .totals td:last-child { text-align: right; white-space: nowrap; }
+    .totals tr.grand td {
+      padding-top: 10px;
+      padding-bottom: 8px;
+      border-top: 1px solid #111;
+      border-bottom: 3px double #111;
+      font-size: 18px;
+      font-weight: 800;
+    }
+    .words { font-size: 12.5px; font-style: italic; color: #333; margin: 10px 0 0; text-align: right; }
+    .meta-foot { font-size: 12.5px; color: #444; line-height: 1.55; }
+    .thanks { margin-top: 14px; font-size: 13px; font-weight: 700; text-align: center; }
+    .note { margin-top: 3px; font-size: 11.5px; color: #555; text-align: center; }
+    @page { size: auto; margin: 8mm; }
+    @media print {
+      body { background: #fff; color: #000; font-size: 11px; line-height: 1.35; }
+      .toolbar { display: none !important; }
+      .stage { padding: 0; }
+      .receipt {
+        width: 80mm;
+        max-width: 100%;
+        padding: 4mm 3mm;
+        border: 0;
+        box-shadow: none;
+      }
+      .brand { font-size: 16px; }
+      .brand-sub { font-size: 10px; }
+      .dash { margin: 10px 0; border-top-color: #000; }
+      .doc-title { font-size: 13px; }
+      .doc-code { font-size: 10.5px; }
+      .stamp { font-size: 9.5px; padding: 2px 8px; margin-top: 6px; border-color: #000; color: #000; }
+      .kv, .items, .totals { font-size: 10.5px; }
+      .kv td { padding: 2px 0; }
+      .kv td:first-child, .item-sub, .meta-foot, .words, .note, .brand-sub { color: #000; }
+      .items th { font-size: 9.5px; padding: 4px 0; }
+      .items td { padding: 6px 0; }
+      .item-sub { font-size: 9.5px; }
+      .totals td { padding: 2px 0; }
+      .totals tr.grand td { font-size: 13px; padding: 6px 0 5px; }
+      .words { font-size: 9.5px; margin-top: 6px; }
+      .meta-foot { font-size: 9.5px; }
+      .thanks { font-size: 10.5px; margin-top: 8px; }
+      .note { font-size: 9px; }
+    }
   </style>
 </head>
 <body>
-  <div class="invoice">
-    <div class="head">
-      <div>
-        <div class="brand">PingPong Business</div>
-        <div class="sub">Chứng từ xác nhận thanh toán dịch vụ số</div>
-      </div>
-      <div class="right">
-        <div class="status">${statusLabel}</div>
-        <div class="sub">Mã đơn: <strong>${escapeHtml(order.code)}</strong></div>
-      </div>
-    </div>
-    <div class="grid">
-      <div class="box">
-        <h4>Thông tin khách hàng</h4>
-        <p><strong>${escapeHtml(order.displayName)}</strong></p>
-        <p>${escapeHtml(order.email)}</p>
-      </div>
-      <div class="box">
-        <h4>Thông tin đối soát SePay</h4>
-        <p>Ngày tạo đơn: ${escapeHtml(formatDateTime(order.createdAt))}</p>
-        <p>Mã GD ngân hàng: <strong>${escapeHtml(order.transactionId ?? 'Chưa ghi nhận')}</strong></p>
-        <p>Hiệu lực đến: ${escapeHtml(order.activeUntil ? formatDateTime(order.activeUntil) : '—')}</p>
-      </div>
-    </div>
-    <table>
-      <thead>
-        <tr>
-          <th>Dịch vụ</th>
-          <th>Thời hạn</th>
-          <th class="right">Thành tiền</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>${escapeHtml(planName(order.planId))}</td>
-          <td>${order.days} ngày</td>
-          <td class="right"><strong>${escapeHtml(formatVnd(order.amount))}</strong></td>
-        </tr>
-        <tr>
-          <td colspan="2" class="right"><strong>Tổng thanh toán (VNĐ)</strong></td>
-          <td class="right total">${escapeHtml(formatVnd(order.amount))}</td>
-        </tr>
-      </tbody>
-    </table>
-    <div class="foot">
-      <span>Người xuất chứng từ: ${escapeHtml(adminName)}</span>
-      <span>Thời điểm xuất: ${escapeHtml(issuedAt)}</span>
+  <div class="toolbar">
+    <span class="toolbar-title">Phiếu thanh toán ${escapeHtml(order.code)} · PingPong</span>
+    <div class="toolbar-actions">
+      <button type="button" class="btn btn-primary" onclick="window.print()">In hóa đơn</button>
+      <button type="button" class="btn" onclick="window.close()">Đóng</button>
     </div>
   </div>
-  <script>window.onload = function () { window.print(); };</script>
+  <div class="stage">
+    <article class="receipt">
+      <div class="center">
+        <h1 class="brand">PINGPONG</h1>
+        <div class="brand-sub">Dịch vụ PingPong Business · www.pingpong.id.vn</div>
+      </div>
+      <hr class="dash" />
+      <div class="center">
+        <div class="doc-title">Hóa đơn thanh toán</div>
+        <div class="doc-code">Số: ${escapeHtml(order.code)}</div>
+        <div class="stamp">${statusLabel}</div>
+      </div>
+      <hr class="dash" />
+      <table class="kv">
+        <tbody>
+          <tr><td>Khách hàng</td><td>${escapeHtml(order.displayName)}</td></tr>
+          <tr><td>Email</td><td>${escapeHtml(order.email)}</td></tr>
+          <tr><td>Thanh toán</td><td>VietQR · SePay</td></tr>
+          <tr><td>Mã GD NH</td><td class="mono">${escapeHtml(order.transactionId ?? 'Chưa ghi nhận')}</td></tr>
+          <tr><td>Ngày tạo</td><td>${escapeHtml(formatDateTime(order.createdAt))}</td></tr>
+          <tr><td>Hiệu lực đến</td><td>${escapeHtml(order.activeUntil ? formatDateTime(order.activeUntil) : 'Chưa kích hoạt')}</td></tr>
+        </tbody>
+      </table>
+      <hr class="dash" />
+      <table class="items">
+        <thead>
+          <tr>
+            <th>Dịch vụ</th>
+            <th class="qty">SL</th>
+            <th class="num">Thành tiền</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <strong>${escapeHtml(planName(order.planId))}</strong>
+              <span class="item-sub">Chu kỳ sử dụng: ${order.days} ngày</span>
+            </td>
+            <td class="qty">1</td>
+            <td class="num"><strong>${escapeHtml(formatVnd(order.amount))}</strong></td>
+          </tr>
+        </tbody>
+      </table>
+      <table class="totals">
+        <tbody>
+          <tr><td>Tạm tính</td><td>${escapeHtml(formatVnd(order.amount))}</td></tr>
+          <tr><td>Thuế GTGT</td><td>Đã bao gồm</td></tr>
+          <tr class="grand"><td>TỔNG CỘNG</td><td>${escapeHtml(formatVnd(order.amount))}</td></tr>
+        </tbody>
+      </table>
+      <p class="words">Bằng chữ: ${escapeHtml(amountWords)}.</p>
+      <hr class="dash" />
+      <div class="meta-foot">
+        <div>Người lập phiếu: <strong>${escapeHtml(adminName)}</strong></div>
+        <div>Thời điểm in: ${escapeHtml(issuedAt)}</div>
+      </div>
+      <div class="thanks">Cảm ơn Quý khách đã sử dụng PingPong!</div>
+      <div class="note">Chứng từ điện tử đối soát tự động qua SePay VietQR</div>
+    </article>
+  </div>
 </body>
 </html>`;
   win.document.open();
@@ -290,7 +496,7 @@ function printBusinessRevenueReport(
   showTierTable: boolean,
   adminName: string,
 ) {
-  const win = window.open('', '_blank', 'width=960,height=920');
+  const win = window.open('', '_blank');
   if (!win) return false;
   const issuedAt = formatDateTime(new Date().toISOString());
   const tierRows = [
@@ -365,30 +571,64 @@ function printBusinessRevenueReport(
   <meta charset="utf-8" />
   <title>Báo cáo doanh thu PingPong Business</title>
   <style>
-    body { font-family: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif; color: #2c1e14; margin: 28px; background: #fff; font-size: 13px; }
-    .report { max-width: 900px; margin: 0 auto; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #b75020; padding-bottom: 16px; margin-bottom: 20px; }
-    h1 { margin: 0; font-size: 22px; color: #2c1e14; }
-    h2 { margin: 20px 0 8px; font-size: 14px; color: #2c1e14; text-transform: uppercase; letter-spacing: 0.04em; }
-    .eyebrow { font-size: 11px; font-weight: 700; color: #b75020; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; }
-    .scope { margin-top: 6px; font-size: 12.5px; color: #766250; }
-    .meta { text-align: right; color: #766250; font-size: 12px; line-height: 1.6; }
+    * { box-sizing: border-box; }
+    body { font-family: "Segoe UI", "Be Vietnam Pro", system-ui, sans-serif; color: #111; margin: 0; background: #e9e9e9; font-size: 14.5px; line-height: 1.5; }
+    .toolbar { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 24px; background: #fff; border-bottom: 1px solid #d4d4d4; }
+    .toolbar-title { font-size: 14px; font-weight: 700; color: #111; }
+    .toolbar-actions { display: flex; align-items: center; gap: 8px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; padding: 8px 16px; border-radius: 6px; font-size: 13.5px; font-weight: 600; cursor: pointer; border: 1px solid #111; background: #fff; color: #111; }
+    .btn:hover { background: #f2f2f2; }
+    .btn-primary { background: #111; color: #fff; }
+    .btn-primary:hover { background: #333; }
+    .stage { padding: 32px 20px 52px; }
+    .report { max-width: 1020px; margin: 0 auto; background: #fff; border: 1px solid #cfcfcf; padding: 36px 40px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.08); }
+    .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111; padding-bottom: 16px; margin-bottom: 22px; }
+    h1 { margin: 0; font-size: 22px; color: #111; text-transform: uppercase; letter-spacing: 0.03em; }
+    h2 { margin: 22px 0 8px; font-size: 13.5px; color: #111; text-transform: uppercase; letter-spacing: 0.05em; }
+    .eyebrow { font-size: 11.5px; font-weight: 700; color: #444; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; }
+    .scope { margin-top: 6px; font-size: 13.5px; color: #333; }
+    .meta { text-align: right; color: #333; font-size: 13px; line-height: 1.6; }
     .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 22px; }
-    .kpi { background: #faf5ed; border: 1px solid #e6dacb; border-radius: 10px; padding: 12px 14px; }
-    .kpi span { display: block; font-size: 11px; color: #766250; text-transform: uppercase; font-weight: 700; }
-    .kpi strong { display: block; font-size: 18px; margin-top: 4px; color: #2c1e14; }
-    .kpi small { display: block; font-size: 11px; color: #766250; margin-top: 2px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
-    th, td { padding: 9px 10px; border-bottom: 1px solid #ece2d4; text-align: left; vertical-align: top; }
-    th { background: #faf5ed; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: #766250; }
+    .kpi { background: #fff; border: 1px solid #111; padding: 12px 14px; }
+    .kpi span { display: block; font-size: 11px; color: #444; text-transform: uppercase; font-weight: 700; }
+    .kpi strong { display: block; font-size: 20px; margin-top: 4px; color: #111; font-variant-numeric: tabular-nums; }
+    .kpi small { display: block; font-size: 11.5px; color: #444; margin-top: 3px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 10px 10px; border-bottom: 1px solid #ccc; text-align: left; vertical-align: top; }
+    th { background: #f5f5f5; border-top: 1px solid #111; border-bottom: 1px solid #111; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: #111; }
     .right { text-align: right; }
-    small { color: #766250; }
-    .foot { margin-top: 24px; padding-top: 12px; border-top: 1px solid #e6dacb; display: flex; justify-content: space-between; color: #766250; font-size: 12px; }
-    @media print { body { margin: 12mm; } }
+    small { color: #444; }
+    .foot { margin-top: 24px; padding-top: 12px; border-top: 1px dashed #111; display: flex; justify-content: space-between; color: #333; font-size: 12.5px; }
+    @page { size: A4 portrait; margin: 12mm; }
+    @media print {
+      body { background: #fff; color: #000; font-size: 11.5px; line-height: 1.38; }
+      .toolbar { display: none !important; }
+      .stage { padding: 0; }
+      .report { max-width: 100%; border: 0; padding: 0; box-shadow: none; }
+      .head { padding-bottom: 12px; margin-bottom: 14px; }
+      h1 { font-size: 18px; }
+      h2 { margin: 14px 0 6px; font-size: 12px; }
+      .eyebrow, .scope, .meta, .kpi span, .kpi small, small, .foot { color: #000; }
+      .kpis { gap: 8px; margin-bottom: 14px; }
+      .kpi { padding: 8px 10px; }
+      .kpi strong { font-size: 15px; }
+      table { font-size: 10.5px; }
+      th, td { padding: 6px 8px; border-bottom-color: #999; }
+      th { background: #fff; font-size: 9.5px; }
+      .foot { margin-top: 16px; padding-top: 8px; font-size: 10.5px; }
+    }
   </style>
 </head>
 <body>
-  <div class="report">
+  <div class="toolbar">
+    <span class="toolbar-title">Báo cáo doanh thu Business · ${escapeHtml(scopeDescription)}</span>
+    <div class="toolbar-actions">
+      <button type="button" class="btn btn-primary" onclick="window.print()">In / Lưu PDF (A4)</button>
+      <button type="button" class="btn" onclick="window.close()">Đóng</button>
+    </div>
+  </div>
+  <div class="stage">
+    <div class="report">
     <div class="head">
       <div>
         <div class="eyebrow">PingPong Admin · Báo cáo tài chính</div>
@@ -441,12 +681,12 @@ function printBusinessRevenueReport(
         ${rowsHtml || '<tr><td colspan="8">Không có giao dịch nào trong danh sách hiện tại.</td></tr>'}
       </tbody>
     </table>
-    <div class="foot">
-      <span>Nguồn dữ liệu: Bảng đối soát business_orders (VietQR SePay)</span>
-      <span>Tổng số dòng kết xuất: ${items.length}</span>
+      <div class="foot">
+        <span>Nguồn dữ liệu: Bảng đối soát business_orders (VietQR SePay)</span>
+        <span>Tổng số dòng kết xuất: ${items.length}</span>
+      </div>
     </div>
   </div>
-  <script>window.onload = function () { window.print(); };</script>
 </body>
 </html>`;
   win.document.open();

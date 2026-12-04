@@ -336,12 +336,20 @@ export function ConversationList({
     const offCleared = socket.on('conversation:history-cleared', () => {
       void load('silent');
     });
+    const offDissolved = socket.on(
+      'conversation:dissolved',
+      (event: { conversationId: string }) => {
+        setItems(prev => prev.filter(item => item.id !== event.conversationId));
+        void load('silent');
+      },
+    );
     const offFriends = socket.on('friends:updated', () => {
       void load('silent');
     });
     return () => {
       offCreated();
       offCleared();
+      offDissolved();
       offFriends();
       socket.release();
     };

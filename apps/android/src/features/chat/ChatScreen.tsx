@@ -639,6 +639,12 @@ export function Chat({
           applyClearedHistory(event.clearedAfterSequence);
       },
     );
+    const offDissolved = socket.on(
+      'conversation:dissolved',
+      (event: { conversationId: string }) => {
+        if (event.conversationId === conversation.id) onBack();
+      },
+    );
     const offGame = socket.on(
       'game:updated',
       (result?: { game?: CaroSession }) => {
@@ -708,12 +714,21 @@ export function Chat({
       offDeleted();
       offReactions();
       offCleared();
+      offDissolved();
       offGame();
       offTyping();
       socket.release();
       socketRef.current = undefined;
     };
-  }, [accept, applyClearedHistory, conversation.id, onExpired, sync, user.id]);
+  }, [
+    accept,
+    applyClearedHistory,
+    conversation.id,
+    onBack,
+    onExpired,
+    sync,
+    user.id,
+  ]);
 
   const hasTyping = Object.keys(typing).length > 0;
   useEffect(() => {

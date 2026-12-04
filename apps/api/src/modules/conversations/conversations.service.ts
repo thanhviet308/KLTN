@@ -1169,4 +1169,67 @@ export class ConversationsService {
     });
     return result;
   }
+
+  async dissolve(actorId: string, id: string) {
+    const result = await this.db.transaction(async (manager) => {
+      const { conversation, member } = await this.requireAccess(
+        manager,
+        id,
+        actorId,
+        true,
+      );
+      this.requireGroup(conversation);
+      if (member.role !== 'owner')
+        fail(
+          403,
+          'CONVERSATION_FORBIDDEN',
+          'Only the owner can dissolve the group',
+        );
+      const periods = manager.getRepository(ConversationMemberPeriod);
+      const activePeriods = await periods.find({
+        where: { conversationId: id, leftAt: IsNull() },
+        select: { id: true, userId: true },
+      });
+      const memberIds = [
+        ...new Set(activePeriods.map((period) => period.userId.toLowerCase())),
+      ];
+      if (activePeriods.length) {
+        await manager
+          .createQueryBuilder()
+          .update(ConversationMemberPeriod)
+          .set({
+            leftAt: () =>
+              'CASE WHEN SYSDATETIMEOFFSET() > joined_at THEN SYSDATETIMEOFFSET() ELSE joined_at END',
+            leftAfterSequence: conversation.lastMessageSequence,
+          })
+          .where({ conversationId: id, leftAt: IsNull() })
+          .execute();
+      }
+      await manager
+        .createQueryBuilder()
+        .update(Conversation)
+        .set({
+          deletedAt: () =>
+            'CASE WHEN SYSDATETIMEOFFSET() > created_at THEN SYSDATETIMEOFFSET() ELSE created_at END',
+          inviteKey: null,
+        })
+        .where({ id, deletedAt: IsNull() })
+        .execute();
+      return {
+        memberIds,
+        wasCommunity: Boolean(conversation.businessSponsor),
+      };
+    });
+    this.events?.publish({
+      name: 'conversation:dissolved',
+      conversationId: id,
+      targetUserIds: result.memberIds,
+      payload: { conversationId: id },
+    });
+    return {
+      dissolved: true,
+      conversationId: id,
+      releasedCommunitySlot: result.wasCommunity,
+    };
+  }
 }

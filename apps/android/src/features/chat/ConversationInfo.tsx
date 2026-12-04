@@ -782,10 +782,51 @@ export function ConversationInfo({
               ],
             )
           }
-          style={[styles.dangerWide, isGroup && !owner && { marginBottom: 10 }]}
+          style={[styles.dangerWide, isGroup && { marginBottom: 10 }]}
         >
           <Text style={styles.dangerWideText}>Xóa lịch sử trò chuyện</Text>
         </Pressable>
+        {isGroup && owner && (
+          <Pressable
+            disabled={busy}
+            onPress={() => {
+              const isCommunity = capacity > GROUP_MEMBER_LIMIT;
+              Alert.alert(
+                isCommunity ? 'Giải tán cộng đồng?' : 'Giải tán nhóm?',
+                isCommunity
+                  ? 'Mọi thành viên sẽ không còn truy cập được, liên kết mời sẽ bị hủy và suất cộng đồng Business sẽ được hoàn lại.'
+                  : 'Mọi thành viên sẽ không còn truy cập được và liên kết mời cũ sẽ bị hủy.',
+                [
+                  { text: 'Hủy', style: 'cancel' },
+                  {
+                    text: isCommunity ? 'Giải tán cộng đồng' : 'Giải tán nhóm',
+                    style: 'destructive',
+                    onPress: () =>
+                      void run(
+                        async () => {
+                          await api.authenticated(
+                            `/conversations/${conversation.id}`,
+                            undefined,
+                            'DELETE',
+                          );
+                          onLeave();
+                        },
+                        '',
+                        false,
+                      ),
+                  },
+                ],
+              );
+            }}
+            style={styles.dangerWide}
+          >
+            <Text style={styles.dangerWideText}>
+              {capacity > GROUP_MEMBER_LIMIT
+                ? 'Giải tán cộng đồng'
+                : 'Giải tán nhóm'}
+            </Text>
+          </Pressable>
+        )}
         {isGroup && !owner && (
           <Pressable
             disabled={busy}
