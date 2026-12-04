@@ -1,0 +1,424 @@
+@keyframes messageDialogFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes messageDialogPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.message-modal-backdrop.is-sand-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgb(36 27 22 / 46%);
+  backdrop-filter: blur(4px);
+  animation: messageDialogFadeIn 150ms ease-out;
+}
+
+.message-action-dialog.is-sand-dialog {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(var(--app-h, 100dvh) - 40px);
+  overflow-y: auto;
+  padding: 24px;
+  border: 1px solid #e8dfd3;
+  border-radius: 24px;
+  background: #fffdf9;
+  color: #392b20;
+  font-size: 14.5px;
+  line-height: 1.55;
+  box-shadow:
+    0 24px 72px rgb(48 32 20 / 22%),
+    0 4px 16px rgb(48 32 20 / 8%);
+  animation: messageDialogPopIn 170ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.message-action-dialog.is-sand-dialog.is-recall {
+  width: min(404px, calc(100vw - 32px));
+}
+
+.message-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.message-dialog-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: #fbf1e6;
+  border: 1px solid #edd6be;
+  color: #b75020;
+  flex-shrink: 0;
+}
+
+.message-dialog-badge.is-danger {
+  background: #fdf0ee;
+  border-color: #f5d3ce;
+  color: #b13e35;
+}
+
+.message-dialog-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin: -4px -4px 0 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: #7c6a5b;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.message-dialog-close:hover:not(:disabled) {
+  background: #f5ede2;
+  color: #392b20;
+}
+
+.message-dialog-close:focus-visible {
+  outline: 2px solid #b75020;
+  outline-offset: 2px;
+}
+
+.message-dialog-close:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.message-action-dialog.is-sand-dialog h2 {
+  margin: 0 0 6px;
+  color: #2f2219;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.message-dialog-desc {
+  margin: 0;
+  color: #6e5c4e;
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.message-dialog-desc strong {
+  color: #392b20;
+  font-weight: 600;
+}
+
+.message-dialog-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 14px;
+  padding: 11px 14px;
+  border: 1px solid #eadccf;
+  border-left: 3px solid #b75020;
+  border-radius: 12px;
+  background: #faf4ec;
+}
+
+.message-action-dialog.is-sand-dialog.is-recall .message-dialog-preview {
+  border-left-color: #b13e35;
+}
+
+.message-dialog-preview-sender {
+  color: #8a7564;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.message-dialog-preview-body {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: #392b20;
+  font-size: 13.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.message-dialog-error {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid #f2cbc5;
+  border-radius: 12px;
+  background: #fdf2f0;
+  color: #a63229;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.message-dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.message-dialog-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #594536;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.message-dialog-counter {
+  color: #8c7767;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.message-action-dialog.is-sand-dialog textarea,
+.message-action-dialog.is-sand-dialog select {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid #e0d3c3;
+  border-radius: 14px;
+  background: #faf6ef;
+  color: #2f2219;
+  font: inherit;
+  font-size: 14.5px;
+  line-height: 1.5;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    background-color 140ms ease;
+}
+
+.message-action-dialog.is-sand-dialog textarea {
+  min-height: 124px;
+  padding: 12px 14px;
+  resize: vertical;
+}
+
+.message-action-dialog.is-sand-dialog select {
+  min-height: 46px;
+  padding: 0 14px;
+  cursor: pointer;
+}
+
+.message-action-dialog.is-sand-dialog textarea:focus,
+.message-action-dialog.is-sand-dialog select:focus {
+  outline: none;
+  border-color: #b75020;
+  background: #fffdf9;
+  box-shadow: 0 0 0 3px rgb(183 80 32 / 14%);
+}
+
+.message-dialog-more-btn {
+  align-self: flex-start;
+  margin-top: 8px;
+  padding: 6px 12px;
+  border: 1px solid #e0d3c3;
+  border-radius: 999px;
+  background: #faf6ef;
+  color: #6e5846;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.message-dialog-more-btn:hover:not(:disabled) {
+  background: #f2e8dc;
+  color: #392b20;
+}
+
+.message-dialog-hint {
+  margin: 10px 0 0;
+  color: #8a7564;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.message-dialog-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.message-dialog-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 46px;
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid #e0d5c7;
+  border-radius: 14px;
+  background: #fffdf9;
+  color: #594536;
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 100ms ease;
+}
+
+.message-dialog-btn:hover:not(:disabled) {
+  background: #f5ede2;
+  border-color: #d4c4b2;
+  color: #2f2219;
+}
+
+.message-dialog-btn:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.message-dialog-btn.is-primary {
+  border-color: #b75020;
+  background: #b75020;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgb(183 80 32 / 22%);
+}
+
+.message-dialog-btn.is-primary:hover:not(:disabled) {
+  border-color: #9e4318;
+  background: #9e4318;
+  color: #ffffff;
+}
+
+.message-dialog-btn.is-danger {
+  border-color: #b13e35;
+  background: #b13e35;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgb(177 62 53 / 22%);
+}
+
+.message-dialog-btn.is-danger:hover:not(:disabled) {
+  border-color: #98322a;
+  background: #98322a;
+  color: #ffffff;
+}
+
+.message-dialog-btn:focus-visible {
+  outline: 3px solid #8a4727;
+  outline-offset: 2px;
+}
+
+.message-dialog-btn:disabled {
+  opacity: 0.58;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.message-action-menu.is-sand-menu {
+  width: 204px;
+  padding: 6px;
+  border: 1px solid #e6d9cb;
+  border-radius: 16px;
+  background: #fffdf9;
+  box-shadow:
+    0 14px 36px rgb(48 32 20 / 16%),
+    0 2px 8px rgb(48 32 20 / 6%);
+}
+
+.message-action-menu.is-sand-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 11px;
+  border-radius: 10px;
+  color: #392b20;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.message-action-menu.is-sand-menu button svg {
+  width: 16px;
+  height: 16px;
+  color: #7c6a5b;
+  flex-shrink: 0;
+}
+
+.message-action-menu.is-sand-menu button:hover,
+.message-action-menu.is-sand-menu button:focus-visible {
+  background: #f5ede2;
+  color: #2f2219;
+}
+
+.message-action-menu.is-sand-menu button:hover svg,
+.message-action-menu.is-sand-menu button:focus-visible svg {
+  color: #b75020;
+}
+
+.message-action-menu.is-sand-menu button.is-danger {
+  color: #b13e35;
+}
+
+.message-action-menu.is-sand-menu button.is-danger svg {
+  color: #b13e35;
+}
+
+.message-action-menu.is-sand-menu button.is-danger:hover,
+.message-action-menu.is-sand-menu button.is-danger:focus-visible {
+  background: #fdf0ee;
+  color: #98322a;
+}
+
+@media (max-width: 380px) {
+  .message-action-dialog.is-sand-dialog {
+    padding: 20px 18px 18px;
+  }
+
+  .message-dialog-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-modal-backdrop.is-sand-modal,
+  .message-action-dialog.is-sand-dialog,
+  .message-dialog-btn,
+  .message-dialog-close {
+    animation: none;
+    transition: none;
+  }
+}

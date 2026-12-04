@@ -12,6 +12,7 @@ import {
   Reply,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import * as api from '../../lib/api';
 import type { Message } from '../../lib/chat-model';
@@ -24,6 +25,7 @@ import {
   copyPlainText,
   summarizeMessageForSheet,
 } from './touch-message-gestures';
+import './message-actions.css';
 
 export function MessageActions({
   message,
@@ -102,7 +104,7 @@ export function MessageActions({
     const vw = window.visualViewport?.width ?? window.innerWidth;
     const vh = window.visualViewport?.height ?? window.innerHeight;
     setMenu({
-      left: Math.max(8, Math.min(bounds.right - 180, vw - 188)),
+      left: Math.max(8, Math.min(bounds.right - 204, vw - 212)),
       top: Math.max(
         8,
         bounds.top > height + 18
@@ -485,7 +487,7 @@ export function MessageActions({
         createPortal(
           <div
             ref={menuElement}
-            className="message-action-menu"
+            className="message-action-menu is-sand-menu"
             role="menu"
             aria-label="Thao tác tin nhắn"
             style={menu}
@@ -522,7 +524,8 @@ export function MessageActions({
                 className={entry.danger ? 'is-danger' : undefined}
                 onClick={entry.onSelect}
               >
-                {entry.label}
+                {entry.icon}
+                <span>{entry.label}</span>
               </button>
             ))}
           </div>,
@@ -646,28 +649,24 @@ export function MessageActions({
       {mode &&
         createPortal(
           <div
-            className="message-modal-backdrop"
+            className="message-modal-backdrop is-sand-modal"
             onClick={(e) => {
               if (e.target === e.currentTarget && !busy) setMode(undefined);
             }}
           >
             <section
-              className="message-action-dialog"
+              className={`message-action-dialog is-sand-dialog${
+                mode === 'recall' ? ' is-recall' : ''
+              }`}
               role="dialog"
               aria-modal="true"
-              aria-label={
-                mode === 'forward'
-                  ? 'Chuyển tiếp tin nhắn'
-                  : mode === 'edit'
-                    ? 'Sửa tin nhắn'
-                    : 'Thu hồi tin nhắn'
-              }
+              aria-labelledby="message-action-dialog-title"
               onKeyDown={(e) => {
                 if (e.key === 'Escape' && !busy) setMode(undefined);
                 if (e.key === 'Tab') {
                   const elements = [
                     ...e.currentTarget.querySelectorAll<HTMLElement>(
-                      'button:not(:disabled), textarea, select',
+                      'button:not(:disabled), textarea:not(:disabled), select:not(:disabled)',
                     ),
                   ];
                   const first = elements[0],
@@ -682,86 +681,173 @@ export function MessageActions({
                 }
               }}
             >
-              <button
-                ref={closeButton}
-                className="retry modal-close"
-                disabled={busy}
-                onClick={() => setMode(undefined)}
-              >
-                Đóng
-              </button>
-              <h2>
+              <div className="message-dialog-head">
+                <span
+                  className={`message-dialog-badge${
+                    mode === 'recall' ? ' is-danger' : ''
+                  }`}
+                  aria-hidden="true"
+                >
+                  {mode === 'forward' ? (
+                    <Forward size={20} />
+                  ) : mode === 'edit' ? (
+                    <Pencil size={20} />
+                  ) : (
+                    <Trash2 size={20} />
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className="message-dialog-close"
+                  aria-label="Đóng hộp thoại"
+                  disabled={busy}
+                  onClick={() => setMode(undefined)}
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+              <h2 id="message-action-dialog-title">
                 {mode === 'forward'
                   ? 'Chuyển tiếp tin nhắn'
                   : mode === 'edit'
-                    ? 'Sửa tin nhắn'
+                    ? 'Chỉnh sửa tin nhắn'
                     : 'Thu hồi tin nhắn?'}
               </h2>
-              {error && (
-                <p className="message error" role="alert">
-                  {error}
-                </p>
-              )}
               {mode === 'recall' ? (
-                <p>
-                  Tin này sẽ được thay bằng “Tin nhắn đã thu hồi” với mọi người.
-                </p>
+                <>
+                  <p className="message-dialog-desc">
+                    Tin nhắn này sẽ được thay bằng{' '}
+                    <strong>“Tin nhắn đã thu hồi”</strong> đối với tất cả mọi
+                    người trong cuộc trò chuyện.
+                  </p>
+                  <div className="message-dialog-preview">
+                    {senderName && (
+                      <span className="message-dialog-preview-sender">
+                        {mine ? 'Tin nhắn của bạn' : senderName}
+                      </span>
+                    )}
+                    <span className="message-dialog-preview-body">
+                      {summarizeMessageForSheet(message, gameTitle)}
+                    </span>
+                  </div>
+                </>
               ) : mode === 'edit' ? (
-                <textarea
-                  aria-label="Nội dung sửa"
-                  value={text}
-                  maxLength={10000}
-                  disabled={busy}
-                  onChange={(e) => setText(e.target.value)}
-                />
+                <>
+                  <p className="message-dialog-desc">
+                    Cập nhật lại nội dung tin nhắn đã gửi của bạn.
+                  </p>
+                  <div className="message-dialog-field">
+                    <div className="message-dialog-label-row">
+                      <label htmlFor="message-edit-textarea">
+                        Nội dung tin nhắn
+                      </label>
+                      <span className="message-dialog-counter">
+                        {text.length.toLocaleString('vi-VN')} / 10.000
+                      </span>
+                    </div>
+                    <textarea
+                      id="message-edit-textarea"
+                      value={text}
+                      maxLength={10000}
+                      disabled={busy}
+                      placeholder="Nhập nội dung chỉnh sửa…"
+                      onChange={(e) => setText(e.target.value)}
+                    />
+                  </div>
+                </>
               ) : (
                 <>
-                  <p className="forward-preview">{text}</p>
-                  <label>
-                    Chọn cuộc trò chuyện
+                  <p className="message-dialog-desc">
+                    Chọn cuộc trò chuyện để gửi tiếp nội dung này dưới tên của
+                    bạn.
+                  </p>
+                  <div className="message-dialog-preview">
+                    <span className="message-dialog-preview-sender">
+                      Nội dung chuyển tiếp
+                    </span>
+                    <span className="message-dialog-preview-body">
+                      {text.trim() ||
+                        summarizeMessageForSheet(message, gameTitle)}
+                    </span>
+                  </div>
+                  <div className="message-dialog-field">
+                    <div className="message-dialog-label-row">
+                      <label htmlFor="message-forward-select">
+                        Cuộc trò chuyện nhận
+                      </label>
+                    </div>
                     <select
+                      id="message-forward-select"
                       disabled={busy}
                       value={target}
                       onChange={(e) => setTarget(e.target.value)}
                     >
-                      <option value="">Chọn nơi gửi</option>
+                      <option value="">Chọn nơi gửi…</option>
                       {targets.map((item) => (
                         <option key={item.id} value={item.id}>
                           {item.title}
                         </option>
                       ))}
                     </select>
-                  </label>
-                  {cursor && (
-                    <button
-                      className="retry"
-                      disabled={busy}
-                      onClick={() => {
-                        setBusy(true);
-                        void loadTargets(cursor)
-                          .catch((e) => setError(api.errorMessage(e)))
-                          .finally(() => setBusy(false));
-                      }}
-                    >
-                      Xem thêm
-                    </button>
-                  )}
-                  <p className="hint">Nội dung sẽ được gửi dưới tên của bạn.</p>
+                    {cursor && (
+                      <button
+                        type="button"
+                        className="message-dialog-more-btn"
+                        disabled={busy}
+                        onClick={() => {
+                          setBusy(true);
+                          void loadTargets(cursor)
+                            .catch((e) => setError(api.errorMessage(e)))
+                            .finally(() => setBusy(false));
+                        }}
+                      >
+                        Tải thêm cuộc trò chuyện
+                      </button>
+                    )}
+                  </div>
                 </>
               )}
-              <button
-                className="primary"
-                disabled={busy || !ready || (mode === 'forward' && !target)}
-                onClick={() => void submit()}
-              >
-                {busy
-                  ? 'Đang xử lý…'
-                  : mode === 'forward'
-                    ? 'Chuyển tiếp'
-                    : mode === 'edit'
-                      ? 'Lưu thay đổi'
-                      : 'Thu hồi'}
-              </button>
+              {error && (
+                <p className="message-dialog-error" role="alert">
+                  {error}
+                </p>
+              )}
+              <div className="message-dialog-actions">
+                <button
+                  ref={closeButton}
+                  type="button"
+                  className="message-dialog-btn"
+                  disabled={busy}
+                  onClick={() => setMode(undefined)}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  className={`message-dialog-btn ${
+                    mode === 'recall' ? 'is-danger' : 'is-primary'
+                  }`}
+                  disabled={
+                    busy ||
+                    !ready ||
+                    (mode === 'forward' && !target) ||
+                    (mode === 'edit' && !text.trim())
+                  }
+                  onClick={() => void submit()}
+                >
+                  {busy
+                    ? ready
+                      ? mode === 'recall'
+                        ? 'Đang thu hồi…'
+                        : 'Đang xử lý…'
+                      : 'Đang tải…'
+                    : mode === 'forward'
+                      ? 'Chuyển tiếp'
+                      : mode === 'edit'
+                        ? 'Lưu thay đổi'
+                        : 'Thu hồi'}
+                </button>
+              </div>
             </section>
           </div>,
           document.body,

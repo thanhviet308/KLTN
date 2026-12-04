@@ -1,12 +1,14 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import * as api from './lib/api';
 import { resolveWorkspaceViewportAction } from './lib/viewport';
-import { AuthPage } from './features/auth/AuthPage';
 
-// Preload Home alongside session restore so signed-in sessions render immediately.
+// Preload Home for returning sessions; defer AuthPage (+ motion) until needed.
 const loadHome = () =>
   import('./features/home/Home').then((m) => ({ default: m.Home }));
+const loadAuth = () =>
+  import('./features/auth/AuthPage').then((m) => ({ default: m.AuthPage }));
 const Home = lazy(loadHome);
+const AuthPage = lazy(loadAuth);
 const Admin = lazy(() =>
   import('./features/admin/Admin').then((m) => ({ default: m.Admin })),
 );
@@ -14,9 +16,59 @@ const Admin = lazy(() =>
 const SESSION_EXPIRED = 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
 const RENEW_INTERVAL_MS = 60_000;
 
+function WorkspaceBootScreen() {
+  return (
+    <div
+      role="status"
+      aria-label="Đang mở không gian trò chuyện"
+      style={{
+        minHeight: '100dvh',
+        display: 'grid',
+        placeItems: 'center',
+        background: '#faf7f0',
+        color: '#6f5846',
+        fontFamily: "'Be Vietnam Pro', system-ui, sans-serif",
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: '12px',
+        }}
+      >
+        <span
+          aria-hidden="true"
+          style={{
+            width: '46px',
+            height: '46px',
+            borderRadius: '14px',
+            background: '#b75020',
+            color: '#fffdf9',
+            display: 'grid',
+            placeItems: 'center',
+            fontSize: '22px',
+            fontWeight: 800,
+            boxShadow: '0 8px 20px rgba(183, 80, 32, 0.22)',
+          }}
+        >
+          P
+        </span>
+        <span style={{ fontSize: '13.5px', fontWeight: 600 }}>
+          Đang đồng bộ tin nhắn…
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function App() {
   const [user, setUser] = useState<api.User>();
   const [booting, setBooting] = useState(true);
+  const [expectingSession, setExpectingSession] = useState(() =>
+    api.hasSessionHint(),
+  );
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [adminOpen, setAdminOpen] = useState(location.pathname === '/admin');
@@ -76,10 +128,21 @@ export function App() {
         setBooting(false);
         return;
       }
-      if (!adminOpen) void loadHome().catch(() => {});
+      const hadHint = api.hasSessionHint();
+      if (!adminOpen) {
+        if (hadHint) void loadHome().catch(() => {});
+        else void loadAuth().catch(() => {});
+      }
       try {
-        setUser((await api.refresh()).user);
+        const session = await api.refresh();
+        if (!adminOpen) {
+          void loadHome().catch(() => {});
+          api.prefetchInitialConversations();
+        }
+        setUser(session.user);
       } catch (e) {
+        setExpectingSession(false);
+        void loadAuth().catch(() => {});
         if (!(e instanceof api.ApiError) || e.status !== 401)
           setError(api.errorMessage(e));
       } finally {
@@ -104,6 +167,7 @@ export function App() {
         if (!active) return;
         if (e instanceof api.ApiError && e.status === 401) {
           setUser(undefined);
+          setExpectingSession(false);
           setNotice(SESSION_EXPIRED);
         } else setError(api.errorMessage(e));
       }
@@ -124,7 +188,7 @@ export function App() {
 
   if (adminPreview || (user?.role === 'admin' && adminOpen))
     return (
-      <Suspense fallback={<p role="status">Đang tải trang quản trị…</p>}>
+      <Suspense fallback={<WorkspaceBootScreen />}>
         <Admin
           user={user}
           onBack={() => {
@@ -140,7 +204,7 @@ export function App() {
 
   if (user)
     return (
-      <Suspense fallback={null}>
+      <Suspense fallback={<WorkspaceBootScreen />}>
         <Home
           user={user}
           onAdmin={
@@ -155,12 +219,14 @@ export function App() {
           onLogout={async () => {
             await api.logout();
             setUser(undefined);
+            setExpectingSession(false);
             setError('');
             setNotice('Bạn đã đăng xuất an toàn.');
           }}
           onExpired={() => {
             api.clearSession();
             setUser(undefined);
+            setExpectingSession(false);
             setError('');
             setNotice(SESSION_EXPIRED);
           }}
@@ -168,14 +234,25 @@ export function App() {
       </Suspense>
     );
 
+  if (booting && expectingSession) {
+    return <WorkspaceBootScreen />;
+  }
+
   return (
-    <AuthPage
-      // Remount once the session restore settles so a restore error is shown.
-      key={booting ? 'booting' : 'ready'}
-      booting={booting}
-      initialError={error}
-      initialNotice={notice}
-      onAuthenticated={setUser}
-    />
+    <Suspense fallback={<WorkspaceBootScreen />}>
+      <AuthPage
+        // Remount once the session restore settles so a restore error is shown.
+        key={booting ? 'booting' : 'ready'}
+        booting={booting}
+        initialError={error}
+        initialNotice={notice}
+        onAuthenticated={(nextUser) => {
+          void loadHome().catch(() => {});
+          api.prefetchInitialConversations();
+          setExpectingSession(true);
+          setUser(nextUser);
+        }}
+      />
+    </Suspense>
   );
 }

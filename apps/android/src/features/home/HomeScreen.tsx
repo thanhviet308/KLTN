@@ -98,12 +98,15 @@ export function Home({
   const [noticesLoading, setNoticesLoading] = useState(false);
 
   useEffect(() => {
-    void api
-      .me()
-      .then(onUser)
-      .catch(next => {
-        if (next instanceof api.ApiError && next.status === 401) onExpired();
-      });
+    const timer = setTimeout(() => {
+      void api
+        .me()
+        .then(onUser)
+        .catch(next => {
+          if (next instanceof api.ApiError && next.status === 401) onExpired();
+        });
+    }, 500);
+    return () => clearTimeout(timer);
   }, [onExpired, onUser]);
 
   useEffect(() => {
@@ -113,16 +116,19 @@ export function Home({
       return;
     }
     let alive = true;
-    void api
-      .authenticated<{ autoReply: { enabled: boolean } }>(
-        '/business/auto-reply',
-      )
-      .then(res => {
-        if (alive) setAutoReplyEnabled(Boolean(res.autoReply?.enabled));
-      })
-      .catch(() => {});
+    const delayTimer = setTimeout(() => {
+      void api
+        .authenticated<{ autoReply: { enabled: boolean } }>(
+          '/business/auto-reply',
+        )
+        .then(res => {
+          if (alive) setAutoReplyEnabled(Boolean(res.autoReply?.enabled));
+        })
+        .catch(() => {});
+    }, 400);
     return () => {
       alive = false;
+      clearTimeout(delayTimer);
     };
   }, [user.id, isProBusiness]);
 
@@ -157,10 +163,13 @@ export function Home({
 
   useEffect(() => {
     if (!active) return;
-    void loadCountsAndNotices();
+    const initialTimer = setTimeout(() => void loadCountsAndNotices(), 350);
     const timer = setInterval(() => void loadCountsAndNotices(), 20000);
-    return () => clearInterval(timer);
-  }, [active, loadCountsAndNotices, tab, user.id]);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(timer);
+    };
+  }, [active, loadCountsAndNotices, user.id]);
 
   async function openNotifications() {
     setNoticesOpen(true);
@@ -352,9 +361,14 @@ export function Home({
 
       <View style={styles.webHomeLayout}>
         <View style={styles.webHomeMainCard}>
-          {tab === 'chats' && (
+          <View
+            style={{
+              flex: 1,
+              display: tab === 'chats' ? 'flex' : 'none',
+            }}
+          >
             <ConversationList
-              active={active}
+              active={active && tab === 'chats'}
               user={user}
               onOpen={onOpen}
               onPreload={onPreload}
@@ -366,7 +380,7 @@ export function Home({
               }
               autoReplyEnabled={autoReplyEnabled}
             />
-          )}
+          </View>
           {tab === 'people' && (
             <PeopleScreen
               incomingCount={incomingCount}

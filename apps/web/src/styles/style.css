@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap');
-
 :root {
   --ui-zoom: 1.06;
   --app-h: calc(100dvh / 1.06);
@@ -333,19 +331,16 @@ html {
   flex-shrink: 0;
 }
 
-.peer-avatar:has(> .avatar-business-wrap),
-.active-friend-avatar:has(> .avatar-business-wrap),
-.chat-header-avatar:has(> .avatar-business-wrap),
-.summary-avatar:has(> .avatar-business-wrap),
-.account-avatar:has(> .avatar-business-wrap),
-.message-sender-avatar:has(> .avatar-business-wrap),
-.call-peer-avatar:has(> .avatar-business-wrap) {
+:has(> .avatar-business-wrap) {
   position: relative;
-  overflow: visible;
+  overflow: visible !important;
 }
 
 .account-avatar .avatar-business-crown,
-.message-sender-avatar .avatar-business-crown {
+.message-sender-avatar .avatar-business-crown,
+.pinned-card-avatar .avatar-business-crown,
+.mention-suggestion-avatar .avatar-business-crown,
+.compose-chosen-chip .peer-avatar .avatar-business-crown {
   top: -3px;
   right: -3px;
   width: 13.5px;
@@ -354,15 +349,18 @@ html {
 }
 
 .account-avatar .avatar-business-crown svg,
-.message-sender-avatar .avatar-business-crown svg {
+.message-sender-avatar .avatar-business-crown svg,
+.pinned-card-avatar .avatar-business-crown svg,
+.mention-suggestion-avatar .avatar-business-crown svg,
+.compose-chosen-chip .peer-avatar .avatar-business-crown svg {
   width: 7.5px;
   height: 7.5px;
 }
 
 .summary-avatar .avatar-business-crown,
 .profile-photo .avatar-business-crown {
-  top: 1px;
-  right: 1px;
+  top: 2px;
+  right: 2px;
   width: 26px;
   height: 26px;
   border-width: 2.5px;

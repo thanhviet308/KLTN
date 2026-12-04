@@ -156,7 +156,7 @@ export function Conversations({
     if (!selected) return;
     const next = !showInfo;
     setShowInfo(next);
-    if (next) void run(() => detail(selected.id));
+    if (next) void detail(selected.id).catch(fail);
   }
   function requestJumpToMessage(
     targetConversationId: string,
@@ -324,7 +324,6 @@ export function Conversations({
         loading = false;
       }
     };
-    void refresh();
     const timer = window.setInterval(() => void refresh(), 15000);
     window.addEventListener('focus', refresh);
     return () => {
@@ -410,9 +409,14 @@ export function Conversations({
     listRequests.current++;
     try {
       const version = ++listVersion.current;
-      const page = await api.authenticated<Page<Conversation>>(
-        `/conversations?limit=20${next ? `&cursor=${next}` : ''}`,
-      );
+      const prefetched =
+        !next && !background
+          ? api.consumeInitialConversations<Page<Conversation>>()
+          : undefined;
+      const page = await (prefetched ??
+        api.authenticated<Page<Conversation>>(
+          `/conversations?limit=20${next ? `&cursor=${next}` : ''}`,
+        ));
       const names = page.items
         .filter((item) => item.type === 'direct')
         .map((item) => {
@@ -455,8 +459,13 @@ export function Conversations({
         transientListError.current = false;
         setError('');
       }
-      if (!background && !next)
-        page.items.slice(0, 4).forEach((item) => preload(item.id));
+      if (!background && !next) {
+        window.setTimeout(() => {
+          if (live.current) {
+            page.items.slice(0, 4).forEach((item) => preload(item.id));
+          }
+        }, 650);
+      }
     } finally {
       listRequests.current--;
     }
@@ -891,15 +900,54 @@ export function Conversations({
     });
   }
   async function startDirect(recipientId: string) {
+    const existing = items.find(
+      (item) => item.type === 'direct' && item.peer?.id === recipientId,
+    );
+    if (existing) {
+      setCreating(false);
+      setShowInfo(false);
+      setConfirmation(undefined);
+      setError('');
+      setNotice('');
+      setSelected(existing);
+      setMembers(
+        existing.peer
+          ? [
+              { id: user.id, user, role: 'member' },
+              { id: existing.peer.id, user: existing.peer, role: 'member' },
+            ]
+          : [],
+      );
+      return;
+    }
+    const knownPeer =
+      hydratedFriends.find((peer) => peer.id === recipientId) ??
+      searchedUsers.find((peer) => peer.id === recipientId) ??
+      messageRequests.find((req) => req.user.id === recipientId)?.user;
     await run(async () => {
       const result = await api.authenticated<{ conversation: Conversation }>(
         '/conversations',
         { type: 'direct', recipientId },
       );
+      const resolvedPeer = knownPeer ?? result.conversation.peer ?? null;
+      const nextConversation: Conversation = {
+        ...result.conversation,
+        peer: resolvedPeer,
+      };
       setCreating(false);
       setShowInfo(false);
       setConfirmation(undefined);
-      await Promise.all([detail(result.conversation.id), list()]);
+      setSelected(nextConversation);
+      setMembers(
+        resolvedPeer
+          ? [
+              { id: user.id, user, role: 'member' },
+              { id: resolvedPeer.id, user: resolvedPeer, role: 'member' },
+            ]
+          : [],
+      );
+      if (!resolvedPeer) await detail(result.conversation.id);
+      void list(undefined, true).catch(() => {});
     });
   }
   function applyComposeMode(kind: 'direct' | 'group') {
@@ -917,7 +965,7 @@ export function Conversations({
     setShowInfo(false);
     setFriendFilter('');
     setConfirmation(undefined);
-    void run(loadFriends);
+    void loadFriends().catch(() => {});
   }
 
   async function acceptSelectedMessageRequest() {
@@ -1183,6 +1231,12 @@ export function Conversations({
           presenceLoaded={Object.keys(presence).length > 0}
           busy={busy}
           onRetry={() => void run(loadFriends)}
+          onPreload={(peerId) => {
+            const existing = items.find(
+              (item) => item.type === 'direct' && item.peer?.id === peerId,
+            );
+            if (existing) preload(existing.id);
+          }}
           onOpen={(peerId) => void startDirect(peerId)}
           onNoteChange={(note) =>
             setNotes((previous) => [
@@ -1516,7 +1570,7 @@ export function Conversations({
                 aria-expanded={showInfo}
                 onClick={() => {
                   setShowInfo(!showInfo);
-                  if (!showInfo) void run(() => detail(selected.id));
+                  if (!showInfo) void detail(selected.id).catch(fail);
                 }}
               >
                 <span className="chat-header-avatar">

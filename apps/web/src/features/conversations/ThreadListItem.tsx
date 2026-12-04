@@ -35,6 +35,7 @@ export function ThreadListItem({
         disabled={busy}
         aria-current={selected ? 'true' : undefined}
         onMouseEnter={onPreload}
+        onPointerDown={onPreload}
         onFocus={onPreload}
         onClick={onSelect}
       >

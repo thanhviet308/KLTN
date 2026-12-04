@@ -12,6 +12,7 @@ import {
 import { motion, useReducedMotion } from 'motion/react';
 import * as api from '../../lib/api';
 import { ForgotPassword } from './ForgotPassword';
+import '../../styles/auth-design.css';
 
 const ART_INITIAL = { opacity: 0, y: 24, scale: 0.96 };
 const ART_ANIMATE = { opacity: 1, y: 0, scale: 1 };

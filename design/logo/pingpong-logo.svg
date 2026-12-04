@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="pp-solar-bg" x1="12" y1="116" x2="116" y2="12" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF4B3A" />
+      <stop offset="50%" stop-color="#FF6F2C" />
+      <stop offset="100%" stop-color="#FFA31A" />
+    </linearGradient>
+    <linearGradient id="pp-arc-left" x1="39" y1="64" x2="53" y2="39" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.06" />
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.98" />
+    </linearGradient>
+    <linearGradient id="pp-arc-right" x1="75" y1="38" x2="90" y2="51" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.14" />
+    </linearGradient>
+  </defs>
+
+  <!-- Squircle App Icon Base -->
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#pp-solar-bg)" />
+
+  <!-- Tapered Left Bounce Arc (Ping -> Ball) -->
+  <path
+    d="M36.5 64.5 C38.5 51.5, 44 43.2, 51.6 38.2 C52.8 37.4, 54.4 38.1, 54.7 39.5 C55 40.8, 54.3 42.1, 53.2 42.8 C47.3 46.7, 43.4 53.8, 41.5 64.5 Z"
+    fill="url(#pp-arc-left)"
+  />
+
+  <!-- Tapered Right Bounce Arc (Ball -> Pong) -->
+  <path
+    d="M75.8 36.8 C82.5 38.8, 87.9 43.3, 91.5 49.4 C86.7 45.2, 81.4 42.3, 74.9 40.6 C73.7 40.3, 73.1 39.1, 73.5 37.9 C73.9 36.9, 74.9 36.5, 75.8 36.8 Z"
+    fill="url(#pp-arc-right)"
+  />
+
+  <!-- Ping-Pong Ball at Apex -->
+  <circle cx="64" cy="35" r="8.8" fill="#FFFFFF" />
+
+  <!-- Left Chat Bubble (Ping) -->
+  <path
+    d="M19 82.5 C19 74.2 25.7 67.5 34 67.5 H48 C56.3 67.5 63 74.2 63 82.5 C63 90.8 56.3 97.5 48 97.5 H36.5 L27.6 104.8 C26.4 105.8 24.6 104.7 25 103.2 L26.9 95.8 C22.2 93.2 19 88.2 19 82.5 Z"
+    fill="#FFFFFF"
+  />
+
+  <!-- Right Chat Bubble (Pong) -->
+  <path
+    d="M65 68.5 C65 60.2 71.7 53.5 80 53.5 H94 C102.3 53.5 109 60.2 109 68.5 C109 74.2 105.8 79.2 101.1 81.8 L103 89.2 C103.4 90.7 101.6 91.8 100.4 90.8 L91.5 83.5 H80 C71.7 83.5 65 76.8 65 68.5 Z"
+    fill="#FFFFFF"
+  />
+</svg>

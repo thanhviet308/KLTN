@@ -14,7 +14,7 @@ import { MessageMedia } from '../chat/ChatMedia';
 import { ReportButton } from '../reports/ReportDialog';
 import { SharedFileRow } from './SharedFileRow';
 
-const previews = new Map<string, Message[]>();
+const previews = new Map<string, { items: Message[]; loadedAt: number }>();
 api.onSessionClear(() => previews.clear());
 
 /** Live (non-deleted) shared messages of one type in a conversation. */
@@ -76,12 +76,30 @@ export function ConversationSummaryPanel({
   useEffect(() => {
     setConfirmClear(false);
   }, [conversationId]);
-  const [preview, setPreview] = useState(() => previews.get(previewKey) ?? []);
+  const [preview, setPreview] = useState(
+    () => previews.get(previewKey)?.items ?? [],
+  );
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
     previews.has(previewKey) ? 'ready' : 'loading',
   );
   useEffect(() => {
+    const cached = previews.get(previewKey);
+    if (cached) {
+      setPreview(cached.items);
+      setStatus('ready');
+    } else {
+      setPreview([]);
+      setStatus('loading');
+    }
+  }, [previewKey]);
+  useEffect(() => {
     if (!timelineReady) return;
+    const cached = previews.get(previewKey);
+    if (cached && Date.now() - cached.loadedAt < 60_000) {
+      setPreview(cached.items);
+      setStatus('ready');
+      return;
+    }
     let active = true;
     const history = `/conversations/${conversationId}/messages`;
     void Promise.all([
@@ -93,7 +111,7 @@ export function ConversationSummaryPanel({
         const next = [...images.items, ...files.items];
         previews.delete(previewKey);
         if (previews.size >= 50) previews.delete(previews.keys().next().value!);
-        previews.set(previewKey, next);
+        previews.set(previewKey, { items: next, loadedAt: Date.now() });
         setPreview(next);
         setStatus('ready');
       })

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="kinetic-bg" x1="8" y1="8" x2="120" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5" />
+      <stop offset="52%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#06B6D4" />
+    </linearGradient>
+    <linearGradient id="kinetic-bubble-2" x1="56" y1="54" x2="104" y2="102" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" />
+      <stop offset="100%" stop-color="#99F6E4" />
+    </linearGradient>
+  </defs>
+
+  <!-- App Icon Squircle -->
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#kinetic-bg)" />
+
+  <!-- Outer Kinetic Ring -->
+  <path
+    d="M32 78 A34 34 0 0 1 82 32"
+    stroke="#FFFFFF"
+    stroke-opacity="0.28"
+    stroke-width="4.5"
+    stroke-linecap="round"
+  />
+
+  <!-- Primary Stylized P-Bubble -->
+  <path
+    d="M34 36 C34 29.373 39.373 24 46 24 H68 C82.359 24 94 35.641 94 50 C94 64.359 82.359 76 68 76 H52 V96 C52 100.418 48.418 104 44 104 C38.477 104 34 99.523 34 94 V36 Z M52 40 V60 H67 C72.523 60 77 55.523 77 50 C77 44.477 72.523 40 67 40 H52 Z"
+    fill="#FFFFFF"
+  />
+
+  <!-- Secondary Reply Bubble / Ping-Pong Orb -->
+  <circle cx="84" cy="86" r="14" fill="url(#kinetic-bubble-2)" />
+
+  <!-- AI Sparkle Accent -->
+  <path
+    d="M98 26 L100.6 32.4 L107 35 L100.6 37.6 L98 44 L95.4 37.6 L89 35 L95.4 32.4 Z"
+    fill="#5EEAD4"
+  />
+</svg>

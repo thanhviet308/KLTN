@@ -671,6 +671,7 @@ export function ActiveFriends({
   presenceLoaded,
   busy,
   onRetry,
+  onPreload,
   onOpen,
   onNoteChange,
 }: {
@@ -685,6 +686,7 @@ export function ActiveFriends({
   presenceLoaded: boolean;
   busy: boolean;
   onRetry: () => void;
+  onPreload?: (peerId: string) => void;
   onOpen: (peerId: string) => void;
   onNoteChange: (note?: FriendNote) => void;
 }) {
@@ -822,6 +824,9 @@ export function ActiveFriends({
                 <button
                   type="button"
                   disabled={busy}
+                  onMouseEnter={() => onPreload?.(peer.id)}
+                  onPointerDown={() => onPreload?.(peer.id)}
+                  onFocus={() => onPreload?.(peer.id)}
                   onClick={() => onOpen(peer.id)}
                   aria-label={
                     note

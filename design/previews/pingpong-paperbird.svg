@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="494" viewBox="0 0 960 494" role="img" aria-labelledby="title">
+  <title id="title">PingPong paper bird logo and app icon</title>
+  <defs>
+    <linearGradient id="wing" x1="0" x2=".84" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#ff9855"/><stop offset=".55" stop-color="#ff693f"/><stop offset="1" stop-color="#ef412a"/>
+    </linearGradient>
+    <linearGradient id="breast" x1="0" x2="1" y1="1" y2="0" gradientUnits="objectBoundingBox">
+      <stop stop-color="#d33d31"/><stop offset="1" stop-color="#ff8851"/>
+    </linearGradient>
+    <g id="bird">
+      <path fill="#b93032" d="m85 79-47-59 60 37z"/>
+      <path fill="url(#wing)" d="M84 94 12 9q-2-3 2-2l59 23q5 2 8 9l15 34z"/>
+      <path fill="#ffac70" d="m15 9 64 40 16 28-22-33z"/>
+      <path fill="#b93032" d="m14 103 51-26 23 10-39 9-34 14q-6 2-1-7z"/>
+      <path fill="url(#breast)" d="m12 101 67-18 24-34q6-8 15-9l13-1 16 10-17 6-25 30q-6 7-15 8l-77 12q-6 0-1-4z"/>
+      <path fill="#872d34" d="m131 39 16 10-18 5z"/>
+    </g>
+    <g id="icon">
+      <rect width="116" height="116" rx="30" fill="#fff7e9"/>
+      <use xlink:href="#bird" transform="translate(9 18) scale(.67)"/>
+    </g>
+  </defs>
+  <rect width="960" height="494" fill="#fff7e9"/>
+  <use xlink:href="#bird" transform="translate(94 57) scale(1.72)"/>
+  <text x="365" y="206" font-family="Franklin Gothic Demi, Trebuchet MS, sans-serif" font-size="115" font-weight="bold" letter-spacing="-6.5" fill="#1a3934">PingPong</text>
+  <path fill="#173f38" d="M0 304h960v190H0z"/>
+  <g fill="none" stroke="#2a5048" stroke-width="1.2">
+    <path d="M-40 430q180 84 302-10t284-11 309-28 173-76"/>
+    <path d="M-40 447q180 84 302-10t284-11 309-28 173-76"/>
+    <path d="M-40 464q180 84 302-10t284-11 309-28 173-76"/>
+  </g>
+  <use xlink:href="#icon" transform="translate(325 341)"/>
+  <use xlink:href="#icon" transform="translate(485 370) scale(.5)"/>
+  <use xlink:href="#icon" transform="translate(587 383) scale(.276)"/>
+</svg>

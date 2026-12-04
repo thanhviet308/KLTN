@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="420" viewBox="0 0 960 420" role="img" aria-labelledby="title">
+  <title id="title">PingPong: Bounce, Fold, and Pip</title>
+  <path fill="#152b30" d="M0 0h320v420H0z"/>
+  <path fill="#fff2dc" d="M320 0h320v420H320z"/>
+  <path fill="#c4e6dd" d="M640 0h320v420H640z"/>
+  <g transform="translate(76 80)">
+    <rect width="168" height="168" rx="42" fill="#e6ff65"/>
+    <g fill="none" stroke="#192e2e" stroke-linecap="round">
+      <path stroke-width="15" d="M27 99 50 62c5-8 11-7 14 2l16 51c2 6 6 7 10 0l21-36"/>
+      <path stroke-width="6" d="m117 51 9-16"/>
+    </g>
+    <circle cx="128" cy="57" r="13" fill="#192e2e"/>
+  </g>
+  <g transform="translate(396 80)">
+    <rect width="168" height="168" rx="42" fill="#bb4129"/>
+    <path fill="#fff5dc" d="M26 49q29-9 53 8v63q-23-16-53-9z"/>
+    <path fill="#ffd390" d="M88 57q25-17 54-8v62q-21-4-37 3l-17 20z"/>
+    <path d="M39 68q13-1 26 5m-26 10q13-1 26 5" fill="none" stroke="#bb4129" stroke-width="5" stroke-linecap="round"/>
+    <path d="M101 72q13-6 26-6" fill="none" stroke="#bb4129" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(716 80)">
+    <rect width="168" height="168" rx="42" fill="#246052"/>
+    <path fill="#17372f" d="M23 129c9-15 11-32 14-52 4-31 23-49 49-49 28 0 48 20 49 51 0 19 2 35 9 49-10-1-16-5-21-10-8 13-20 19-38 19-16 0-32-7-41-19-6 6-14 10-21 11z"/>
+    <path fill="#fff3d6" d="M50 94c0-20 9-33 22-33 7 0 11 4 14 10 3-9 10-14 18-14 13 0 23 14 23 34 0 21-18 36-40 36s-37-12-37-33z"/>
+    <g fill="#18392f"><ellipse cx="77" cy="83" rx="4" ry="6"/><ellipse cx="105" cy="80" rx="4" ry="6"/></g>
+    <path fill="#f39443" d="M82 94q10-9 23-3-5 10-15 12z"/>
+    <path d="m132 39 7-7m-2 18 10-1" fill="none" stroke="#a8ddad" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <g font-family="Trebuchet MS, sans-serif" font-size="42" font-weight="bold" text-anchor="middle" letter-spacing="-2">
+    <text x="160" y="317" fill="#edfae9" font-style="italic">PingPong</text>
+    <text x="480" y="317" fill="#743325" font-family="Georgia, serif">PingPong</text>
+    <text x="800" y="317" fill="#183e34">PingPong</text>
+  </g>
+  <g font-family="Trebuchet MS, sans-serif" font-size="16" text-anchor="middle" letter-spacing="2">
+    <text x="160" y="368" fill="#c9d5c9">01 / BOUNCE</text>
+    <text x="480" y="368" fill="#75462f">02 / FOLD</text>
+    <text x="800" y="368" fill="#325e54">03 / PIP</text>
+  </g>
+</svg>

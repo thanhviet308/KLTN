@@ -113,9 +113,12 @@ export function NotificationCenter({
   }, []);
   useEffect(() => {
     alive.current = true;
-    void load();
+    const timer = window.setTimeout(() => {
+      if (alive.current) void load();
+    }, 300);
     return () => {
       alive.current = false;
+      window.clearTimeout(timer);
     };
   }, [load]);
   useEffect(() => {
@@ -173,8 +176,14 @@ export function NotificationCenter({
         aria-expanded={open}
         aria-controls="notification-panel"
         onClick={() => {
-          setOpen(!open);
-          if (!open) void load(undefined, '/notifications/read-all');
+          const nextOpen = !open;
+          setOpen(nextOpen);
+          if (nextOpen) {
+            void load(
+              undefined,
+              count > 0 ? '/notifications/read-all' : undefined,
+            );
+          }
         }}
       >
         <Bell size={22} aria-hidden="true" />

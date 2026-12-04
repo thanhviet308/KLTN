@@ -167,16 +167,19 @@ export function Home({
       return;
     }
     let active = true;
-    void api
-      .authenticated<{ autoReply: { enabled: boolean } }>(
-        '/business/auto-reply',
-      )
-      .then((res) => {
-        if (active) setAutoReplyEnabled(Boolean(res.autoReply?.enabled));
-      })
-      .catch(() => {});
+    const delayTimer = window.setTimeout(() => {
+      void api
+        .authenticated<{ autoReply: { enabled: boolean } }>(
+          '/business/auto-reply',
+        )
+        .then((res) => {
+          if (active) setAutoReplyEnabled(Boolean(res.autoReply?.enabled));
+        })
+        .catch(() => {});
+    }, 350);
     return () => {
       active = false;
+      window.clearTimeout(delayTimer);
     };
   }, [user.id, isProBusiness]);
   useEffect(() => {
@@ -191,10 +194,11 @@ export function Home({
         })
         .catch(() => {});
     };
-    fetchIncomingCount();
+    const initialTimer = window.setTimeout(fetchIncomingCount, 350);
     const timer = window.setInterval(fetchIncomingCount, 30000);
     return () => {
       active = false;
+      window.clearTimeout(initialTimer);
       window.clearInterval(timer);
     };
   }, [user.id]);
@@ -268,6 +272,54 @@ export function Home({
       if (current === generation.current) setLoading(false);
     }
   }
+  function prefetchTab(targetTab: Tab) {
+    if (
+      targetTab === 'conversations' ||
+      targetTab === 'profile' ||
+      targetTab === 'search'
+    )
+      return;
+    const cached = tabCache.current.get(targetTab);
+    if (cached && Date.now() - cached.loadedAt < 30000) return;
+    const params = new URLSearchParams({ limit: '20' });
+    let path = '/friends';
+    if (targetTab === 'messageRequests') {
+      path = '/message-requests';
+      params.set('direction', 'all');
+    } else if (targetTab === 'incoming' || targetTab === 'outgoing') {
+      path = '/friend-requests';
+      params.set('direction', targetTab);
+    }
+    const requestPath = `${path}?${params}`;
+    if (pendingLists.current.has(requestPath)) return;
+    const revision = cacheRevision.current;
+    const req = api.authenticated<Page<Row | Peer>>(requestPath);
+    pendingLists.current.set(requestPath, req);
+    void req
+      .then((page) => {
+        if (!mounted.current || revision !== cacheRevision.current) return;
+        const items: Row[] = page.items.map((item) =>
+          'user' in item ? item : { id: item.id, user: item },
+        );
+        tabCache.current.set(targetTab, {
+          rows: items,
+          cursor: page.nextCursor,
+          loadedAt: Date.now(),
+        });
+        if (targetTab === 'incoming') setIncomingCount(items.length);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (pendingLists.current.get(requestPath) === req)
+          pendingLists.current.delete(requestPath);
+      });
+  }
+  useEffect(() => {
+    const warmTimer = window.setTimeout(() => {
+      prefetchTab('friends');
+    }, 700);
+    return () => window.clearTimeout(warmTimer);
+  }, [user.id]);
   useEffect(() => {
     generation.current++;
     const cached = tabCache.current.get(tab);
@@ -379,6 +431,12 @@ export function Home({
                 aria-label={label}
                 aria-current={isActive ? 'page' : undefined}
                 disabled={busy}
+                onMouseEnter={() => {
+                  if (key === 'friends') prefetchTab('friends');
+                }}
+                onFocus={() => {
+                  if (key === 'friends') prefetchTab('friends');
+                }}
                 onClick={() => setTab(key)}
               >
                 <UiIcon name={key} />
@@ -580,6 +638,8 @@ export function Home({
                     aria-selected={selected}
                     className={`friends-hub-tab${selected ? ' is-active' : ''}`}
                     disabled={busy}
+                    onMouseEnter={() => prefetchTab(subKey)}
+                    onFocus={() => prefetchTab(subKey)}
                     onClick={() => setTab(subKey)}
                   >
                     <span className="friends-hub-tab-icon">

@@ -18,6 +18,11 @@ import {
 } from '../../presence';
 import { styles } from '../../styles';
 
+const peopleSectionCache = new Map<
+  string,
+  { rows: PersonRow[]; loadedAt: number }
+>();
+
 export function PeopleScreen({
   incomingCount = 0,
   onIncomingCount,
@@ -36,8 +41,14 @@ export function PeopleScreen({
   const [section, setSection] = useState<'friends' | 'incoming' | 'outgoing'>(
     'friends',
   );
-  const [rows, setRows] = useState<PersonRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const userKey = api.user()?.id ?? 'anon';
+  const cacheKey = `${userKey}:${section}`;
+  const [rows, setRows] = useState<PersonRow[]>(
+    () => peopleSectionCache.get(`${userKey}:friends`)?.rows ?? [],
+  );
+  const [loading, setLoading] = useState(
+    () => !peopleSectionCache.has(`${userKey}:friends`),
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
@@ -45,8 +56,18 @@ export function PeopleScreen({
 
   const load = useCallback(
     async (refresh = false) => {
-      if (refresh) setRefreshing(true);
-      else setLoading(true);
+      const cached = peopleSectionCache.get(cacheKey);
+      if (refresh) {
+        setRefreshing(true);
+      } else if (cached) {
+        setRows(cached.rows);
+        if (Date.now() - cached.loadedAt < 25000) {
+          setLoading(false);
+          return;
+        }
+      } else {
+        setLoading(true);
+      }
       setError('');
       try {
         const path =
@@ -54,6 +75,10 @@ export function PeopleScreen({
             ? '/friends'
             : `/friend-requests?direction=${section}`;
         const loaded = await allPages<PersonRow>(path);
+        peopleSectionCache.set(cacheKey, {
+          rows: loaded,
+          loadedAt: Date.now(),
+        });
         setRows(loaded);
         if (section === 'incoming') onIncomingCount?.(loaded.length);
       } catch (next) {
@@ -64,7 +89,7 @@ export function PeopleScreen({
         setRefreshing(false);
       }
     },
-    [onExpired, onIncomingCount, section],
+    [cacheKey, onExpired, onIncomingCount, section],
   );
 
   useEffect(() => {
@@ -104,7 +129,8 @@ export function PeopleScreen({
               ? 'Đã thu hồi lời mời.'
               : 'Đã từ chối lời mời.',
       );
-      await load();
+      peopleSectionCache.clear();
+      await load(true);
     } catch (next) {
       if (next instanceof api.ApiError && next.status === 401) onExpired();
       else setError(api.errorMessage(next));

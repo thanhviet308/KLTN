@@ -202,15 +202,13 @@ export function ConversationList({
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteError, setNoteError] = useState('');
 
+  const lastLoadedAtRef = React.useRef(0);
   const load = useCallback(
     async (mode: boolean | 'silent' = false) => {
       if (mode === true) setRefreshing(true);
       else if (mode === false) setLoading(true);
       try {
-        const [page, friendRows, reqPage, notesRes] = await Promise.all([
-          api.authenticated<api.Page<api.Conversation>>(
-            '/conversations?limit=30',
-          ),
+        const secondaryPromise = Promise.all([
           allPages<PersonRow>('/friends').catch(() => [] as PersonRow[]),
           api
             .authenticated<api.Page<MessageRequestRow>>(
@@ -227,6 +225,9 @@ export function ConversationList({
             .authenticated<{ items: FriendNote[] }>('/notes')
             .catch(() => ({ items: [] as FriendNote[] })),
         ]);
+        const page = await api.authenticated<api.Page<api.Conversation>>(
+          '/conversations?limit=30',
+        );
         const sorted = [...page.items].sort((a, b) => {
           const ta = Date.parse(
             a.updatedAt ?? a.lastMessage?.createdAt ?? a.createdAt ?? '',
@@ -251,10 +252,13 @@ export function ConversationList({
             )
             .reduce((sum, item) => sum + (item.unreadCount || 0), 0),
         );
+        setError('');
+        setLoading(false);
+        lastLoadedAtRef.current = Date.now();
+        const [friendRows, reqPage, notesRes] = await secondaryPromise;
         setFriends(friendRows.map(row => row.user));
         setRequests(reqPage.items);
         setNotes(notesRes.items ?? []);
-        setError('');
       } catch (next) {
         if (next instanceof api.ApiError && next.status === 401) onExpired();
         else setError(api.errorMessage(next));
@@ -273,7 +277,7 @@ export function ConversationList({
       void load(false);
       return;
     }
-    if (active) {
+    if (active && Date.now() - lastLoadedAtRef.current >= 15000) {
       void load('silent');
     }
   }, [active, load]);
@@ -1206,6 +1210,13 @@ export function ConversationList({
                   key={friend.id}
                   accessibilityLabel={`Nhắn tin với ${friend.displayName}`}
                   accessibilityRole="button"
+                  onPressIn={() => {
+                    const existing = items.find(
+                      item =>
+                        item.type === 'direct' && item.peer?.id === friend.id,
+                    );
+                    if (existing) onPreload(existing);
+                  }}
                   onPress={() => void openDirectWithPeer(friend.id)}
                   style={styles.notePerson}
                 >

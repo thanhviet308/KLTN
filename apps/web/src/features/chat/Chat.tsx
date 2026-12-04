@@ -82,6 +82,15 @@ interface Draft {
   error?: string;
 }
 const drafts = new Map<string, { body: string; pending: Draft[] }>();
+const pinsCache = new Map<string, { items: Message[]; loadedAt: number }>();
+const gamesCache = new Map<
+  string,
+  { game: CaroSession | null; loadedAt: number }
+>();
+api.onSessionClear(() => {
+  pinsCache.clear();
+  gamesCache.clear();
+});
 interface MentionTrigger {
   start: number;
   end: number;
@@ -162,30 +171,51 @@ export function Chat({
   useEffect(() => {
     if (!loading) onTimelineReady?.(conversationId);
   }, [loading, conversationId, onTimelineReady]);
-  const [pins, setPins] = useState<Message[]>([]);
+  const [pins, setPins] = useState<Message[]>(
+    () => pinsCache.get(draftKey)?.items ?? [],
+  );
   const pinRefresh = useRef<() => void>(() => {});
+  useEffect(() => {
+    setPins(pinsCache.get(draftKey)?.items ?? []);
+  }, [draftKey]);
   useEffect(() => {
     if (loading) return;
     let disposed = false;
+    let inFlight = false;
     let revision = 0;
-    async function refresh() {
+    async function refresh(force = false) {
+      if (inFlight && !force) return;
+      const existing = pinsCache.get(draftKey);
+      if (!force && existing && Date.now() - existing.loadedAt < 30_000) {
+        setPins(existing.items);
+        return;
+      }
+      inFlight = true;
       const current = ++revision;
       try {
         const result = await api.authenticated<{ items: Message[] }>(
           `/conversations/${conversationId}/pins`,
         );
-        if (!disposed && current === revision) setPins(result.items);
+        if (!disposed && current === revision) {
+          pinsCache.set(draftKey, {
+            items: result.items,
+            loadedAt: Date.now(),
+          });
+          setPins(result.items);
+        }
       } catch {
         /* Reconnect/focus retries without interrupting chat. */
+      } finally {
+        if (current === revision) inFlight = false;
       }
     }
     pinRefresh.current = () => {
-      void refresh();
+      void refresh(true);
     };
     const changed = (e: Event) => {
-      if ((e as CustomEvent).detail === conversationId) void refresh();
+      if ((e as CustomEvent).detail === conversationId) void refresh(true);
     };
-    void refresh();
+    void refresh(false);
     window.addEventListener('chat:pins', changed);
     window.addEventListener('focus', pinRefresh.current);
     const timer = window.setInterval(() => {
@@ -198,7 +228,7 @@ export function Chat({
       window.removeEventListener('chat:pins', changed);
       window.removeEventListener('focus', focus);
     };
-  }, [conversationId, loading]);
+  }, [conversationId, draftKey, loading]);
   async function unpin(message: Message) {
     try {
       await api.authenticated(
@@ -377,22 +407,35 @@ export function Chat({
       )
     : [];
   const [gameOpen, setGameOpen] = useState(false);
-  const [currentGame, setCurrentGame] = useState<CaroSession | null>(null);
+  const [currentGame, setCurrentGame] = useState<CaroSession | null>(
+    () => gamesCache.get(draftKey)?.game ?? null,
+  );
+  useEffect(() => {
+    setCurrentGame(gamesCache.get(draftKey)?.game ?? null);
+  }, [draftKey]);
   useEffect(() => {
     if (loading) return;
+    const cachedGame = gamesCache.get(draftKey);
+    if (cachedGame && Date.now() - cachedGame.loadedAt < 30_000) {
+      setCurrentGame(cachedGame.game);
+      return;
+    }
     let activeFetch = true;
     void api
       .authenticated<{ game: CaroSession | null }>(
         `/conversations/${conversationId}/games/current`,
       )
       .then((res) => {
-        if (activeFetch) setCurrentGame(res.game);
+        if (activeFetch) {
+          gamesCache.set(draftKey, { game: res.game, loadedAt: Date.now() });
+          setCurrentGame(res.game);
+        }
       })
       .catch(() => {});
     return () => {
       activeFetch = false;
     };
-  }, [conversationId, loading]);
+  }, [conversationId, draftKey, loading]);
   useDismissOnOutside(
     emojiOpen,
     () => setEmojiOpen(false),
@@ -773,7 +816,6 @@ export function Chat({
         );
     }
     const onConnect = () => {
-      pinRefresh.current();
       subscribeConversation();
     };
     const onMessageCreated = (message: Message) => {
@@ -834,6 +876,7 @@ export function Chat({
     };
     const onGameUpdated = (result: { game: CaroSession }) => {
       if (result.game.conversationId === conversationId && alive.current) {
+        gamesCache.set(draftKey, { game: result.game, loadedAt: Date.now() });
         setCurrentGame(result.game);
         if (result.game.status === 'invited' && result.game.oUserId === user.id)
           setGameOpen(true);
@@ -854,6 +897,8 @@ export function Chat({
       setMessages(messageCache.current);
       updateOlder(null);
       setPins([]);
+      pinsCache.delete(draftKey);
+      gamesCache.delete(draftKey);
       setReplyTo(undefined);
       setTranslations({});
       setVoiceTranscripts({});

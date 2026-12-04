@@ -36,6 +36,8 @@ function fail(status: number, code: string, message: string): never {
 
 @Injectable()
 export class ConversationsService {
+  private readonly legacyMaterializedAt = new Map<string, number>();
+
   constructor(
     @Inject(DataSource) private readonly db: DataSource,
     @Optional()
@@ -150,6 +152,10 @@ export class ConversationsService {
   }
 
   private async materializeLegacyRequestsForUser(actorId: string) {
+    const key = actorId.toLowerCase();
+    const now = Date.now();
+    const lastChecked = this.legacyMaterializedAt.get(key) ?? 0;
+    if (now - lastChecked < 60_000) return;
     const legacyRows: { requesterId: string; recipientId: string }[] =
       await this.db.query(
         `SELECT TOP (20) mr.requester_id AS "requesterId", mr.recipient_id AS "recipientId"
@@ -165,6 +171,12 @@ export class ConversationsService {
            AND (c.id IS NULL OR c.last_message_sequence = 0)`,
         [actorId],
       );
+    if (!legacyRows.length) {
+      if (this.legacyMaterializedAt.size >= 2_000) {
+        this.legacyMaterializedAt.clear();
+      }
+      this.legacyMaterializedAt.set(key, now);
+    }
     for (const row of legacyRows) {
       await this.db
         .transaction((manager) =>
@@ -463,7 +475,9 @@ export class ConversationsService {
   }
 
   async list(actorId: string, input: PageDto) {
-    await this.materializeLegacyRequestsForUser(actorId);
+    if (!input.cursor) {
+      await this.materializeLegacyRequestsForUser(actorId);
+    }
     const query = this.db
       .getRepository(ConversationMember)
       .createQueryBuilder('member')
@@ -524,9 +538,31 @@ export class ConversationsService {
     const convIdsJson = JSON.stringify(
       members.map((member) => member.conversationId),
     );
-    const [unreadRows, previews] = members.length
-      ? await Promise.all([
-          this.db.query<{ conversationId: string; count: number }[]>(
+    const peerIds = [
+      ...new Set(
+        members.flatMap(({ conversation }) =>
+          conversation.type === 'direct'
+            ? [
+                conversation.directUserLowId?.toLowerCase() ===
+                actorId.toLowerCase()
+                  ? conversation.directUserHighId!
+                  : conversation.directUserLowId!,
+              ]
+            : [],
+        ),
+      ),
+    ];
+    const peerIdsJson = JSON.stringify(peerIds);
+    const [
+      unreadRows,
+      previews,
+      peers,
+      friendRows,
+      requestRows,
+      businessPeers,
+    ] = await Promise.all([
+      members.length
+        ? this.db.query<{ conversationId: string; count: number }[]>(
             `
         SELECT m.conversation_id AS "conversationId", CAST(COUNT(*) AS INT) AS count
         FROM messages m
@@ -543,8 +579,10 @@ export class ConversationsService {
         GROUP BY m.conversation_id
       `,
             [convIdsJson, actorId],
-          ),
-          this.db.query<
+          )
+        : Promise.resolve([]),
+      members.length
+        ? this.db.query<
             {
               conversationId: string;
               id: string;
@@ -582,9 +620,46 @@ export class ConversationsService {
       JOIN users sender ON sender.id = latest."senderId"
     `,
             [convIdsJson, actorId],
-          ),
-        ])
-      : [[], []];
+          )
+        : Promise.resolve([]),
+      peerIds.length
+        ? this.db
+            .getRepository(User)
+            .createQueryBuilder('user')
+            .select(['user.id', 'user.displayName', 'user.avatarKey'])
+            .where('user.id IN (:...peerIds)', { peerIds })
+            .getMany()
+        : Promise.resolve([]),
+      peerIds.length
+        ? this.db.query<{ peerId: string }[]>(
+            `SELECT CASE WHEN requester_id = @0 THEN recipient_id ELSE requester_id END AS "peerId"
+             FROM friendships
+             WHERE status = 'accepted'
+               AND ((requester_id = @0 AND recipient_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@1)))
+                 OR (recipient_id = @0 AND requester_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@1))))`,
+            [actorId, peerIdsJson],
+          )
+        : Promise.resolve([]),
+      peerIds.length
+        ? this.db.query<
+            {
+              id: string;
+              requesterId: string;
+              recipientId: string;
+              status: 'pending' | 'accepted' | 'rejected' | 'cancelled';
+            }[]
+          >(
+            `SELECT id, requester_id AS "requesterId", recipient_id AS "recipientId", status
+             FROM message_requests
+             WHERE (requester_id = @0 AND recipient_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@1)))
+                OR (recipient_id = @0 AND requester_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@1)))`,
+            [actorId, peerIdsJson],
+          )
+        : Promise.resolve([]),
+      peerIds.length
+        ? activeBusinessTiers(this.db, peerIds)
+        : Promise.resolve(new Map()),
+    ]);
     const unreadById = new Map(
       unreadRows.map((row) => [row.conversationId.toLowerCase(), row.count]),
     );
@@ -607,57 +682,6 @@ export class ConversationsService {
           { ...preview, content, body: body?.slice(0, 200) ?? null },
         ];
       }),
-    );
-    const peerIds = [
-      ...new Set(
-        members.flatMap(({ conversation }) =>
-          conversation.type === 'direct'
-            ? [
-                conversation.directUserLowId?.toLowerCase() ===
-                actorId.toLowerCase()
-                  ? conversation.directUserHighId!
-                  : conversation.directUserLowId!,
-              ]
-            : [],
-        ),
-      ),
-    ];
-    const peerIdsJson = JSON.stringify(peerIds);
-    const [peers, friendRows, requestRows] = peerIds.length
-      ? await Promise.all([
-          this.db
-            .getRepository(User)
-            .createQueryBuilder('user')
-            .select(['user.id', 'user.displayName', 'user.avatarKey'])
-            .where('user.id IN (:...peerIds)', { peerIds })
-            .getMany(),
-          this.db.query<{ peerId: string }[]>(
-            `SELECT CASE WHEN requester_id = @0 THEN recipient_id ELSE requester_id END AS "peerId"
-             FROM friendships
-             WHERE status = 'accepted'
-               AND ((requester_id = @0 AND recipient_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@1)))
-                 OR (recipient_id = @0 AND requester_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@1))))`,
-            [actorId, peerIdsJson],
-          ),
-          this.db.query<
-            {
-              id: string;
-              requesterId: string;
-              recipientId: string;
-              status: 'pending' | 'accepted' | 'rejected' | 'cancelled';
-            }[]
-          >(
-            `SELECT id, requester_id AS "requesterId", recipient_id AS "recipientId", status
-             FROM message_requests
-             WHERE (requester_id = @0 AND recipient_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@1)))
-                OR (recipient_id = @0 AND requester_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@1)))`,
-            [actorId, peerIdsJson],
-          ),
-        ])
-      : [[], [], []];
-    const businessPeers = await activeBusinessTiers(
-      this.db,
-      peers.map((peer) => peer.id),
     );
     const peerById = new Map(
       peers.map((peer) => [

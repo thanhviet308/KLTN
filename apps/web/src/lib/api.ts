@@ -36,6 +36,30 @@ let expiresAt = 0;
 let pendingRefresh: Promise<Session> | undefined;
 let sessionGeneration = 0;
 let sessionUserId: string | undefined;
+let initialConversationsPromise: Promise<unknown> | undefined;
+
+const SESSION_HINT_KEY = 'pingpong:has-session';
+
+function setSessionHint(active: boolean) {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (active) window.localStorage.setItem(SESSION_HINT_KEY, '1');
+    else window.localStorage.removeItem(SESSION_HINT_KEY);
+  } catch {
+    /* Ignore storage access restrictions. */
+  }
+}
+
+export function hasSessionHint(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' &&
+      window.localStorage?.getItem(SESSION_HINT_KEY) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
 let blockedUntil = 0;
 let nextBackgroundAt = 0;
 let scheduledPriority = 0;
@@ -220,7 +244,26 @@ function remember(session: Session) {
   sessionUserId = session.user.id;
   token = session.accessToken;
   expiresAt = Date.now() + session.expiresIn * 1000;
+  setSessionHint(true);
   return session;
+}
+
+export function prefetchInitialConversations() {
+  if (!initialConversationsPromise) {
+    const started = authenticated('/conversations?limit=20');
+    initialConversationsPromise = started;
+    void started.catch(() => {
+      if (initialConversationsPromise === started) {
+        initialConversationsPromise = undefined;
+      }
+    });
+  }
+}
+
+export function consumeInitialConversations<T>(): Promise<T> | undefined {
+  const pending = initialConversationsPromise as Promise<T> | undefined;
+  initialConversationsPromise = undefined;
+  return pending;
 }
 
 export function refresh() {
@@ -560,6 +603,8 @@ export function onSessionClear(listener: () => void) {
 export function clearSession() {
   sessionGeneration++;
   sessionUserId = undefined;
+  initialConversationsPromise = undefined;
+  setSessionHint(false);
   blockedUntil = 0;
   nextBackgroundAt = 0;
   for (const key of fileUrlCache.keys()) revokeCachedUrl(key);
