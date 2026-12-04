@@ -492,7 +492,6 @@ export async function transcribeVoiceMessage(
     `/conversations/${conversationId}/messages/${messageId}/transcribe`,
     payload,
     'POST',
-    45000,
   );
 }
 

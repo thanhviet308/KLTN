@@ -739,7 +739,7 @@ test('voice transcription reads authorized audio, caches results, extends into t
       code('AI_INVALID_OUTPUT'),
     );
 
-    // Missing audio binary on disk/R2 surfaces ATTACHMENT_NOT_FOUND instead of misleading recall error
+    // A missing audio file makes the transcription source unavailable.
     const missingService = new AiService(
       { transaction: (work) => work(manager) },
       { requireAccess: async () => {} },
@@ -756,7 +756,7 @@ test('voice transcription reads authorized audio, caches results, extends into t
     );
     await assert.rejects(
       missingService.transcribeVoice('me', 'conversation', voiceMessage.id),
-      code('ATTACHMENT_NOT_FOUND'),
+      code('AI_SOURCE_UNAVAILABLE'),
     );
 
     // Uppercase SQL Server GUIDs on rows match lowercase DTO messageIds and revisions

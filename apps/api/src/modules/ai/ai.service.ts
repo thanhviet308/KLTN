@@ -317,9 +317,9 @@ export class AiService {
           const text = (row.editedBody ?? row.body ?? '').trim();
           if (!text) continue;
           recentContext.push({
-            id: row.id.toLowerCase(),
+            id: row.id,
             sender:
-              row.senderId.toLowerCase() === actorId.toLowerCase()
+              row.senderId === actorId
                 ? 'Bạn'
                 : (row.senderMember?.user?.displayName ?? 'Thành viên'),
             body: text,
@@ -330,7 +330,7 @@ export class AiService {
       return {
         attachment,
         sender:
-          voiceMessage.senderId.toLowerCase() === actorId.toLowerCase()
+          voiceMessage.senderId === actorId
             ? 'Bạn'
             : (voiceMessage.senderMember?.user?.displayName ?? 'Thành viên'),
         createdAt: voiceMessage.createdAt.toISOString(),
@@ -406,7 +406,7 @@ export class AiService {
               'code' in error &&
               error.code === 'ENOENT')
           )
-            aiError(404, 'ATTACHMENT_NOT_FOUND');
+            aiError(404, 'AI_SOURCE_UNAVAILABLE');
           throw error;
         }
         if (!bytes.length) aiError(400, 'AI_INPUT_EMPTY');

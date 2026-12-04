@@ -349,7 +349,6 @@ export function Chat({
         `/conversations/${activeConversation}/messages/${target.id}/transcribe`,
         buildVoiceTranscribePayload(options),
         'POST',
-        45000,
       );
       if (!alive.current || voiceConversation.current !== activeConversation) {
         return;

@@ -461,7 +461,7 @@ test(
           'Cảm ơn bạn',
         ]);
 
-        // Missing file on disk surfaces ATTACHMENT_NOT_FOUND
+        // Missing file on disk makes the transcription source unavailable.
         const missingMediaId = randomUUID();
         const { message: missingVoiceMsg } = await messages.send(
           owner.id,
@@ -480,7 +480,7 @@ test(
         );
         await assert.rejects(
           ai.transcribeVoice(peer.id, conversationId, missingVoiceMsg.id),
-          code('ATTACHMENT_NOT_FOUND'),
+          code('AI_SOURCE_UNAVAILABLE'),
         );
 
         // Recalled voice message surfaces AI_SOURCE_UNAVAILABLE
