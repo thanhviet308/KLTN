@@ -5,7 +5,7 @@ Nhấn Nhắn mới rồi chọn một người bạn để mở trò chuyện r
 Tạo nhóm là hành động phụ; quản lý thành viên nằm trong nút Thông tin.
 Trên điện thoại, danh sách và nội dung được hiển thị lần lượt, có nút Quay lại.
 Các API theo doc 12: danh sách có phân trang, tạo trò chuyện riêng từ bạn bè,
-tạo nhóm với 1–49 người bạn, xem thành viên, đổi tên, thêm/xóa thành viên,
+tạo nhóm với 1–99 người bạn, xem thành viên, đổi tên, thêm/xóa thành viên,
 cấp/gỡ quản trị, chuyển chủ nhóm và rời nhóm. Các thao tác quản lý hiện theo vai trò
 owner/admin/member; hành động xóa, chuyển quyền và rời nhóm cần xác nhận.
 Tạo nhóm giữ cùng clientRequestId khi thử lại cùng nội dung trong biểu mẫu.

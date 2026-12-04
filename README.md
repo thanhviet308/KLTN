@@ -108,3 +108,9 @@ Hệ thống hướng đến nhu cầu trao đổi thông tin cá nhân, học t
 - **Lớp:** 11_ĐH_CNPM2.
 - **Giảng viên hướng dẫn:** ThS. Trần Thị Hồng Tường.
 - **Đơn vị:** Khoa Công nghệ thông tin — Trường Đại học Tài nguyên và Môi trường TP. Hồ Chí Minh.
+
+## PingPong Business
+
+Trong **Tài khoản → PingPong Business**, người dùng có thể mua 30 ngày (29.000đ) hoặc 365 ngày (290.000đ) bằng chuyển khoản VietQR. Gia hạn thủ công cộng dồn từ ngày hết hạn nếu tài khoản còn gói. Mỗi tài khoản có thể dùng gói để nâng một nhóm mình làm chủ, đủ 100 thành viên, lên cộng đồng tối đa 1.000 thành viên. Khi hết hạn, cộng đồng tiếp tục trò chuyện và tạm dừng nhận người mới cho đến khi tài khoản đã nâng nhóm gia hạn.
+
+Áp dụng migration `BusinessSubscriptions1796342400000` trước khi chạy API mới. Cấu hình `SEPAY_BANK` (mã ngắn ngân hàng), `SEPAY_ACCOUNT` (số tài khoản nhận tiền, giữ nguyên số 0 đầu) và `SEPAY_WEBHOOK_KEY` trong môi trường backend. Tại SePay, chọn tài khoản nhận tiền, giao dịch tiền vào và webhook HTTPS `/api/v1/business/sepay`. Chọn xác thực **API Key**, dùng cùng khóa với backend. Khi lọc theo mã đơn, dùng tiền tố `PPG` và hậu tố 16 ký tự chữ/số. Thanh toán cần khớp số tiền, tài khoản và mã đơn. Hai giao diện tự cập nhật sau khi máy chủ nhận xác nhận.

@@ -1,3 +1,4 @@
+import { GROUP_MEMBER_LIMIT } from '../../../../../packages/contracts/src/group-size';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -914,7 +915,9 @@ export function ConversationList({
               : 'Danh sách bạn bè'}
           </Text>
           {conversationType === 'group' && (
-            <Text style={styles.pickerCount}>Đã chọn {selected.length}/49</Text>
+            <Text style={styles.pickerCount}>
+              Đã chọn {selected.length}/{GROUP_MEMBER_LIMIT - 1}
+            </Text>
           )}
         </View>
 
@@ -948,7 +951,10 @@ export function ConversationList({
                     setSelected(previous => {
                       if (checked)
                         return previous.filter(value => value !== friend.id);
-                      return [...previous, friend.id].slice(0, 49);
+                      return [...previous, friend.id].slice(
+                        0,
+                        GROUP_MEMBER_LIMIT - 1,
+                      );
                     })
                   }
                   style={[

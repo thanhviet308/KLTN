@@ -1,3 +1,4 @@
+import { GROUP_MEMBER_LIMIT } from '../../../../../packages/contracts/src/group-size';
 import { useMemo, useState } from 'react';
 import { Avatar } from '../../components/Avatar';
 import { normalizeNameSearch } from '../../lib/normalize-name-search';
@@ -7,11 +8,13 @@ import type { Member } from './types';
 const pageSize = 20;
 
 export function InviteFriendPicker({
+  capacity = GROUP_MEMBER_LIMIT,
   friends,
   members,
   busy,
   onAdd,
 }: {
+  capacity?: number;
   friends: Peer[];
   members: Member[];
   busy: boolean;
@@ -28,8 +31,8 @@ export function InviteFriendPicker({
         searchName: normalizeNameSearch(peer.displayName),
       }));
   }, [friends, members]);
-  if (members.length >= 50)
-    return <p className="hint">Nhóm đã đủ 50 thành viên.</p>;
+  if (members.length >= capacity)
+    return <p className="hint">Nhóm đã đủ {capacity} thành viên.</p>;
   if (!candidates.length)
     return <p className="hint">Tất cả bạn bè của bạn đã có trong nhóm.</p>;
   const term = normalizeNameSearch(query);

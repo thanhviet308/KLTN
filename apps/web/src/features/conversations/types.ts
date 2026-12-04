@@ -16,6 +16,7 @@ export interface ConversationMessageRequest {
 }
 
 export interface Conversation {
+  memberLimit?: number;
   background?: string;
   nicknames?: Record<string, string>;
   unreadCount?: number;

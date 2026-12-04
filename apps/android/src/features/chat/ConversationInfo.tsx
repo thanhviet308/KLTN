@@ -1,3 +1,8 @@
+import {
+  groupInfoSections,
+  type GroupInfoSection,
+} from '../../../../../packages/contracts/src/group-info-sections';
+import { GROUP_MEMBER_LIMIT } from '../../../../../packages/contracts/src/group-size';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
@@ -62,6 +67,7 @@ export function ConversationInfo({
   onBackgroundChange?: (background: string) => void;
   onNicknamesChange?: (nicknames: Record<string, string>) => void;
 }) {
+  const [openSection, setOpenSection] = useState<GroupInfoSection>();
   const [qr, setQr] = useState<{ id: string; image: string; url: string }>();
   const [rename, setRename] = useState(currentTitle);
   const [targetMemberId, setTargetMemberId] = useState(
@@ -80,12 +86,16 @@ export function ConversationInfo({
 
   const refresh = useCallback(async () => {
     try {
-      const [nextMembers, friendRows] = await Promise.all([
+      const [nextMembers, friendRows, details] = await Promise.all([
         allPages<ConversationMember>(
           `/conversations/${conversation.id}/members`,
         ),
         isGroup ? allPages<PersonRow>('/friends') : Promise.resolve([]),
+        api.authenticated<{ conversation: api.Conversation }>(
+          `/conversations/${conversation.id}`,
+        ),
       ]);
+      setCapacity(details.conversation.memberLimit ?? GROUP_MEMBER_LIMIT);
       onMembers(nextMembers);
       setFriends(friendRows.map(row => row.user));
     } catch (next) {
@@ -132,6 +142,10 @@ export function ConversationInfo({
     }
   }
 
+  const [capacity, setCapacity] = useState(
+    conversation.memberLimit ?? GROUP_MEMBER_LIMIT,
+  );
+  const remainingSlots = Math.max(0, capacity - members.length);
   const availableFriends = friends.filter(
     friend => !members.some(member => member.user.id === friend.id),
   );
@@ -141,51 +155,407 @@ export function ConversationInfo({
       .includes(friendFilter.trim().toLocaleLowerCase('vi')),
   );
 
-  return (
-    <View style={styles.page}>
-      <View style={styles.chatHeader}>
-        <Pressable
-          onPress={onClose}
-          style={({ pressed }) => [
-            styles.backButton,
-            pressed && styles.infoButtonActive,
-          ]}
-        >
-          <UiGlyph name="back" color="#b75020" size={18} />
-        </Pressable>
-        <Text style={styles.infoHeaderTitle}>Thông tin trò chuyện</Text>
-      </View>
-      <ScrollView contentContainerStyle={styles.infoScreen}>
-        <View style={styles.infoHero}>
-          <Avatar
-            peer={{
-              id: conversation.peer?.id ?? conversation.id,
-              displayName: currentTitle,
-              avatarUrl: conversation.peer?.avatarUrl,
-            }}
-            size={72}
-          />
-          <Text style={styles.infoTitle}>{currentTitle}</Text>
-          <Text style={styles.infoCaption}>
-            {isGroup
-              ? `${members.length} thành viên · ${
-                  conversation.membership.role === 'owner'
-                    ? 'Bạn là chủ nhóm'
-                    : conversation.membership.role === 'admin'
-                      ? 'Bạn là quản trị viên'
-                      : 'Bạn là thành viên'
-                }`
-              : 'Cuộc trò chuyện riêng'}
-          </Text>
+  const sections: Record<GroupInfoSection, () => React.ReactNode> = {
+    members: () => (
+      <>
+        <View style={styles.infoCard}>
+          {!isGroup && <Text style={styles.infoSectionTitle}>Thành viên</Text>}
+          {members.map(member => {
+            const self = member.user.id === user.id;
+            return (
+              <View key={member.id} style={styles.memberRow}>
+                <Avatar peer={member.user} size={40} />
+                <View style={styles.memberText}>
+                  <Text numberOfLines={1} style={styles.memberName}>
+                    {member.user.displayName}
+                    {self ? ' (Bạn)' : ''}
+                  </Text>
+                  <Text style={styles.memberRole}>
+                    {member.role === 'owner'
+                      ? 'Chủ nhóm'
+                      : member.role === 'admin'
+                        ? 'Quản trị viên'
+                        : 'Thành viên'}
+                  </Text>
+                </View>
+                {owner && !self && member.role !== 'owner' && (
+                  <Pressable
+                    disabled={busy}
+                    onPress={() =>
+                      Alert.alert(
+                        'Quản lý thành viên',
+                        member.user.displayName,
+                        [
+                          {
+                            text:
+                              member.role === 'admin'
+                                ? 'Gỡ quản trị'
+                                : 'Đặt làm quản trị',
+                            onPress: () =>
+                              void run(
+                                () =>
+                                  api.authenticated(
+                                    `/conversations/${conversation.id}/members/${member.user.id}`,
+                                    {
+                                      role:
+                                        member.role === 'admin'
+                                          ? 'member'
+                                          : 'admin',
+                                    },
+                                    'PATCH',
+                                  ),
+                                'Đã cập nhật vai trò.',
+                              ),
+                          },
+                          {
+                            text: 'Chuyển quyền sở hữu',
+                            onPress: () =>
+                              Alert.alert(
+                                'Chuyển quyền sở hữu?',
+                                `Bạn sẽ không còn là chủ nhóm sau khi chuyển cho ${member.user.displayName}.`,
+                                [
+                                  { text: 'Hủy', style: 'cancel' },
+                                  {
+                                    text: 'Chuyển quyền',
+                                    style: 'destructive',
+                                    onPress: () =>
+                                      void run(
+                                        () =>
+                                          api.authenticated(
+                                            `/conversations/${conversation.id}/transfer-ownership`,
+                                            { userId: member.user.id },
+                                          ),
+                                        'Đã chuyển quyền sở hữu.',
+                                      ),
+                                  },
+                                ],
+                              ),
+                          },
+                          {
+                            text: 'Xóa khỏi nhóm',
+                            style: 'destructive',
+                            onPress: () =>
+                              Alert.alert(
+                                'Xóa khỏi nhóm?',
+                                member.user.displayName,
+                                [
+                                  { text: 'Hủy', style: 'cancel' },
+                                  {
+                                    text: 'Xóa',
+                                    style: 'destructive',
+                                    onPress: () =>
+                                      void run(
+                                        () =>
+                                          api.authenticated(
+                                            `/conversations/${conversation.id}/members/${member.user.id}`,
+                                            undefined,
+                                            'DELETE',
+                                          ),
+                                        'Đã xóa thành viên.',
+                                      ),
+                                  },
+                                ],
+                              ),
+                          },
+                          { text: 'Đóng', style: 'cancel' },
+                        ],
+                      )
+                    }
+                    style={styles.memberMenu}
+                  >
+                    <Text style={styles.memberMenuText}>•••</Text>
+                  </Pressable>
+                )}
+                {manager && !self && !owner && member.role === 'member' && (
+                  <Pressable
+                    disabled={busy}
+                    onPress={() =>
+                      Alert.alert('Xóa khỏi nhóm?', member.user.displayName, [
+                        { text: 'Hủy', style: 'cancel' },
+                        {
+                          text: 'Xóa',
+                          style: 'destructive',
+                          onPress: () =>
+                            void run(
+                              () =>
+                                api.authenticated(
+                                  `/conversations/${conversation.id}/members/${member.user.id}`,
+                                  undefined,
+                                  'DELETE',
+                                ),
+                              'Đã xóa thành viên.',
+                            ),
+                        },
+                      ])
+                    }
+                    style={styles.memberMenu}
+                  >
+                    <Text style={styles.memberMenuText}>Xóa</Text>
+                  </Pressable>
+                )}
+              </View>
+            );
+          })}
         </View>
-        {!!notice && (
-          <View style={styles.listSuccessNotice}>
-            <Text style={styles.successNoticeText}>{notice}</Text>
+      </>
+    ),
+    invite: () => (
+      <>
+        {isGroup && (
+          <View style={styles.infoCard}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() =>
+                void run(
+                  async () => {
+                    const { image, url } = await api.authenticated<{
+                      url: string;
+                      image: string;
+                    }>(`/conversations/${conversation.id}/invite`, {});
+                    setQr({ id: conversation.id, image, url });
+                  },
+                  '',
+                  false,
+                )
+              }
+            >
+              <Text style={styles.infoSectionTitle}>
+                Mã QR, link tham gia nhóm
+              </Text>
+            </Pressable>
+            {qr?.id === conversation.id && (
+              <>
+                <Image
+                  accessibilityLabel="Mã QR mời vào nhóm"
+                  source={{ uri: qr.image }}
+                  style={{ width: 220, height: 220, alignSelf: 'center' }}
+                />
+                <Text>Quét mã hoặc mở liên kết để tham gia nhóm.</Text>
+                <Text selectable>{qr.url}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    void run(
+                      async () => {
+                        await Share.share({ message: qr.url });
+                      },
+                      '',
+                      false,
+                    )
+                  }
+                >
+                  <Text>Chia sẻ liên kết</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() =>
+                    void run(
+                      async () => {
+                        const name = `ma-qr-nhom-${Date.now()}.png`;
+                        const path = BlobUtil.fs.dirs.CacheDir + '/' + name;
+                        await BlobUtil.fs.writeFile(
+                          path,
+                          qr.image.slice(qr.image.indexOf(',') + 1),
+                          'base64',
+                        );
+                        try {
+                          await BlobUtil.MediaCollection.copyToMediaStore(
+                            { name, parentFolder: '', mimeType: 'image/png' },
+                            'Download',
+                            path,
+                          );
+                        } finally {
+                          await BlobUtil.fs.unlink(path);
+                        }
+                      },
+                      'Đã lưu mã QR vào thư mục tải xuống.',
+                      false,
+                    )
+                  }
+                >
+                  <Text>Tải mã QR</Text>
+                </Pressable>
+                {owner && (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() =>
+                      Alert.alert(
+                        'Hủy liên kết hiện tại?',
+                        'Mã QR và liên kết đã gửi sẽ hết hiệu lực.',
+                        [
+                          { text: 'Quay lại', style: 'cancel' },
+                          {
+                            text: 'Hủy liên kết',
+                            onPress: () =>
+                              void run(
+                                async () => {
+                                  await api.authenticated(
+                                    `/conversations/${conversation.id}/invite`,
+                                    undefined,
+                                    'DELETE',
+                                  );
+                                  setQr(undefined);
+                                },
+                                'Đã hủy liên kết cũ.',
+                                false,
+                              ),
+                          },
+                        ],
+                      )
+                    }
+                  >
+                    <Text>Hủy liên kết hiện tại</Text>
+                  </Pressable>
+                )}
+              </>
+            )}
           </View>
         )}
-        {!!error && (
-          <View style={styles.listNotice}>
-            <InlineNotice message={error} onRetry={() => void refresh()} />
+        {manager && remainingSlots === 0 && (
+          <Text style={styles.pickerCount}>
+            Nhóm đã đủ {capacity} thành viên.
+          </Text>
+        )}
+        {manager && remainingSlots > 0 && availableFriends.length > 0 && (
+          <View style={styles.infoCard}>
+            <View style={styles.pickerHeading}>
+              <Text style={styles.infoSectionTitle}>Thêm thành viên</Text>
+              <Text style={styles.pickerCount}>
+                {selectedIds.length} đã chọn · Còn {remainingSlots} chỗ
+              </Text>
+            </View>
+            {availableFriends.length > 4 && (
+              <View style={styles.searchBarCompact}>
+                <Text style={styles.searchIcon}>⌕</Text>
+                <TextInput
+                  accessibilityLabel="Lọc bạn bè để thêm vào nhóm"
+                  onChangeText={setFriendFilter}
+                  placeholder="Tìm bạn bè…"
+                  placeholderTextColor="#8c7662"
+                  style={styles.searchInput}
+                  value={friendFilter}
+                />
+              </View>
+            )}
+            <View style={styles.addMemberList}>
+              {filteredFriends.map(friend => {
+                const checked = selectedIds.includes(friend.id);
+                return (
+                  <Pressable
+                    key={friend.id}
+                    accessibilityRole="checkbox"
+                    disabled={
+                      busy || (!checked && selectedIds.length >= remainingSlots)
+                    }
+                    accessibilityState={{
+                      checked,
+                      disabled:
+                        busy ||
+                        (!checked && selectedIds.length >= remainingSlots),
+                    }}
+                    onPress={() =>
+                      setSelectedIds(prev =>
+                        checked
+                          ? prev.filter(id => id !== friend.id)
+                          : [...prev, friend.id].slice(0, remainingSlots),
+                      )
+                    }
+                    style={[
+                      styles.addMemberOption,
+                      checked && styles.addMemberOptionActive,
+                    ]}
+                  >
+                    <Avatar peer={friend} size={34} />
+                    <Text style={styles.addMemberName}>
+                      {friend.displayName}
+                    </Text>
+                    <View
+                      style={[
+                        styles.checkbox,
+                        checked && styles.checkboxChecked,
+                      ]}
+                    >
+                      <Text style={styles.checkboxText}>
+                        {checked ? '✓' : ''}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Pressable
+              disabled={
+                busy ||
+                !selectedIds.length ||
+                selectedIds.length > remainingSlots
+              }
+              onPress={() =>
+                void run(
+                  async () => {
+                    for (const id of selectedIds) {
+                      await api.authenticated(
+                        `/conversations/${conversation.id}/members`,
+                        { userId: id },
+                      );
+                    }
+                    setSelectedIds([]);
+                  },
+                  selectedIds.length > 1
+                    ? `Đã thêm ${selectedIds.length} thành viên.`
+                    : 'Đã thêm thành viên.',
+                )
+              }
+              style={[
+                styles.compactPrimary,
+                (busy ||
+                  !selectedIds.length ||
+                  selectedIds.length > remainingSlots) &&
+                  styles.disabled,
+              ]}
+            >
+              <Text style={styles.compactPrimaryText}>
+                {selectedIds.length > 1
+                  ? `Thêm ${selectedIds.length} thành viên`
+                  : 'Thêm vào nhóm'}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+      </>
+    ),
+    settings: () => (
+      <>
+        {manager && (
+          <View style={styles.infoCard}>
+            <Text style={styles.infoSectionTitle}>Tên nhóm</Text>
+            <TextInput
+              editable={!busy}
+              maxLength={200}
+              onChangeText={setRename}
+              style={styles.input}
+              value={rename}
+            />
+            <Pressable
+              disabled={
+                busy || !rename.trim() || rename.trim() === currentTitle
+              }
+              onPress={() =>
+                void run(async () => {
+                  await api.authenticated(
+                    `/conversations/${conversation.id}`,
+                    { title: rename.trim() },
+                    'PATCH',
+                  );
+                  onTitle(rename.trim());
+                }, 'Đã đổi tên nhóm.')
+              }
+              style={styles.compactPrimary}
+            >
+              <Text style={styles.compactPrimaryText}>Lưu tên nhóm</Text>
+            </Pressable>
           </View>
         )}
         <View style={styles.infoCard}>
@@ -340,380 +710,48 @@ export function ConversationInfo({
             })}
           </View>
         </View>
-        {manager && (
-          <View style={styles.infoCard}>
-            <Text style={styles.infoSectionTitle}>Tên nhóm</Text>
-            <TextInput
-              editable={!busy}
-              maxLength={200}
-              onChangeText={setRename}
-              style={styles.input}
-              value={rename}
-            />
-            <Pressable
-              disabled={
-                busy || !rename.trim() || rename.trim() === currentTitle
-              }
-              onPress={() =>
-                void run(async () => {
-                  await api.authenticated(
-                    `/conversations/${conversation.id}`,
-                    { title: rename.trim() },
-                    'PATCH',
-                  );
-                  onTitle(rename.trim());
-                }, 'Đã đổi tên nhóm.')
-              }
-              style={styles.compactPrimary}
-            >
-              <Text style={styles.compactPrimaryText}>Lưu tên nhóm</Text>
-            </Pressable>
-          </View>
-        )}
-        {isGroup && (
-          <View style={styles.infoCard}>
+        {owner &&
+          members.length >= GROUP_MEMBER_LIMIT &&
+          capacity === GROUP_MEMBER_LIMIT && (
             <Pressable
               accessibilityRole="button"
               disabled={busy}
+              style={styles.infoCard}
               onPress={() =>
-                void run(
-                  async () => {
-                    const { image, url } = await api.authenticated<{
-                      url: string;
-                      image: string;
-                    }>(`/conversations/${conversation.id}/invite`, {});
-                    setQr({ id: conversation.id, image, url });
-                  },
-                  '',
-                  false,
+                Alert.alert(
+                  'Nâng cấp lên cộng đồng?',
+                  'Dùng suất Business cho cộng đồng này (tối đa 1.000 người).',
+                  [
+                    { text: 'Hủy', style: 'cancel' },
+                    {
+                      text: 'Nâng cấp',
+                      onPress: () =>
+                        void run(async () => {
+                          const { conversation: updated } =
+                            await api.authenticated<{
+                              conversation: api.Conversation;
+                            }>(
+                              `/conversations/${conversation.id}/community`,
+                              {},
+                            );
+                          setCapacity(
+                            updated.memberLimit ?? GROUP_MEMBER_LIMIT,
+                          );
+                        }, 'Đã nâng cấp lên cộng đồng.'),
+                    },
+                  ],
                 )
               }
             >
               <Text style={styles.infoSectionTitle}>
-                Mã QR, link tham gia nhóm
+                Nâng cấp lên cộng đồng
               </Text>
             </Pressable>
-            {qr?.id === conversation.id && (
-              <>
-                <Image
-                  accessibilityLabel="Mã QR mời vào nhóm"
-                  source={{ uri: qr.image }}
-                  style={{ width: 220, height: 220, alignSelf: 'center' }}
-                />
-                <Text>Quét mã hoặc mở liên kết để tham gia nhóm.</Text>
-                <Text selectable>{qr.url}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() =>
-                    void run(
-                      async () => {
-                        await Share.share({ message: qr.url });
-                      },
-                      '',
-                      false,
-                    )
-                  }
-                >
-                  <Text>Chia sẻ liên kết</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={busy}
-                  onPress={() =>
-                    void run(
-                      async () => {
-                        const name = `ma-qr-nhom-${Date.now()}.png`;
-                        const path = BlobUtil.fs.dirs.CacheDir + '/' + name;
-                        await BlobUtil.fs.writeFile(
-                          path,
-                          qr.image.slice(qr.image.indexOf(',') + 1),
-                          'base64',
-                        );
-                        try {
-                          await BlobUtil.MediaCollection.copyToMediaStore(
-                            { name, parentFolder: '', mimeType: 'image/png' },
-                            'Download',
-                            path,
-                          );
-                        } finally {
-                          await BlobUtil.fs.unlink(path);
-                        }
-                      },
-                      'Đã lưu mã QR vào thư mục tải xuống.',
-                      false,
-                    )
-                  }
-                >
-                  <Text>Tải mã QR</Text>
-                </Pressable>
-                {owner && (
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={busy}
-                    onPress={() =>
-                      Alert.alert(
-                        'Hủy liên kết hiện tại?',
-                        'Mã QR và liên kết đã gửi sẽ hết hiệu lực.',
-                        [
-                          { text: 'Quay lại', style: 'cancel' },
-                          {
-                            text: 'Hủy liên kết',
-                            onPress: () =>
-                              void run(
-                                async () => {
-                                  await api.authenticated(
-                                    `/conversations/${conversation.id}/invite`,
-                                    undefined,
-                                    'DELETE',
-                                  );
-                                  setQr(undefined);
-                                },
-                                'Đã hủy liên kết cũ.',
-                                false,
-                              ),
-                          },
-                        ],
-                      )
-                    }
-                  >
-                    <Text>Hủy liên kết hiện tại</Text>
-                  </Pressable>
-                )}
-              </>
-            )}
-          </View>
-        )}
-        {manager && availableFriends.length > 0 && (
-          <View style={styles.infoCard}>
-            <View style={styles.pickerHeading}>
-              <Text style={styles.infoSectionTitle}>Thêm thành viên</Text>
-              <Text style={styles.pickerCount}>
-                {selectedIds.length} đã chọn
-              </Text>
-            </View>
-            {availableFriends.length > 4 && (
-              <View style={styles.searchBarCompact}>
-                <Text style={styles.searchIcon}>⌕</Text>
-                <TextInput
-                  accessibilityLabel="Lọc bạn bè để thêm vào nhóm"
-                  onChangeText={setFriendFilter}
-                  placeholder="Tìm bạn bè…"
-                  placeholderTextColor="#8c7662"
-                  style={styles.searchInput}
-                  value={friendFilter}
-                />
-              </View>
-            )}
-            <View style={styles.addMemberList}>
-              {filteredFriends.map(friend => {
-                const checked = selectedIds.includes(friend.id);
-                return (
-                  <Pressable
-                    key={friend.id}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked }}
-                    onPress={() =>
-                      setSelectedIds(prev =>
-                        checked
-                          ? prev.filter(id => id !== friend.id)
-                          : [...prev, friend.id],
-                      )
-                    }
-                    style={[
-                      styles.addMemberOption,
-                      checked && styles.addMemberOptionActive,
-                    ]}
-                  >
-                    <Avatar peer={friend} size={34} />
-                    <Text style={styles.addMemberName}>
-                      {friend.displayName}
-                    </Text>
-                    <View
-                      style={[
-                        styles.checkbox,
-                        checked && styles.checkboxChecked,
-                      ]}
-                    >
-                      <Text style={styles.checkboxText}>
-                        {checked ? '✓' : ''}
-                      </Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <Pressable
-              disabled={busy || !selectedIds.length}
-              onPress={() =>
-                void run(
-                  async () => {
-                    for (const id of selectedIds) {
-                      await api.authenticated(
-                        `/conversations/${conversation.id}/members`,
-                        { userId: id },
-                      );
-                    }
-                    setSelectedIds([]);
-                  },
-                  selectedIds.length > 1
-                    ? `Đã thêm ${selectedIds.length} thành viên.`
-                    : 'Đã thêm thành viên.',
-                )
-              }
-              style={[
-                styles.compactPrimary,
-                (busy || !selectedIds.length) && styles.disabled,
-              ]}
-            >
-              <Text style={styles.compactPrimaryText}>
-                {selectedIds.length > 1
-                  ? `Thêm ${selectedIds.length} thành viên`
-                  : 'Thêm vào nhóm'}
-              </Text>
-            </Pressable>
-          </View>
-        )}
-        <View style={styles.infoCard}>
-          <Text style={styles.infoSectionTitle}>
-            {isGroup ? `Thành viên (${members.length})` : 'Thành viên'}
-          </Text>
-          {members.map(member => {
-            const self = member.user.id === user.id;
-            return (
-              <View key={member.id} style={styles.memberRow}>
-                <Avatar peer={member.user} size={40} />
-                <View style={styles.memberText}>
-                  <Text numberOfLines={1} style={styles.memberName}>
-                    {member.user.displayName}
-                    {self ? ' (Bạn)' : ''}
-                  </Text>
-                  <Text style={styles.memberRole}>
-                    {member.role === 'owner'
-                      ? 'Chủ nhóm'
-                      : member.role === 'admin'
-                        ? 'Quản trị viên'
-                        : 'Thành viên'}
-                  </Text>
-                </View>
-                {owner && !self && member.role !== 'owner' && (
-                  <Pressable
-                    disabled={busy}
-                    onPress={() =>
-                      Alert.alert(
-                        'Quản lý thành viên',
-                        member.user.displayName,
-                        [
-                          {
-                            text:
-                              member.role === 'admin'
-                                ? 'Gỡ quản trị'
-                                : 'Đặt làm quản trị',
-                            onPress: () =>
-                              void run(
-                                () =>
-                                  api.authenticated(
-                                    `/conversations/${conversation.id}/members/${member.user.id}`,
-                                    {
-                                      role:
-                                        member.role === 'admin'
-                                          ? 'member'
-                                          : 'admin',
-                                    },
-                                    'PATCH',
-                                  ),
-                                'Đã cập nhật vai trò.',
-                              ),
-                          },
-                          {
-                            text: 'Chuyển quyền sở hữu',
-                            onPress: () =>
-                              Alert.alert(
-                                'Chuyển quyền sở hữu?',
-                                `Bạn sẽ không còn là chủ nhóm sau khi chuyển cho ${member.user.displayName}.`,
-                                [
-                                  { text: 'Hủy', style: 'cancel' },
-                                  {
-                                    text: 'Chuyển quyền',
-                                    style: 'destructive',
-                                    onPress: () =>
-                                      void run(
-                                        () =>
-                                          api.authenticated(
-                                            `/conversations/${conversation.id}/transfer-ownership`,
-                                            { userId: member.user.id },
-                                          ),
-                                        'Đã chuyển quyền sở hữu.',
-                                      ),
-                                  },
-                                ],
-                              ),
-                          },
-                          {
-                            text: 'Xóa khỏi nhóm',
-                            style: 'destructive',
-                            onPress: () =>
-                              Alert.alert(
-                                'Xóa khỏi nhóm?',
-                                member.user.displayName,
-                                [
-                                  { text: 'Hủy', style: 'cancel' },
-                                  {
-                                    text: 'Xóa',
-                                    style: 'destructive',
-                                    onPress: () =>
-                                      void run(
-                                        () =>
-                                          api.authenticated(
-                                            `/conversations/${conversation.id}/members/${member.user.id}`,
-                                            undefined,
-                                            'DELETE',
-                                          ),
-                                        'Đã xóa thành viên.',
-                                      ),
-                                  },
-                                ],
-                              ),
-                          },
-                          { text: 'Đóng', style: 'cancel' },
-                        ],
-                      )
-                    }
-                    style={styles.memberMenu}
-                  >
-                    <Text style={styles.memberMenuText}>•••</Text>
-                  </Pressable>
-                )}
-                {manager && !self && !owner && member.role === 'member' && (
-                  <Pressable
-                    disabled={busy}
-                    onPress={() =>
-                      Alert.alert('Xóa khỏi nhóm?', member.user.displayName, [
-                        { text: 'Hủy', style: 'cancel' },
-                        {
-                          text: 'Xóa',
-                          style: 'destructive',
-                          onPress: () =>
-                            void run(
-                              () =>
-                                api.authenticated(
-                                  `/conversations/${conversation.id}/members/${member.user.id}`,
-                                  undefined,
-                                  'DELETE',
-                                ),
-                              'Đã xóa thành viên.',
-                            ),
-                        },
-                      ])
-                    }
-                    style={styles.memberMenu}
-                  >
-                    <Text style={styles.memberMenuText}>Xóa</Text>
-                  </Pressable>
-                )}
-              </View>
-            );
-          })}
-        </View>
+          )}
+      </>
+    ),
+    privacy: () => (
+      <>
         <Pressable
           disabled={busy}
           onPress={() =>
@@ -781,6 +819,90 @@ export function ConversationInfo({
           >
             <Text style={styles.dangerWideText}>Rời nhóm</Text>
           </Pressable>
+        )}
+      </>
+    ),
+  };
+  return (
+    <View style={styles.page}>
+      <View style={styles.chatHeader}>
+        <Pressable
+          onPress={onClose}
+          style={({ pressed }) => [
+            styles.backButton,
+            pressed && styles.infoButtonActive,
+          ]}
+        >
+          <UiGlyph name="back" color="#b75020" size={18} />
+        </Pressable>
+        <Text style={styles.infoHeaderTitle}>
+          {isGroup ? 'Thông tin nhóm' : 'Thông tin trò chuyện'}
+        </Text>
+      </View>
+      <ScrollView contentContainerStyle={styles.infoScreen}>
+        <View style={styles.infoHero}>
+          <Avatar
+            peer={{
+              id: conversation.peer?.id ?? conversation.id,
+              displayName: currentTitle,
+              avatarUrl: conversation.peer?.avatarUrl,
+            }}
+            size={72}
+          />
+          <Text style={styles.infoTitle}>{currentTitle}</Text>
+          <Text style={styles.infoCaption}>
+            {isGroup
+              ? `${members.length}/${capacity} thành viên · ${
+                  conversation.membership.role === 'owner'
+                    ? 'Bạn là chủ nhóm'
+                    : conversation.membership.role === 'admin'
+                      ? 'Bạn là quản trị viên'
+                      : 'Bạn là thành viên'
+                }`
+              : 'Cuộc trò chuyện riêng'}
+          </Text>
+        </View>
+        {!!notice && (
+          <View style={styles.listSuccessNotice}>
+            <Text style={styles.successNoticeText}>{notice}</Text>
+          </View>
+        )}
+        {!!error && (
+          <View style={styles.listNotice}>
+            <InlineNotice message={error} onRetry={() => void refresh()} />
+          </View>
+        )}
+        {isGroup ? (
+          groupInfoSections.map(([key, title]) => {
+            const expanded = openSection === key;
+            return (
+              <View key={key}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded }}
+                  onPress={() => setOpenSection(expanded ? undefined : key)}
+                  style={({ pressed }) => [
+                    styles.groupInfoToggle,
+                    pressed && styles.infoButtonActive,
+                  ]}
+                >
+                  <Text style={styles.groupInfoLabel}>{title}</Text>
+                  <View
+                    style={expanded && { transform: [{ rotate: '180deg' }] }}
+                  >
+                    <UiGlyph name="chevronDown" size={16} color="#87502b" />
+                  </View>
+                </Pressable>
+                {expanded && sections[key]()}
+              </View>
+            );
+          })
+        ) : (
+          <>
+            {sections.settings()}
+            {sections.members()}
+            {sections.privacy()}
+          </>
         )}
       </ScrollView>
     </View>

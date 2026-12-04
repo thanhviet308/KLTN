@@ -181,3 +181,62 @@
 .conversation-details .invite-friend-results li strong {
   flex: 1;
 }
+.group-info-menu {
+  border: 1px solid #e8dbce;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fffdf9;
+}
+
+.group-info-item + .group-info-item {
+  border-top: 1px solid #eee5db;
+}
+
+.home-shell .group-info-toggle {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 54px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #493628;
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+}
+
+.group-info-toggle svg {
+  color: #945633;
+}
+
+.home-shell .group-info-toggle:is(:hover, [aria-expanded='true']) {
+  background: #faf0e6;
+}
+
+.group-info-toggle:focus-visible {
+  outline: 2px solid #ae5124;
+  outline-offset: -3px;
+}
+
+.group-info-toggle[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+
+.group-info-content:not([hidden]) {
+  padding: 14px clamp(10px, 2vw, 18px);
+}
+
+.group-info-content > .conversation-customization {
+  margin-block: 12px;
+}
+
+.home-shell .group-info-content .conversation-danger-zone {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

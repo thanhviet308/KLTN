@@ -45,6 +45,59 @@ test(
           }),
         );
       const [admin, owner, peer, outsider, late] = users;
+      const {
+        BusinessController,
+      } = require('../dist/modules/business/business.controller');
+      const paymentConfig = {
+        SEPAY_WEBHOOK_KEY: 'fixture',
+        SEPAY_BANK: 'TEST',
+        SEPAY_ACCOUNT: '000123',
+      };
+      const business = new BusinessController(db, {
+        get: (name) => paymentConfig[name],
+      });
+      const month = await business.order(owner, 'monthly');
+      const year = await business.order(owner, 'yearly');
+      assert.equal(month.code, (await business.order(owner, 'monthly')).code);
+      assert.equal(month.amount, 29000);
+      assert.equal(year.amount, 290000);
+      const payment = {
+        id: Date.now(),
+        transferType: 'in',
+        accountNumber: '000123',
+        code: month.code,
+        transferAmount: month.amount,
+      };
+      await assert.rejects(business.receive('invalid', payment));
+      await business.receive('Apikey fixture', {
+        ...payment,
+        transferAmount: 1,
+      });
+      assert.equal((await business.status(owner, month.code)).orderPaid, false);
+      await Promise.all([
+        business.receive('Apikey fixture', payment),
+        business.receive('Apikey fixture', payment),
+      ]);
+      const firstTerm = await business.status(owner, month.code);
+      assert.equal(firstTerm.orderPaid, true);
+      assert.ok(
+        Math.abs(
+          new Date(firstTerm.expiresAt).getTime() - Date.now() - 30 * 86400000,
+        ) < 60000,
+      );
+      assert.equal((await business.status(peer, month.code)).orderPaid, false);
+      await business.receive('Apikey fixture', {
+        ...payment,
+        id: payment.id + 1,
+        code: year.code,
+        transferAmount: year.amount,
+      });
+      const renewed = await business.status(owner, year.code);
+      assert.equal(renewed.orderPaid, true);
+      assert.equal(
+        new Date(renewed.expiresAt) - new Date(firstTerm.expiresAt),
+        365 * 86400000,
+      );
       for (const target of [peer, late])
         await db.getRepository(Friendship).save({
           pairLowId: [owner.id, target.id].sort()[0],

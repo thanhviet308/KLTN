@@ -42,6 +42,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       exception instanceof HttpException &&
       typeof exception.getResponse() === 'object' &&
       [
+        'PAYMENT_UNAVAILABLE',
         'MAIL_NOT_CONFIGURED',
         'MAIL_DELIVERY_FAILED',
         'AUTH_BUSY',

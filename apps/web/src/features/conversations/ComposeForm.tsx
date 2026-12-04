@@ -1,3 +1,4 @@
+import { GROUP_MEMBER_LIMIT } from '../../../../../packages/contracts/src/group-size';
 import { useEffect, useState } from 'react';
 import { Check, Users, X } from 'lucide-react';
 import * as api from '../../lib/api';
@@ -219,7 +220,7 @@ export function ComposeForm({
           </p>
           {type === 'group' && (
             <span className="compose-counter-pill">
-              Đã chọn {chosen.length}/49
+              Đã chọn {chosen.length}/{GROUP_MEMBER_LIMIT - 1}
             </span>
           )}
         </div>
@@ -275,7 +276,9 @@ export function ComposeForm({
                   className="compose-sr-check"
                   name="conversation-peer"
                   checked={isSelected}
-                  disabled={chosen.length >= 49 && !isSelected}
+                  disabled={
+                    chosen.length >= GROUP_MEMBER_LIMIT - 1 && !isSelected
+                  }
                   onChange={() => onToggleChosen(peer.id)}
                 />
                 <span className="peer-avatar">

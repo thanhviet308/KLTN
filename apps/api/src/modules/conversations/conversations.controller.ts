@@ -102,6 +102,11 @@ export class ConversationsController {
     );
   }
 
+  @Post(':id/community')
+  upgradeCommunity(@CurrentUser() user: User, @Param('id', uuid()) id: string) {
+    return this.conversations.upgradeCommunity(user.id, id);
+  }
+
   @Post(':id/invite')
   async invite(@CurrentUser() user: User, @Param('id', uuid()) id: string) {
     const key = await this.conversations.groupInvite(user.id, id);

@@ -1,3 +1,4 @@
+import { BusinessPanel } from './BusinessPanel';
 import { useTransientNotice } from '../../hooks/useTransientNotice';
 import '../../styles/workspace.css';
 import '../../styles/workspace-sand.css';
@@ -89,7 +90,7 @@ export function Home({
   const presence = usePresence(user.id);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileSection, setProfileSection] = useState<
-    'avatar' | 'name' | 'password' | 'details' | null
+    'avatar' | 'name' | 'password' | 'details' | 'business' | null
   >(null);
   function selectProfileSection(section: typeof profileSection) {
     setProfileSection(section);
@@ -578,6 +579,11 @@ export function Home({
                   {(
                     [
                       [
+                        'business',
+                        'PingPong Business',
+                        'Đăng ký hoặc gia hạn theo tháng, năm',
+                      ],
+                      [
                         'avatar',
                         'Ảnh đại diện',
                         'Thay đổi hoặc gỡ ảnh của bạn',
@@ -624,6 +630,7 @@ export function Home({
                   ← Quay lại tài khoản
                 </button>
               )}
+              {profileSection === 'business' && <BusinessPanel />}
               {profileSection === 'avatar' && (
                 <>
                   <h2>Ảnh đại diện</h2>

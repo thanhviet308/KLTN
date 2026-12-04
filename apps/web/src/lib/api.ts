@@ -644,7 +644,13 @@ export function errorMessage(error: unknown) {
       IDEMPOTENCY_CONFLICT:
         'Yêu cầu tạo nhóm đã thay đổi. Hãy kiểm tra thông tin và tạo lại.',
       GROUP_INVITE_INVALID: 'Liên kết đã bị hủy hoặc nhóm không còn tồn tại.',
-      GROUP_MEMBER_LIMIT: 'Nhóm đã đủ giới hạn 50 thành viên.',
+      PAYMENT_UNAVAILABLE:
+        'Thanh toán SePay chưa được cấu hình. Vui lòng quay lại sau.',
+      GROUP_MEMBER_LIMIT: 'Nhóm đã đạt giới hạn thành viên.',
+      BUSINESS_REQUIRED:
+        'Tài khoản dùng để nâng cộng đồng cần có gói Business còn hạn.',
+      COMMUNITY_QUOTA: 'Tài khoản này đã nâng cấp một cộng đồng.',
+      GROUP_TOO_SMALL: 'Nhóm cần đủ 100 thành viên để nâng cấp.',
       OWNER_TRANSFER_REQUIRED: 'Hãy chuyển quyền chủ nhóm trước khi rời nhóm.',
       CALL_ALREADY_OPEN:
         'Hội thoại đang có một cuộc gọi khác. Hãy tiếp tục hoặc kết thúc cuộc gọi đó.',

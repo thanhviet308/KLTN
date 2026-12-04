@@ -12,6 +12,8 @@ import {
   ValidateIf,
 } from 'class-validator';
 
+export const GROUP_MEMBER_LIMIT = 100;
+
 export class CreateConversationDto {
   @IsIn(['direct', 'group'])
   type!: 'direct' | 'group';
@@ -57,7 +59,7 @@ export class CreateConversationDto {
   )
   @IsArray()
   @ArrayMinSize(1)
-  @ArrayMaxSize(49)
+  @ArrayMaxSize(GROUP_MEMBER_LIMIT - 1)
   @ArrayUnique()
   @IsDatabaseId({ each: true })
   memberIds?: string[];

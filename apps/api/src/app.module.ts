@@ -1,3 +1,4 @@
+import { BusinessController } from './modules/business/business.controller';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { resolve } from 'node:path';
@@ -21,6 +22,7 @@ import { AdminModule } from './modules/admin/admin.module';
 import { WorkspaceModule } from './modules/workspace/workspace.module';
 
 @Module({
+  controllers: [BusinessController],
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,

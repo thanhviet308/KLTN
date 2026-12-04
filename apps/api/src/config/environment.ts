@@ -1,4 +1,7 @@
 export interface Environment {
+  SEPAY_BANK?: string;
+  SEPAY_ACCOUNT?: string;
+  SEPAY_WEBHOOK_KEY?: string;
   NODE_ENV: 'development' | 'test' | 'production';
   HOST: string;
   PORT: number;
@@ -190,6 +193,18 @@ export function validateEnvironment(
     HOST: host,
     PORT: port,
     WEB_ORIGIN: origin,
+    SEPAY_BANK:
+      typeof input.SEPAY_BANK === 'string'
+        ? input.SEPAY_BANK.trim()
+        : undefined,
+    SEPAY_ACCOUNT:
+      typeof input.SEPAY_ACCOUNT === 'string'
+        ? input.SEPAY_ACCOUNT.trim()
+        : undefined,
+    SEPAY_WEBHOOK_KEY:
+      typeof input.SEPAY_WEBHOOK_KEY === 'string'
+        ? input.SEPAY_WEBHOOK_KEY.trim()
+        : undefined,
     REALTIME_NATIVE_ORIGIN:
       typeof realtimeNativeOrigin === 'string'
         ? realtimeNativeOrigin

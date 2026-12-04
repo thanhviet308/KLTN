@@ -1,3 +1,4 @@
+import { BusinessPanel } from './BusinessPanel';
 import React, { useState } from 'react';
 import {
   Alert,
@@ -23,7 +24,9 @@ export function AccountScreen({
   onLogout: () => Promise<void>;
   onExpired: () => void;
 }) {
-  const [section, setSection] = useState<'main' | 'name' | 'password'>('main');
+  const [section, setSection] = useState<
+    'main' | 'name' | 'password' | 'business'
+  >('main');
   const [name, setName] = useState(user.displayName);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -80,6 +83,19 @@ export function AccountScreen({
       {section === 'main' ? (
         <>
           <View style={styles.accountOptionsStack}>
+            <Pressable
+              accessibilityRole="button"
+              style={styles.accountOptionCard}
+              onPress={() => setSection('business')}
+            >
+              <View style={styles.settingText}>
+                <Text style={styles.settingTitle}>PingPong Business</Text>
+                <Text style={styles.settingCaption}>
+                  Đăng ký hoặc gia hạn theo tháng, năm
+                </Text>
+              </View>
+              <Text style={styles.accountOptionArrow}>→</Text>
+            </Pressable>
             <Pressable
               disabled={busy}
               onPress={() =>
@@ -225,7 +241,9 @@ export function AccountScreen({
           >
             <Text style={styles.backLinkText}>‹ Quay lại tài khoản</Text>
           </Pressable>
-          {section === 'name' ? (
+          {section === 'business' ? (
+            <BusinessPanel />
+          ) : section === 'name' ? (
             <>
               <Text style={styles.formTitle}>Tên hiển thị</Text>
               <Text style={styles.fieldLabel}>Tên mới</Text>

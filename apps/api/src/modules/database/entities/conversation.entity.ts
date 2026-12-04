@@ -38,6 +38,13 @@ import { User } from './user.entity';
 })
 export class Conversation {
   @Column({
+    name: 'business_sponsor',
+    type: 'uniqueidentifier',
+    nullable: true,
+  })
+  businessSponsor!: string | null;
+
+  @Column({
     name: 'invite_key',
     type: 'uniqueidentifier',
     nullable: true,

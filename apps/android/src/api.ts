@@ -24,6 +24,7 @@ export interface Session {
 }
 
 export interface Conversation {
+  memberLimit?: number;
   id: string;
   type: 'direct' | 'group';
   title: string | null;
@@ -493,6 +494,13 @@ export function errorMessage(error: unknown) {
     AI_INPUT_EMPTY: 'Chưa có nội dung văn bản để xử lý.',
     AI_INPUT_TOO_LARGE: 'Nội dung quá dài. Hãy chọn ít tin nhắn hơn.',
     AI_BUSY: 'AI đang xử lý yêu cầu khác. Vui lòng thử lại sau.',
+    PAYMENT_UNAVAILABLE:
+      'Thanh toán SePay chưa được cấu hình. Vui lòng quay lại sau.',
+    GROUP_MEMBER_LIMIT: 'Nhóm đã đạt giới hạn thành viên.',
+    BUSINESS_REQUIRED:
+      'Tài khoản dùng để nâng cộng đồng cần có gói Business còn hạn.',
+    COMMUNITY_QUOTA: 'Tài khoản này đã nâng cấp một cộng đồng.',
+    GROUP_TOO_SMALL: 'Nhóm cần đủ 100 thành viên để nâng cấp.',
     AI_QUOTA_EXCEEDED:
       'Bạn đã dùng hết 20 lượt AI trong giờ này. Vui lòng thử lại sau.',
     AI_PROVIDER_LIMIT:

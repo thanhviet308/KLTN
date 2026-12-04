@@ -17,12 +17,14 @@ import { pageResult } from '../../common/page.dto';
 import type { PageDto } from '../../common/page.dto';
 import { publicUserView } from '../users/user-view';
 import { RealtimeEvents } from '../realtime/realtime-events.module';
-import type { CreateConversationDto } from './conversations.dto';
+import {
+  GROUP_MEMBER_LIMIT,
+  type CreateConversationDto,
+} from './conversations.dto';
 
 function fail(status: number, code: string, message: string): never {
   throw new HttpException({ code, message }, status);
 }
-const GROUP_LIMIT = 50;
 
 @Injectable()
 export class ConversationsService {
@@ -37,6 +39,7 @@ export class ConversationsService {
     return {
       id: conversation.id,
       type: conversation.type,
+      memberLimit: conversation.businessSponsor ? 1000 : GROUP_MEMBER_LIMIT,
       title: conversation.title,
       background: conversation.background ?? 'default',
       nicknames: conversation.nicknames ?? {},
@@ -822,6 +825,51 @@ export class ConversationsService {
     });
   }
 
+  async upgradeCommunity(actorId: string, id: string) {
+    return this.db.transaction(async (manager) => {
+      const { conversation, member } = await this.requireAccess(
+        manager,
+        id,
+        actorId,
+        true,
+      );
+      this.requireGroup(conversation);
+      if (member.role !== 'owner')
+        fail(403, 'CONVERSATION_FORBIDDEN', 'Owner required');
+      if (conversation.businessSponsor)
+        return { conversation: this.view(conversation, member) };
+      if (
+        (await manager
+          .getRepository(ConversationMemberPeriod)
+          .countBy({ conversationId: id, leftAt: IsNull() })) <
+        GROUP_MEMBER_LIMIT
+      )
+        fail(409, 'GROUP_TOO_SMALL', 'Group needs 100 members');
+      await manager.query(
+        'SELECT id FROM users WITH (UPDLOCK,HOLDLOCK) WHERE id=@0',
+        [actorId],
+      );
+      await this.requireBusiness(manager, actorId);
+      const repo = manager.getRepository(Conversation);
+      if (
+        await repo.existsBy({ businessSponsor: actorId, deletedAt: IsNull() })
+      )
+        fail(409, 'COMMUNITY_QUOTA', 'One community per account');
+      await repo.update(id, { businessSponsor: actorId });
+      conversation.businessSponsor = actorId;
+      return { conversation: this.view(conversation, member) };
+    });
+  }
+
+  private async requireBusiness(manager: EntityManager, userId: string) {
+    const rows = await manager.query(
+      'SELECT TOP 1 code FROM business_orders WHERE user_id=@0 AND active_until>SYSUTCDATETIME()',
+      [userId],
+    );
+    if (!rows.length)
+      fail(403, 'BUSINESS_REQUIRED', 'Active Business term required');
+  }
+
   async groupInvite(actorId: string, id: string, rotate = false) {
     return this.db.transaction(async (manager) => {
       const { conversation, member } = await this.requireAccess(
@@ -899,11 +947,19 @@ export class ConversationsService {
           ).role,
         },
       };
-    if (
-      (await periods.countBy({ conversationId: id, leftAt: IsNull() })) >=
-      GROUP_LIMIT
-    )
-      fail(409, 'GROUP_MEMBER_LIMIT', 'Group supports at most 50 members');
+    const capacity = conversation.businessSponsor ? 1000 : GROUP_MEMBER_LIMIT;
+    const memberCount = await periods.countBy({
+      conversationId: id,
+      leftAt: IsNull(),
+    });
+    if (conversation.businessSponsor && memberCount >= GROUP_MEMBER_LIMIT)
+      await this.requireBusiness(manager, conversation.businessSponsor);
+    if (memberCount >= capacity)
+      fail(
+        409,
+        'GROUP_MEMBER_LIMIT',
+        `Group supports at most ${capacity} members`,
+      );
     await this.activeUsers(manager, actorId ? [actorId, userId] : [userId]);
     if (actorId) await this.requireFriends(manager, actorId, [userId]);
     const joined = await this.join(manager, conversation, userId, 'member');
