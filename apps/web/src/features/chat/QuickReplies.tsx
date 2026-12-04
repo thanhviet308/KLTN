@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { Plus, Trash2, X, Zap } from 'lucide-react';
 import './quick-replies.css';
 
@@ -115,12 +122,36 @@ export function QuickRepliesManager({
   const [shortcut, setShortcut] = useState('');
   const [content, setContent] = useState('');
   const [formError, setFormError] = useState('');
-  const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{ bottom: number; right: number }>({
+    bottom: 72,
+    right: 20,
+  });
+
+  const syncPosition = useCallback(() => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setCoords({
+      bottom: Math.max(12, Math.round(window.innerHeight - rect.top + 10)),
+      right: Math.max(12, Math.round(window.innerWidth - rect.right)),
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    syncPosition();
+  }, [open, syncPosition]);
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!wrapRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        !triggerRef.current?.contains(target) &&
+        !popoverRef.current?.contains(target)
+      ) {
         setOpen(false);
       }
     };
@@ -129,17 +160,22 @@ export function QuickRepliesManager({
     };
     document.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', syncPosition);
+    window.addEventListener('scroll', syncPosition, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', syncPosition);
+      window.removeEventListener('scroll', syncPosition, true);
     };
-  }, [open]);
+  }, [open, syncPosition]);
 
   const atCapacity = templates.length >= limit;
 
   return (
-    <div className="quick-replies-wrap" ref={wrapRef}>
+    <div className="quick-replies-wrap">
       <button
+        ref={triggerRef}
         type="button"
         className={`composer-emoji quick-replies-trigger${open ? ' is-open' : ''}`}
         disabled={disabled}
@@ -154,133 +190,138 @@ export function QuickRepliesManager({
         <Zap size={18} aria-hidden="true" />
       </button>
 
-      {open && !disabled && (
-        <div
-          className="quick-replies-popover"
-          role="dialog"
-          aria-label="Quản lý tin nhắn nhanh"
-        >
-          <div className="quick-replies-head">
-            <div>
-              <strong>Tin nhắn nhanh</strong>
-              <span className="quick-replies-quota">
-                {templates.length}/{limit} mẫu
-              </span>
-            </div>
-            <div className="quick-replies-head-actions">
-              <button
-                type="button"
-                className="quick-replies-add-toggle"
-                onClick={() => {
-                  setAdding((prev) => !prev);
-                  setFormError('');
-                }}
-              >
-                <Plus size={14} aria-hidden="true" />
-                <span>{adding ? 'Đóng' : 'Thêm mẫu'}</span>
-              </button>
-              <button
-                type="button"
-                className="quick-replies-icon-btn"
-                aria-label="Đóng tin nhắn nhanh"
-                onClick={() => setOpen(false)}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-
-          {adding && (
-            <div className="quick-replies-form">
-              <div className="quick-replies-shortcut-field">
-                <span>/</span>
-                <input
-                  value={shortcut}
-                  maxLength={24}
-                  placeholder="phimtat (vd: stk, noiquy)"
-                  aria-label="Phím tắt tin nhắn nhanh"
-                  onChange={(e) => setShortcut(e.target.value)}
-                />
+      {open &&
+        !disabled &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            className="quick-replies-popover"
+            style={{ bottom: `${coords.bottom}px`, right: `${coords.right}px` }}
+            role="dialog"
+            aria-label="Quản lý tin nhắn nhanh"
+          >
+            <div className="quick-replies-head">
+              <div>
+                <strong>Tin nhắn nhanh</strong>
+                <span className="quick-replies-quota">
+                  {templates.length}/{limit} mẫu
+                </span>
               </div>
-              <textarea
-                rows={2}
-                maxLength={1000}
-                value={content}
-                placeholder="Nội dung mẫu câu sẽ chèn vào khung chat…"
-                aria-label="Nội dung tin nhắn nhanh"
-                onChange={(e) => setContent(e.target.value)}
-              />
-              {formError && (
-                <p className="quick-replies-error" role="alert">
-                  {formError}
-                </p>
-              )}
-              <button
-                type="button"
-                className="quick-replies-save-btn"
-                onClick={() => {
-                  const err = onAdd(shortcut, content);
-                  if (err) {
-                    setFormError(err);
-                    return;
-                  }
-                  setShortcut('');
-                  setContent('');
-                  setFormError('');
-                  setAdding(false);
-                }}
-              >
-                Lưu mẫu tin nhắn
-              </button>
+              <div className="quick-replies-head-actions">
+                <button
+                  type="button"
+                  className="quick-replies-add-toggle"
+                  onClick={() => {
+                    setAdding((prev) => !prev);
+                    setFormError('');
+                  }}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  <span>{adding ? 'Đóng' : 'Thêm mẫu'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="quick-replies-icon-btn"
+                  aria-label="Đóng tin nhắn nhanh"
+                  onClick={() => setOpen(false)}
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </div>
             </div>
-          )}
 
-          {atCapacity && !adding && limit < 50 && (
-            <p className="quick-replies-upsell">
-              Đã dùng tối đa {limit} mẫu của gói hiện tại. Nâng cấp{' '}
-              <strong>PingPong Business</strong> để lưu tới 50 mẫu câu.
+            {adding && (
+              <div className="quick-replies-form">
+                <div className="quick-replies-shortcut-field">
+                  <span>/</span>
+                  <input
+                    value={shortcut}
+                    maxLength={24}
+                    placeholder="phimtat (vd: stk, noiquy)"
+                    aria-label="Phím tắt tin nhắn nhanh"
+                    onChange={(e) => setShortcut(e.target.value)}
+                  />
+                </div>
+                <textarea
+                  rows={2}
+                  maxLength={1000}
+                  value={content}
+                  placeholder="Nội dung mẫu câu sẽ chèn vào khung chat…"
+                  aria-label="Nội dung tin nhắn nhanh"
+                  onChange={(e) => setContent(e.target.value)}
+                />
+                {formError && (
+                  <p className="quick-replies-error" role="alert">
+                    {formError}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="quick-replies-save-btn"
+                  onClick={() => {
+                    const err = onAdd(shortcut, content);
+                    if (err) {
+                      setFormError(err);
+                      return;
+                    }
+                    setShortcut('');
+                    setContent('');
+                    setFormError('');
+                    setAdding(false);
+                  }}
+                >
+                  Lưu mẫu tin nhắn
+                </button>
+              </div>
+            )}
+
+            {atCapacity && !adding && limit < 50 && (
+              <p className="quick-replies-upsell">
+                Đã dùng tối đa {limit} mẫu của gói hiện tại. Nâng cấp{' '}
+                <strong>PingPong Business</strong> để lưu tới 50 mẫu câu.
+              </p>
+            )}
+
+            {!templates.length ? (
+              <p className="quick-replies-empty">
+                Chưa có mẫu tin nhắn nhanh nào. Bấm <strong>Thêm mẫu</strong> để
+                tạo phím tắt <code>/</code> khi trò chuyện.
+              </p>
+            ) : (
+              <ul className="quick-replies-list">
+                {templates.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className="quick-replies-item"
+                      onClick={() => {
+                        onPick(item.body);
+                        setOpen(false);
+                      }}
+                    >
+                      <code>/{item.shortcut}</code>
+                      <span>{item.body}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="quick-replies-delete"
+                      aria-label={`Xóa mẫu /${item.shortcut}`}
+                      title="Xóa mẫu"
+                      onClick={() => onRemove(item.id)}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <p className="quick-replies-tip">
+              Mẹo: gõ <code>/</code> ở đầu ô nhập tin nhắn để gọi nhanh mẫu câu.
             </p>
-          )}
-
-          {!templates.length ? (
-            <p className="quick-replies-empty">
-              Chưa có mẫu tin nhắn nhanh nào. Bấm <strong>Thêm mẫu</strong> để
-              tạo phím tắt <code>/</code> khi trò chuyện.
-            </p>
-          ) : (
-            <ul className="quick-replies-list">
-              {templates.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className="quick-replies-item"
-                    onClick={() => {
-                      onPick(item.body);
-                      setOpen(false);
-                    }}
-                  >
-                    <code>/{item.shortcut}</code>
-                    <span>{item.body}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="quick-replies-delete"
-                    aria-label={`Xóa mẫu /${item.shortcut}`}
-                    title="Xóa mẫu"
-                    onClick={() => onRemove(item.id)}
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <p className="quick-replies-tip">
-            Mẹo: gõ <code>/</code> ở đầu ô nhập tin nhắn để gọi nhanh mẫu câu.
-          </p>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

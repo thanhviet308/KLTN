@@ -1,12 +1,19 @@
 import { normalizeNameSearch } from '../../lib/normalize-name-search';
 import { PinnedMessages } from './PinnedMessages';
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { FileText, X } from 'lucide-react';
 import { type Socket } from 'socket.io-client';
 import * as api from '../../lib/api';
 import { acquireChatSocket } from '../../lib/realtime';
 import { UiIcon } from '../../components/UiIcon';
 import { Avatar } from '../../components/Avatar';
 import { MediaTools, type MediaDraft } from './ChatMedia';
+import {
+  classifyChatUpload,
+  extractPastedFiles,
+  MAX_CHAT_FILE_BYTES,
+  prepareChatUploadFile,
+} from './image-upload';
 import { MessageBubble, type Translation } from './MessageBubble';
 import type { CallSummaryState } from './CallSummaryNote';
 import { EmojiPicker } from './EmojiPicker';
@@ -91,6 +98,19 @@ function findMentionTrigger(
   const query = match[1] ?? '';
   const start = caret - query.length - 1;
   return { start, end: caret, query };
+}
+
+interface StagedAttachment {
+  id: string;
+  file: File;
+  type: 'image' | 'file';
+  previewUrl: string | null;
+}
+
+function formatFileSizeShort(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function Chat({
@@ -398,6 +418,94 @@ export function Chat({
   const [connectionCode, setConnectionCode] = useState('');
   const connectionDelayed = useConnectionDelayed(connected);
   const [unavailable, setUnavailable] = useState(false);
+  const [stagedFiles, setStagedFiles] = useState<StagedAttachment[]>([]);
+  const stagedFilesRef = useRef<StagedAttachment[]>([]);
+  stagedFilesRef.current = stagedFiles;
+  const maxUploadBytes = Math.max(MAX_CHAT_FILE_BYTES, maxFileMb * 1024 * 1024);
+  const uploadSizeHint = `Chọn tệp có dung lượng từ 1 byte đến ${maxFileMb} MB${maxFileMb < 50 ? ' (nâng cấp Business để gửi tới 50 MB)' : ''}.`;
+  function revokeStagedList(items: readonly StagedAttachment[]) {
+    for (const item of items) {
+      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    }
+  }
+  function clearStagedFiles() {
+    if (stagedFilesRef.current.length === 0) return;
+    revokeStagedList(stagedFilesRef.current);
+    stagedFilesRef.current = [];
+    setStagedFiles([]);
+  }
+  function removeStagedFile(id: string) {
+    setStagedFiles((previous) => {
+      const removed = previous.find((item) => item.id === id);
+      if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+      return previous.filter((item) => item.id !== id);
+    });
+  }
+  function stageAttachments(files: File[]) {
+    if (unavailable || !active || files.length === 0) return;
+    const accepted: StagedAttachment[] = [];
+    for (const file of files) {
+      if (stagedFilesRef.current.length + accepted.length >= 8) {
+        setError('Tối đa 8 tệp đính kèm mỗi lần gửi.');
+        break;
+      }
+      const uploadType = classifyChatUpload(file);
+      if (
+        file.size === 0 ||
+        (uploadType !== 'image' && file.size > maxUploadBytes)
+      ) {
+        setError(uploadSizeHint);
+        continue;
+      }
+      const previewUrl =
+        uploadType === 'image' && typeof URL.createObjectURL === 'function'
+          ? URL.createObjectURL(file)
+          : null;
+      accepted.push({
+        id: crypto.randomUUID(),
+        file,
+        type: uploadType,
+        previewUrl,
+      });
+    }
+    if (accepted.length > 0) {
+      setError('');
+      setStagedFiles((previous) => [...previous, ...accepted]);
+      composer.current?.focus();
+    }
+  }
+  const stageAttachmentsRef = useRef(stageAttachments);
+  stageAttachmentsRef.current = stageAttachments;
+  useEffect(() => {
+    clearStagedFiles();
+  }, [conversationId]);
+  useEffect(() => {
+    return () => {
+      revokeStagedList(stagedFilesRef.current);
+    };
+  }, []);
+  useEffect(() => {
+    if (!active || unavailable) return;
+    const onWindowPaste = (event: ClipboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        target !== composer.current &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const files = extractPastedFiles(event.clipboardData);
+      if (files.length === 0) return;
+      event.preventDefault();
+      stageAttachmentsRef.current(files);
+    };
+    window.addEventListener('paste', onWindowPaste);
+    return () => window.removeEventListener('paste', onWindowPaste);
+  }, [active, unavailable]);
   const [typing, setTyping] = useState<Record<string, number>>({});
   const [receipts, setReceipts] = useState<
     Record<string, Record<string, Receipt>>
@@ -1074,8 +1182,35 @@ export function Chat({
       sending.current.delete(draft.clientMessageId);
     }
   }
+  async function sendStagedAttachments(items: StagedAttachment[]) {
+    for (const item of items) {
+      try {
+        let uploadFile = item.file;
+        let uploadType: 'image' | 'file' = item.type;
+        if (item.type === 'image') {
+          const prepared = await prepareChatUploadFile(item.file);
+          if (prepared.file.size === 0 || prepared.file.size > maxUploadBytes) {
+            if (alive.current) setError(uploadSizeHint);
+            continue;
+          }
+          uploadFile = prepared.file;
+          uploadType = prepared.type;
+        }
+        await send({
+          clientMessageId: crypto.randomUUID(),
+          body: uploadFile.name || 'Tệp',
+          media: { file: uploadFile, type: uploadType },
+          status: 'sending',
+        });
+      } catch (e) {
+        if (alive.current) setError(api.errorMessage(e));
+      }
+    }
+  }
   function submit() {
-    if (!body.trim()) {
+    const queuedFiles = stagedFilesRef.current;
+    const hasText = Boolean(body.trim());
+    if (!hasText && queuedFiles.length === 0) {
       setError('Vui lòng nhập nội dung tin nhắn.');
       return;
     }
@@ -1096,6 +1231,15 @@ export function Chat({
               : `Bạn đã trả lời ${names(original.senderId)}`,
         }
       : undefined;
+    if (queuedFiles.length > 0) {
+      clearStagedFiles();
+      void sendStagedAttachments(queuedFiles);
+    }
+    setError('');
+    if (!hasText) {
+      if (replyTo) setReplyTo(undefined);
+      return;
+    }
     const draft: Draft = {
       clientMessageId: crypto.randomUUID(),
       body,
@@ -1108,7 +1252,6 @@ export function Chat({
     setMentions([]);
     setMentionQuery(null);
     setReplyTo(undefined);
-    setError('');
     updateTyping(false);
     void send(draft);
   }
@@ -1593,7 +1736,56 @@ export function Chat({
           onCancel={() => setReplyTo(undefined)}
         />
       )}
-      <div className={`chat-composer-bar${body.trim() ? ' has-draft' : ''}`}>
+      {stagedFiles.length > 0 && (
+        <div
+          className="pasted-attachments-bar"
+          role="region"
+          aria-label="Tệp đính kèm chuẩn bị gửi"
+        >
+          {stagedFiles.map((item) => (
+            <div
+              key={item.id}
+              className={`pasted-attachment-item${item.type === 'image' ? ' is-image' : ' is-file'}`}
+              title={`${item.file.name} (${formatFileSizeShort(item.file.size)})`}
+            >
+              {item.previewUrl ? (
+                <img src={item.previewUrl} alt={item.file.name} />
+              ) : (
+                <div className="pasted-attachment-file">
+                  <FileText size={16} aria-hidden="true" />
+                  <div>
+                    <strong>{item.file.name}</strong>
+                    <small>{formatFileSizeShort(item.file.size)}</small>
+                  </div>
+                </div>
+              )}
+              <button
+                type="button"
+                className="pasted-attachment-remove"
+                aria-label={`Gỡ ${item.file.name}`}
+                onClick={() => removeStagedFile(item.id)}
+              >
+                <X size={12} strokeWidth={2.6} aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div
+        className={`chat-composer-bar${body.trim() || stagedFiles.length > 0 ? ' has-draft' : ''}`}
+        onDragOver={(e) => {
+          if (e.dataTransfer?.types?.includes('Files')) {
+            e.preventDefault();
+          }
+        }}
+        onDrop={(e) => {
+          const files = extractPastedFiles(e.dataTransfer);
+          if (files.length > 0) {
+            e.preventDefault();
+            stageAttachments(files);
+          }
+        }}
+      >
         <MediaTools
           disabled={unavailable || !active}
           maxFileMb={maxFileMb}
@@ -1698,11 +1890,23 @@ export function Chat({
           <textarea
             ref={composer}
             aria-label="Nội dung tin nhắn"
-            placeholder="Nhập tin nhắn…"
+            placeholder={
+              stagedFiles.length > 0
+                ? 'Thêm lời nhắn hoặc nhấn Enter để gửi…'
+                : 'Nhập tin nhắn…'
+            }
             value={body}
             disabled={unavailable}
             maxLength={10000}
             rows={1}
+            onPaste={(e) => {
+              const files = extractPastedFiles(e.clipboardData);
+              if (files.length > 0) {
+                e.preventDefault();
+                e.stopPropagation();
+                stageAttachments(files);
+              }
+            }}
             onChange={(e) => {
               const nextValue = e.target.value;
               setBody(nextValue);
@@ -1779,6 +1983,15 @@ export function Chat({
                 return;
               }
               if (
+                e.key === 'Escape' &&
+                !body &&
+                stagedFilesRef.current.length > 0
+              ) {
+                e.preventDefault();
+                clearStagedFiles();
+                return;
+              }
+              if (
                 e.key === 'Enter' &&
                 !e.shiftKey &&
                 !e.nativeEvent.isComposing
@@ -1820,19 +2033,30 @@ export function Chat({
           <button
             className="secondary accept"
             disabled={unavailable}
-            type={body.trim() ? 'submit' : 'button'}
+            type={body.trim() || stagedFiles.length > 0 ? 'submit' : 'button'}
             onClick={() => {
-              if (!body.trim())
+              if (!body.trim() && stagedFiles.length === 0)
                 void send({
                   clientMessageId: crypto.randomUUID(),
                   body: '👍',
                   status: 'sending',
                 });
             }}
-            aria-label={body.trim() ? 'Gửi tin nhắn' : 'Gửi lượt thích'}
-            title={body.trim() ? 'Gửi tin nhắn' : 'Gửi lượt thích'}
+            aria-label={
+              body.trim() || stagedFiles.length > 0
+                ? 'Gửi tin nhắn'
+                : 'Gửi lượt thích'
+            }
+            title={
+              body.trim() || stagedFiles.length > 0
+                ? 'Gửi tin nhắn'
+                : 'Gửi lượt thích'
+            }
           >
-            <UiIcon name={body.trim() ? 'send' : 'like'} size={24} />
+            <UiIcon
+              name={body.trim() || stagedFiles.length > 0 ? 'send' : 'like'}
+              size={24}
+            />
           </button>
         </form>
         {emojiOpen && (

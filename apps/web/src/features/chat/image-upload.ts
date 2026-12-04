@@ -6,8 +6,9 @@ const DECODE_TIMEOUT_MS = 10_000;
 
 export type ChatUploadType = 'image' | 'file';
 
-const SUPPORTED_IMAGE_MIME = /^image\/(png|jpe?g|webp)$/;
-const SUPPORTED_IMAGE_EXT = /\.(png|jpe?g|webp)$/i;
+const SUPPORTED_IMAGE_MIME = /^image\/(png|jpe?g|webp|bmp)$/;
+const SUPPORTED_IMAGE_EXT = /\.(png|jpe?g|webp|bmp)$/i;
+const GENERIC_CLIPBOARD_NAME = /^(image(\.(png|jpe?g|webp|bmp|gif))?|blob)$/i;
 const OUTPUT_QUALITIES = [0.85, 0.72, 0.58] as const;
 
 type DecodedSource = {
@@ -90,6 +91,73 @@ export function buildOptimizedImageName(
     .replace(/\.[a-z0-9]{1,8}$/i, '');
   const base = (cleaned || 'image').slice(0, 255 - ext.length);
   return `${base}${ext}`;
+}
+
+function extFromMime(mime: string): string {
+  switch (mime) {
+    case 'image/png':
+      return '.png';
+    case 'image/jpeg':
+    case 'image/jpg':
+      return '.jpg';
+    case 'image/webp':
+      return '.webp';
+    case 'image/bmp':
+      return '.bmp';
+    case 'image/gif':
+      return '.gif';
+    default:
+      return '';
+  }
+}
+
+/**
+ * Extracts image or generic file attachments from a clipboard/drag `DataTransfer`,
+ * normalizing generic screenshot filenames (e.g. `image.png`) into distinct names.
+ */
+export function extractPastedFiles(
+  dataTransfer:
+    | {
+        items?: ArrayLike<Pick<DataTransferItem, 'kind' | 'getAsFile'>> | null;
+        files?: ArrayLike<File> | null;
+      }
+    | null
+    | undefined,
+  now = Date.now(),
+): File[] {
+  if (!dataTransfer) return [];
+  const raw: File[] = [];
+  if (dataTransfer.items) {
+    for (let i = 0; i < dataTransfer.items.length; i++) {
+      const item = dataTransfer.items[i];
+      if (item?.kind === 'file') {
+        const file = item.getAsFile();
+        if (file) raw.push(file);
+      }
+    }
+  }
+  if (raw.length === 0 && dataTransfer.files) {
+    for (let i = 0; i < dataTransfer.files.length; i++) {
+      const file = dataTransfer.files[i];
+      if (file) raw.push(file);
+    }
+  }
+  return raw.map((file, index) => {
+    const trimmed = file.name.trim();
+    if (trimmed && !GENERIC_CLIPBOARD_NAME.test(trimmed)) {
+      return file;
+    }
+    const mime = file.type.trim().toLowerCase().split(';')[0] ?? '';
+    const ext =
+      extFromMime(mime) ||
+      (/\.[a-z0-9]{1,8}$/i.exec(trimmed)?.[0].toLowerCase() ?? '.bin');
+    const prefix = mime.startsWith('image/') ? 'anh-dan' : 'tep-dan';
+    const nextName = `${prefix}-${now}-${index + 1}${ext}`;
+    return new File([file], nextName, {
+      type: file.type,
+      lastModified: file.lastModified || now,
+    });
+  });
 }
 
 async function decodeImage(file: File): Promise<DecodedSource | null> {
@@ -191,13 +259,15 @@ export async function prepareChatUploadFile(
   let canvas: HTMLCanvasElement;
   try {
     target = fitImageDimensions(decoded.width, decoded.height, MAX_IMAGE_EDGE);
+    const mime = file.type.trim().toLowerCase().split(';')[0] ?? '';
+    const isBmp = mime === 'image/bmp' || /\.bmp$/i.test(file.name);
     const needsResize =
       target.width < decoded.width || target.height < decoded.height;
     const needsCompress = file.size > TARGET_IMAGE_UPLOAD_BYTES;
     if (
       target.width === 0 ||
       target.height === 0 ||
-      (!needsResize && !needsCompress)
+      (!needsResize && !needsCompress && !isBmp)
     ) {
       return { file, type };
     }
@@ -240,7 +310,11 @@ export async function prepareChatUploadFile(
 
   if (!bestBlob) return { file, type };
 
+  const isBmp =
+    (file.type.trim().toLowerCase().split(';')[0] ?? '') === 'image/bmp' ||
+    /\.bmp$/i.test(file.name);
   const mustReplace =
+    isBmp ||
     target.width < decoded.width ||
     target.height < decoded.height ||
     file.size > MAX_CHAT_FILE_BYTES;

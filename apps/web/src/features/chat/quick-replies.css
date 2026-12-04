@@ -5,25 +5,28 @@
   align-items: center;
 }
 
+.home-shell
+  .chat-composer-bar
+  .message-composer
+  button.quick-replies-trigger.is-open,
 .quick-replies-trigger.is-open {
   background: #f6e7d8;
   color: #b75020;
 }
 
 .quick-replies-popover {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 12px);
-  z-index: 35;
-  width: min(350px, calc(100vw - 28px));
+  position: fixed;
+  z-index: 1200;
+  width: min(360px, calc(100vw - 24px));
   padding: 14px;
   border-radius: 18px;
   background: #fffdf9;
   border: 1px solid #e5d7c6;
-  box-shadow: 0 16px 36px rgba(45, 29, 17, 0.16);
+  box-shadow: 0 18px 42px rgba(45, 29, 17, 0.2);
   display: flex;
   flex-direction: column;
   gap: 10px;
+  color: #2d1d11;
 }
 
 .quick-replies-head {

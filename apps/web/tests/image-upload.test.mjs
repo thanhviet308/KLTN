@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   buildOptimizedImageName,
   classifyChatUpload,
+  extractPastedFiles,
   fitImageDimensions,
   prepareChatUploadFile,
 } from '../src/features/chat/image-upload.ts';
@@ -89,4 +90,31 @@ test('prepareChatUploadFile falls back safely when canvas APIs are unavailable',
   const result = await prepareChatUploadFile(file);
   assert.equal(result.type, 'image');
   assert.equal(result.file, file);
+});
+
+test('extractPastedFiles reads clipboard items, renames generic screenshots, and preserves real filenames', () => {
+  const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'image.png', {
+    type: 'image/png',
+  });
+  const docFile = new File([new Uint8Array([37, 80, 68, 70])], 'report.pdf', {
+    type: 'application/pdf',
+  });
+  const pasted = extractPastedFiles(
+    {
+      items: [
+        { kind: 'string', getAsFile: () => null },
+        { kind: 'file', getAsFile: () => pngFile },
+        { kind: 'file', getAsFile: () => docFile },
+      ],
+    },
+    1700000000000,
+  );
+  assert.equal(pasted.length, 2);
+  assert.equal(pasted[0].name, 'anh-dan-1700000000000-1.png');
+  assert.equal(pasted[0].type, 'image/png');
+  assert.equal(pasted[1].name, 'report.pdf');
+  assert.equal(
+    classifyChatUpload({ name: 'clip.bmp', type: 'image/bmp' }),
+    'image',
+  );
 });
