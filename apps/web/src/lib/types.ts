@@ -3,6 +3,8 @@ export interface Peer {
   avatarUrl?: string | null;
   id: string;
   displayName: string;
+  isBusiness?: boolean;
+  businessTier?: 'lite' | 'pro';
   friendshipStatus?: 'none' | 'friends' | 'incoming' | 'outgoing';
 }
 

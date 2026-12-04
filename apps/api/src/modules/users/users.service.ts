@@ -12,6 +12,10 @@ import { Friendship } from '../database/entities/friendship.entity';
 import type { EntityManager, Repository } from 'typeorm';
 import { User } from '../database/entities/user.entity';
 import { publicUserView, userView } from './user-view';
+import {
+  activeBusinessTier,
+  activeBusinessTiers,
+} from '../business/business-access';
 import type { SearchUsersDto, UpdateProfileDto } from './users.dto';
 import { pageResult } from '../../common/page.dto';
 import sharp from 'sharp';
@@ -81,7 +85,9 @@ export class UsersService {
         user.avatarKey = null;
       }
       await manager.getRepository(User).save(user);
-      return { user: userView(user) };
+      return {
+        user: userView(user, await activeBusinessTier(manager, user.id)),
+      };
     });
   }
   async avatar(version: string) {
@@ -167,9 +173,14 @@ export class UsersService {
     });
   }
 
-  getCurrentProfile(user: User) {
-    // The guard already fetched the current user; do not query it twice.
-    return { user: userView(user) };
+  async getCurrentProfile(user: User) {
+    // The guard already fetched the current user; only check active Business term.
+    return {
+      user: userView(
+        user,
+        await activeBusinessTier(this.users.manager, user.id),
+      ),
+    };
   }
 
   async updateProfile(id: string, input: UpdateProfileDto) {
@@ -180,7 +191,12 @@ export class UsersService {
       if (!user || user.status !== 'active')
         throw new UnauthorizedException('Account is inactive');
       user.displayName = input.displayName;
-      return { user: userView(await manager.getRepository(User).save(user)) };
+      return {
+        user: userView(
+          await manager.getRepository(User).save(user),
+          await activeBusinessTier(manager, user.id),
+        ),
+      };
     });
   }
 
@@ -199,8 +215,15 @@ export class UsersService {
       .take(input.limit + 1);
     if (input.cursor)
       query.andWhere('user.id > :cursor', { cursor: input.cursor });
+    const rows = await query.getMany();
+    const businessTiers = await activeBusinessTiers(
+      this.users.manager,
+      rows.map((user) => user.id),
+    );
     const page = pageResult(
-      (await query.getMany()).map(publicUserView),
+      rows.map((user) =>
+        publicUserView(user, businessTiers.get(user.id.toLowerCase()) ?? null),
+      ),
       input.limit,
     );
     const ids = page.items.map((user) => user.id);

@@ -160,8 +160,8 @@ export class MessagesController {
     @Req() request: Request,
   ) {
     id = id.toLowerCase();
-    await this.messages.authorizeUpload(user.id, id);
-    const media = await this.files.receive(request, input);
+    const { maxFileBytes } = await this.messages.authorizeUpload(user.id, id);
+    const media = await this.files.receive(request, input, maxFileBytes);
     try {
       const result = await this.messages.send(
         user.id,

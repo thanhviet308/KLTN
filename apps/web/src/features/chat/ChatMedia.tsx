@@ -35,12 +35,14 @@ export interface MediaDraft {
 
 export function MediaTools({
   disabled,
+  maxFileMb = 10,
   hasOpenGame,
   onOpenGame,
   onSend,
   onError,
 }: {
   disabled: boolean;
+  maxFileMb?: number;
   hasOpenGame?: boolean;
   onOpenGame?: () => void;
   onSend: (draft: MediaDraft) => Promise<void>;
@@ -127,17 +129,15 @@ export function MediaTools({
     setManualLocation(false);
     setLocationOpen(false);
   }, [disabled]);
+  const maxBytes = Math.max(MAX_CHAT_FILE_BYTES, maxFileMb * 1024 * 1024);
+  const sizeHint = `Chọn tệp có dung lượng từ 1 byte đến ${maxFileMb} MB${maxFileMb < 50 ? ' (nâng cấp Business để gửi tới 50 MB)' : ''}.`;
   const send = async (draft: MediaDraft) => {
     if (draft.file && draft.file.size === 0) {
-      onError('Chọn tệp có dung lượng từ 1 byte đến 10 MB.');
+      onError(sizeHint);
       return;
     }
-    if (
-      draft.file &&
-      draft.type !== 'image' &&
-      draft.file.size > MAX_CHAT_FILE_BYTES
-    ) {
-      onError('Chọn tệp có dung lượng từ 1 byte đến 10 MB.');
+    if (draft.file && draft.type !== 'image' && draft.file.size > maxBytes) {
+      onError(sizeHint);
       return;
     }
     setBusy(true);
@@ -145,12 +145,9 @@ export function MediaTools({
       let nextDraft = draft;
       if (draft.file && draft.type === 'image') {
         const prepared = await prepareChatUploadFile(draft.file);
-        if (
-          prepared.file.size === 0 ||
-          prepared.file.size > MAX_CHAT_FILE_BYTES
-        ) {
+        if (prepared.file.size === 0 || prepared.file.size > maxBytes) {
           if (alive.current) {
-            onError('Chọn tệp có dung lượng từ 1 byte đến 10 MB.');
+            onError(sizeHint);
           }
           return;
         }

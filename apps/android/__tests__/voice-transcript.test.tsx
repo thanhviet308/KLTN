@@ -158,7 +158,7 @@ describe('Android voice transcription UI and AI error handling', () => {
 
   test('Android errorMessage translates AI error codes cleanly', () => {
     expect(api.errorMessage(new api.ApiError(429, 'AI_QUOTA_EXCEEDED'))).toBe(
-      'Bạn đã dùng hết 20 lượt AI trong giờ này. Vui lòng thử lại sau.',
+      'Bạn đã dùng hết hạn mức AI trong giờ này. Vui lòng thử lại sau.',
     );
     expect(
       api.errorMessage(new api.ApiError(404, 'AI_SOURCE_UNAVAILABLE')),

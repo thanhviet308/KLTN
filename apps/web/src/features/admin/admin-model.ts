@@ -1,4 +1,5 @@
-export type AdminSection = 'overview' | 'users' | 'reports' | 'activity';
+export type AdminSection =
+  'overview' | 'users' | 'business' | 'reports' | 'activity';
 export const sections: {
   id: AdminSection;
   label: string;
@@ -15,6 +16,12 @@ export const sections: {
     label: 'Người dùng',
     description:
       'Quản lý tài khoản, phân quyền quản trị, tra cứu metadata và trích xuất danh sách.',
+  },
+  {
+    id: 'business',
+    label: 'Doanh thu & Hóa đơn',
+    description:
+      'Thống kê gói PingPong Business, đối soát giao dịch SePay, xuất CSV và in hóa đơn.',
   },
   {
     id: 'reports',

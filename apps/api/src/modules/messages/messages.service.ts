@@ -1,4 +1,5 @@
 import { HttpException, Inject, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import type { EntityManager, SelectQueryBuilder } from 'typeorm';
 import { ConversationsService } from '../conversations/conversations.service';
@@ -21,6 +22,15 @@ import { RealtimeEvents } from '../realtime/realtime-events.module';
 import { MessageRateLimit } from './message-rate-limit';
 import { SpamDetectionService } from './spam-detection.service';
 import { writeNotification } from '../notifications/notification-writer';
+import {
+  activeBusinessTier,
+  maxFileBytesForTier,
+} from '../business/business-access';
+import {
+  claimAutoReplyCooldown,
+  loadAutoReplyConfig,
+  shouldTriggerAutoReply,
+} from '../business/business-auto-reply';
 
 const MAX_SEQUENCE = 9223372036854775807n;
 const LEGACY_QUOTE_PATTERN =
@@ -381,6 +391,7 @@ export class MessagesService {
         return {
           message: this.view(visible),
           created: false,
+          directPeerId: undefined as string | undefined,
           requestSync: undefined as
             | { peerId: string; kind: 'accepted' | 'request_updated' }
             | undefined,
@@ -407,11 +418,13 @@ export class MessagesService {
         );
       let requestSync:
         { peerId: string; kind: 'accepted' | 'request_updated' } | undefined;
+      let directPeerId: string | undefined;
       if (conversation.type === 'direct') {
         const peerId =
-          conversation.directUserLowId === actorId
+          conversation.directUserLowId?.toLowerCase() === actorId.toLowerCase()
             ? conversation.directUserHighId!
             : conversation.directUserLowId!;
+        directPeerId = peerId;
         const friendship = await manager.getRepository(Friendship).findOne({
           where: {
             pairLowId: conversation.directUserLowId!,
@@ -567,7 +580,12 @@ export class MessagesService {
       await manager
         .getRepository(Conversation)
         .update(conversationId, { lastMessageSequence: sequence.toString() });
-      return { message: this.view(message), created: true, requestSync };
+      return {
+        message: this.view(message),
+        created: true,
+        directPeerId,
+        requestSync,
+      };
     });
     if (result.created) {
       this.events.publish({
@@ -583,8 +601,82 @@ export class MessagesService {
           result.requestSync.kind,
         );
       }
+      if (result.directPeerId) {
+        await this.trySendBusinessAutoReply(
+          conversationId,
+          actorId,
+          result.directPeerId,
+        );
+      }
     }
     return { message: result.message };
+  }
+
+  private async trySendBusinessAutoReply(
+    conversationId: string,
+    senderId: string,
+    recipientId: string,
+  ) {
+    if (
+      senderId.toLowerCase() === recipientId.toLowerCase() ||
+      typeof this.db.query !== 'function'
+    ) {
+      return;
+    }
+    try {
+      const [tier, config] = await Promise.all([
+        activeBusinessTier(this.db, recipientId),
+        loadAutoReplyConfig(this.db, recipientId),
+      ]);
+      if (!tier || !shouldTriggerAutoReply(config)) return;
+
+      const autoMessage = await this.db.transaction(async (manager) => {
+        const activeTier = await activeBusinessTier(manager, recipientId);
+        if (!activeTier) return null;
+        const claimed = await claimAutoReplyCooldown(
+          manager,
+          recipientId,
+          senderId,
+          config.cooldownHours,
+        );
+        if (!claimed) return null;
+        const convRepo = manager.getRepository(Conversation);
+        const conv = await convRepo.findOne({
+          where: { id: conversationId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!conv || conv.deletedAt) return null;
+        const nextSeq = BigInt(conv.lastMessageSequence) + 1n;
+        if (nextSeq > MAX_SEQUENCE) return null;
+        const saved = await manager.getRepository(Message).save({
+          conversationId,
+          senderId: recipientId,
+          clientMessageId: randomUUID(),
+          type: 'text',
+          body: config.body,
+          content: { autoReply: true },
+          sequence: nextSeq.toString(),
+          spamLabel: null,
+          spamScore: null,
+          spamModel: null,
+        });
+        await convRepo.update(conversationId, {
+          lastMessageSequence: nextSeq.toString(),
+        });
+        return this.view(saved);
+      });
+
+      if (autoMessage) {
+        this.events.publish({
+          name: 'message:created',
+          conversationId,
+          messageId: autoMessage.id,
+          payload: autoMessage,
+        });
+      }
+    } catch {
+      // Never fail the caller's original message if auto-reply lookup fails.
+    }
   }
 
   async attachment(actorId: string, conversationId: string, messageId: string) {
@@ -613,8 +705,10 @@ export class MessagesService {
 
   async authorizeUpload(actorId: string, conversationId: string) {
     this.rateLimit.take(actorId, 'upload');
-    await this.db.transaction(async (manager) => {
+    return this.db.transaction(async (manager) => {
       await this.conversations.requireAccess(manager, conversationId, actorId);
+      const tier = await activeBusinessTier(manager, actorId);
+      return { maxFileBytes: maxFileBytesForTier(tier) };
     });
   }
 

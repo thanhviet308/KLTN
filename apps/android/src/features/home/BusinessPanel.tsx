@@ -1,33 +1,49 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 import * as api from '../../api';
 import { styles } from '../../styles';
 import {
   formatVnd,
   planLabel,
+  tierLabel,
   useBusinessCheckout,
+  type BusinessBilling,
 } from '../../../../../packages/contracts/src/use-business-checkout';
+
 export function BusinessPanel() {
   const checkout = useBusinessCheckout(api.authenticated, api.errorMessage);
   const { status, order } = checkout;
+  const [billing, setBilling] = useState<BusinessBilling>('yearly');
+
+  const visiblePlans = status
+    ? (['lite', 'pro'] as const)
+        .map(tier =>
+          status.plans.find(
+            plan => plan.tier === tier && plan.billing === billing,
+          ),
+        )
+        .filter((plan): plan is NonNullable<typeof plan> => Boolean(plan))
+    : [];
+
   return (
     <View style={styles.accountOptionsStack}>
       <Text style={styles.formTitle}>PingPong Business</Text>
       <Text>
-        Nâng một nhóm đủ 100 thành viên thành cộng đồng tối đa 1.000 người. Gia
-        hạn thủ công.
+        Lite: 1 cộng đồng 1.000 người, gửi tệp 25 MB &amp; 15 mẫu tin nhắn
+        nhanh. Pro: đến 5 cộng đồng, tệp 50 MB, 50 mẫu tin nhắn nhanh, huy hiệu
+        &amp; 3 nền chat độc quyền.
       </Text>
       {status?.expiresAt && (
         <Text>
-          {Date.parse(status.expiresAt) > Date.now()
-            ? 'Còn hạn đến: '
+          {status.tier && Date.parse(status.expiresAt) > Date.now()
+            ? `Đang dùng ${tierLabel(status.tier)} (${status.communitiesUsed}/${status.communityLimit} cộng đồng) · Còn hạn đến: `
             : 'Đã hết hạn vào: '}
           {new Date(status.expiresAt).toLocaleString('vi-VN')}
         </Text>
       )}
       {checkout.paid && (
         <Text accessibilityLiveRegion="polite">
-          Đã nhận thanh toán và cập nhật thời hạn Business.
+          Đã nhận thanh toán và cập nhật gói Business.
         </Text>
       )}
       {!!checkout.error && (
@@ -37,26 +53,67 @@ export function BusinessPanel() {
       )}
       {!status && !checkout.error && <Text>Đang tải gói…</Text>}
       {!order ? (
-        status?.plans.map(plan => (
-          <Pressable
-            accessibilityRole="button"
-            key={plan.id}
-            style={styles.accountOptionCard}
-            disabled={checkout.busy}
-            onPress={() => void checkout.select(plan.id)}
-          >
-            <View>
-              <Text style={styles.settingTitle}>
-                {planLabel(plan.id)} · {formatVnd(plan.amount)}
-              </Text>
-              <Text>{plan.days} ngày</Text>
+        status && (
+          <>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setBilling('yearly')}
+                style={[
+                  styles.accountOptionCard,
+                  {
+                    flex: 1,
+                    opacity: billing === 'yearly' ? 1 : 0.65,
+                  },
+                ]}
+              >
+                <Text style={styles.settingTitle}>Gói năm (-17%)</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setBilling('monthly')}
+                style={[
+                  styles.accountOptionCard,
+                  {
+                    flex: 1,
+                    opacity: billing === 'monthly' ? 1 : 0.65,
+                  },
+                ]}
+              >
+                <Text style={styles.settingTitle}>Gói tháng</Text>
+              </Pressable>
             </View>
-          </Pressable>
-        ))
+            {visiblePlans.map(plan => {
+              const isPro = plan.tier === 'pro';
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  key={plan.id}
+                  style={styles.accountOptionCard}
+                  disabled={checkout.busy}
+                  onPress={() => void checkout.select(plan.id)}
+                >
+                  <View>
+                    <Text style={styles.settingTitle}>
+                      {isPro ? 'Pro' : 'Lite'} · {formatVnd(plan.amount)} /{' '}
+                      {plan.days} ngày
+                    </Text>
+                    <Text>
+                      {isPro
+                        ? 'Tối đa 5 cộng đồng · Tệp 50 MB · 50 tin nhắn nhanh · Huy hiệu & 3 nền Pro'
+                        : '1 cộng đồng · Tệp 25 MB · 15 tin nhắn nhanh'}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </>
+        )
       ) : (
         <View style={styles.settingsCard}>
           <Text style={styles.settingTitle}>
-            Chuyển khoản {formatVnd(order.amount)}
+            {order.planId ? planLabel(order.planId) : 'Chuyển khoản'} ·{' '}
+            {formatVnd(order.amount)}
           </Text>
           <Image
             accessibilityLabel="Mã QR thanh toán SePay"

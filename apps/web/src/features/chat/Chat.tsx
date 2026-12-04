@@ -10,6 +10,11 @@ import { MediaTools, type MediaDraft } from './ChatMedia';
 import { MessageBubble, type Translation } from './MessageBubble';
 import type { CallSummaryState } from './CallSummaryNote';
 import { EmojiPicker } from './EmojiPicker';
+import { QuickRepliesManager, useQuickReplies } from './QuickReplies';
+import {
+  maxFileMbForTier,
+  quickReplyLimitForTier,
+} from '../../../../../packages/contracts/src/use-business-checkout';
 import { PendingMessage } from './PendingMessage';
 import { ReceiptPanel } from './ReceiptPanel';
 import { ReplyPreview } from './ReplyPreview';
@@ -338,6 +343,18 @@ export function Chat({
   );
   const [body, setBody] = useState(() => drafts.get(draftKey)?.body ?? '');
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const effectiveTier = user.businessTier ?? (user.isBusiness ? 'pro' : null);
+  const maxFileMb = maxFileMbForTier(effectiveTier);
+  const quickReplies = useQuickReplies(
+    user.id,
+    quickReplyLimitForTier(effectiveTier),
+  );
+  const slashMatch = /^\/([a-z0-9_-]{0,24})$/i.exec(body);
+  const slashCandidates = slashMatch
+    ? quickReplies.templates.filter((item) =>
+        item.shortcut.startsWith(slashMatch[1].toLowerCase()),
+      )
+    : [];
   const [gameOpen, setGameOpen] = useState(false);
   const [currentGame, setCurrentGame] = useState<CaroSession | null>(null);
   useEffect(() => {
@@ -1579,6 +1596,7 @@ export function Chat({
       <div className={`chat-composer-bar${body.trim() ? ' has-draft' : ''}`}>
         <MediaTools
           disabled={unavailable || !active}
+          maxFileMb={maxFileMb}
           hasOpenGame={
             !!currentGame &&
             (currentGame.status === 'invited' ||
@@ -1636,6 +1654,37 @@ export function Chat({
                 </button>
               );
             })}
+          </div>
+        )}
+        {mentionCandidates.length === 0 && slashCandidates.length > 0 && (
+          <div
+            className="mention-suggestions"
+            role="listbox"
+            aria-label="Gợi ý tin nhắn nhanh"
+          >
+            <div className="mention-suggestions-header">
+              Tin nhắn nhanh (/phím tắt)
+            </div>
+            {slashCandidates.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="option"
+                aria-selected={false}
+                className="mention-suggestion-item"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setBody(item.body);
+                  updateTyping(true);
+                  composer.current?.focus();
+                }}
+              >
+                <span className="mention-suggestion-text">
+                  <strong>/{item.shortcut}</strong>
+                  <small>{item.body}</small>
+                </span>
+              </button>
+            ))}
           </div>
         )}
         <form
@@ -1720,6 +1769,16 @@ export function Chat({
                 }
               }
               if (
+                slashCandidates.length > 0 &&
+                e.key === 'Tab' &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                setBody(slashCandidates[0].body);
+                updateTyping(true);
+                return;
+              }
+              if (
                 e.key === 'Enter' &&
                 !e.shiftKey &&
                 !e.nativeEvent.isComposing
@@ -1728,6 +1787,24 @@ export function Chat({
                 if (!unavailable) submit();
               }
             }}
+          />
+          <QuickRepliesManager
+            templates={quickReplies.templates}
+            limit={quickReplies.limit}
+            disabled={unavailable}
+            onPick={(templateBody) => {
+              setBody((previous) => {
+                if (!previous.trim() || previous.startsWith('/')) {
+                  return templateBody;
+                }
+                const next = `${previous} ${templateBody}`;
+                return next.length <= 10000 ? next : previous;
+              });
+              updateTyping(true);
+              composer.current?.focus();
+            }}
+            onAdd={quickReplies.addTemplate}
+            onRemove={quickReplies.removeTemplate}
           />
           <button
             className="composer-emoji"

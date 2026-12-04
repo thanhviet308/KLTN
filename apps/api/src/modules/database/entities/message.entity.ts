@@ -69,6 +69,7 @@ export class Message {
   content!: {
     mentions?: string[];
     forwarded?: boolean;
+    autoReply?: boolean;
     latitude?: number;
     longitude?: number;
     attachmentId?: string;

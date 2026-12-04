@@ -7,6 +7,7 @@ import { decryptMessageText } from '../database/message-encryption';
 import { pageResult } from '../../common/page.dto';
 import type {
   AdminAuditLogsDto,
+  AdminBusinessOrdersDto,
   AdminDashboardDto,
   AdminUsersDto,
   RetentionPolicyDto,
@@ -1067,5 +1068,244 @@ export class AccountsService {
       .execute();
     this.events.accessChanged(userId);
     return { success: true };
+  }
+
+  async businessOrders(actor: User, input: AdminBusinessOrdersDto) {
+    this.admin(actor);
+    const limit = Math.min(Math.max(Number(input.limit || 100), 1), 200);
+    const where: string[] = [];
+    const params: unknown[] = [];
+
+    if (input.status === 'paid') where.push('o.transaction_id IS NOT NULL');
+    else if (input.status === 'pending') where.push('o.transaction_id IS NULL');
+
+    if (input.plan === 'lite') {
+      where.push("LEFT(o.plan_id, 4) <> 'pro_'");
+    } else if (input.plan === 'pro') {
+      where.push("LEFT(o.plan_id, 4) = 'pro_'");
+    } else if (input.plan === 'monthly') {
+      where.push("o.plan_id IN ('monthly', 'lite_monthly', 'pro_monthly')");
+    } else if (input.plan === 'yearly') {
+      where.push("o.plan_id IN ('yearly', 'lite_yearly', 'pro_yearly')");
+    } else if (
+      input.plan === 'lite_monthly' ||
+      input.plan === 'lite_yearly' ||
+      input.plan === 'pro_monthly' ||
+      input.plan === 'pro_yearly'
+    ) {
+      if (input.plan === 'lite_monthly') {
+        where.push("o.plan_id IN ('lite_monthly', 'monthly')");
+      } else if (input.plan === 'lite_yearly') {
+        where.push("o.plan_id IN ('lite_yearly', 'yearly')");
+      } else {
+        where.push(`o.plan_id = @${params.length}`);
+        params.push(input.plan);
+      }
+    }
+
+    if (input.query) {
+      const escaped = input.query.replace(/[\\%_]/g, '\\$&');
+      const idx = params.length;
+      where.push(
+        `(o.code LIKE @${idx} ESCAPE '\\' OR u.display_name LIKE @${idx} ESCAPE '\\' OR u.email LIKE @${idx} ESCAPE '\\' OR ISNULL(o.transaction_id, '') LIKE @${idx} ESCAPE '\\')`,
+      );
+      params.push(`%${escaped}%`);
+    }
+
+    const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const filterParams = [...params];
+    const limitIdx = params.length;
+    const orderParams = [...params, limit];
+
+    const [summaryRows, planBreakdownRows, filteredSummaryRows, orderRows] =
+      await Promise.all([
+        this.db.query<
+          {
+            totalRevenue: string | number | null;
+            paidOrders: number;
+            pendingOrders: number;
+            activeSubscribers: number;
+            activeProSubscribers: number;
+            monthlyRevenue: string | number | null;
+            yearlyRevenue: string | number | null;
+            monthlyPaid: number;
+            yearlyPaid: number;
+            liteRevenue: string | number | null;
+            proRevenue: string | number | null;
+            litePaid: number;
+            proPaid: number;
+          }[]
+        >(
+          `SELECT
+            COALESCE(SUM(CASE WHEN transaction_id IS NOT NULL THEN CAST(amount AS BIGINT) ELSE 0 END), 0) AS totalRevenue,
+            SUM(CASE WHEN transaction_id IS NOT NULL THEN 1 ELSE 0 END) AS paidOrders,
+            SUM(CASE WHEN transaction_id IS NULL THEN 1 ELSE 0 END) AS pendingOrders,
+            COUNT(DISTINCT CASE WHEN active_until > SYSUTCDATETIME() THEN user_id END) AS activeSubscribers,
+            COUNT(DISTINCT CASE WHEN active_until > SYSUTCDATETIME() AND LEFT(plan_id, 4) = 'pro_' THEN user_id END) AS activeProSubscribers,
+            COALESCE(SUM(CASE WHEN transaction_id IS NOT NULL AND plan_id IN ('monthly', 'lite_monthly', 'pro_monthly') THEN CAST(amount AS BIGINT) ELSE 0 END), 0) AS monthlyRevenue,
+            COALESCE(SUM(CASE WHEN transaction_id IS NOT NULL AND plan_id IN ('yearly', 'lite_yearly', 'pro_yearly') THEN CAST(amount AS BIGINT) ELSE 0 END), 0) AS yearlyRevenue,
+            SUM(CASE WHEN transaction_id IS NOT NULL AND plan_id IN ('monthly', 'lite_monthly', 'pro_monthly') THEN 1 ELSE 0 END) AS monthlyPaid,
+            SUM(CASE WHEN transaction_id IS NOT NULL AND plan_id IN ('yearly', 'lite_yearly', 'pro_yearly') THEN 1 ELSE 0 END) AS yearlyPaid,
+            COALESCE(SUM(CASE WHEN transaction_id IS NOT NULL AND LEFT(plan_id, 4) <> 'pro_' THEN CAST(amount AS BIGINT) ELSE 0 END), 0) AS liteRevenue,
+            COALESCE(SUM(CASE WHEN transaction_id IS NOT NULL AND LEFT(plan_id, 4) = 'pro_' THEN CAST(amount AS BIGINT) ELSE 0 END), 0) AS proRevenue,
+            SUM(CASE WHEN transaction_id IS NOT NULL AND LEFT(plan_id, 4) <> 'pro_' THEN 1 ELSE 0 END) AS litePaid,
+            SUM(CASE WHEN transaction_id IS NOT NULL AND LEFT(plan_id, 4) = 'pro_' THEN 1 ELSE 0 END) AS proPaid
+          FROM business_orders`,
+        ),
+        this.db.query<
+          {
+            planId:
+              'pro_yearly' | 'pro_monthly' | 'lite_yearly' | 'lite_monthly';
+            revenue: string | number | null;
+            paidOrders: number;
+            pendingOrders: number;
+            activeSubscribers: number;
+          }[]
+        >(
+          `SELECT
+            CASE
+              WHEN plan_id = 'monthly' THEN 'lite_monthly'
+              WHEN plan_id = 'yearly' THEN 'lite_yearly'
+              ELSE plan_id
+            END AS planId,
+            COALESCE(SUM(CASE WHEN transaction_id IS NOT NULL THEN CAST(amount AS BIGINT) ELSE 0 END), 0) AS revenue,
+            SUM(CASE WHEN transaction_id IS NOT NULL THEN 1 ELSE 0 END) AS paidOrders,
+            SUM(CASE WHEN transaction_id IS NULL THEN 1 ELSE 0 END) AS pendingOrders,
+            COUNT(DISTINCT CASE WHEN active_until > SYSUTCDATETIME() THEN user_id END) AS activeSubscribers
+          FROM business_orders
+          GROUP BY
+            CASE
+              WHEN plan_id = 'monthly' THEN 'lite_monthly'
+              WHEN plan_id = 'yearly' THEN 'lite_yearly'
+              ELSE plan_id
+            END`,
+        ),
+        this.db.query<
+          {
+            totalRevenue: string | number | null;
+            paidOrders: number;
+            pendingOrders: number;
+            activeSubscribers: number;
+          }[]
+        >(
+          `SELECT
+            COALESCE(SUM(CASE WHEN o.transaction_id IS NOT NULL THEN CAST(o.amount AS BIGINT) ELSE 0 END), 0) AS totalRevenue,
+            SUM(CASE WHEN o.transaction_id IS NOT NULL THEN 1 ELSE 0 END) AS paidOrders,
+            SUM(CASE WHEN o.transaction_id IS NULL THEN 1 ELSE 0 END) AS pendingOrders,
+            COUNT(DISTINCT CASE WHEN o.active_until > SYSUTCDATETIME() THEN o.user_id END) AS activeSubscribers
+          FROM business_orders o
+          INNER JOIN users u ON u.id = o.user_id
+          ${whereClause}`,
+          filterParams,
+        ),
+        this.db.query<
+          {
+            code: string;
+            userId: string;
+            displayName: string;
+            email: string;
+            planId:
+              | 'lite_monthly'
+              | 'lite_yearly'
+              | 'pro_monthly'
+              | 'pro_yearly'
+              | 'monthly'
+              | 'yearly';
+            amount: number;
+            days: number;
+            createdAt: Date | string;
+            transactionId: string | null;
+            activeUntil: Date | string | null;
+          }[]
+        >(
+          `SELECT TOP (@${limitIdx})
+            o.code,
+            o.user_id AS userId,
+            u.display_name AS displayName,
+            u.email AS email,
+            o.plan_id AS planId,
+            o.amount,
+            o.days,
+            o.created_at AS createdAt,
+            o.transaction_id AS transactionId,
+            o.active_until AS activeUntil
+          FROM business_orders o
+          INNER JOIN users u ON u.id = o.user_id
+          ${whereClause}
+          ORDER BY o.created_at DESC`,
+          orderParams,
+        ),
+      ]);
+
+    const s = summaryRows[0];
+    const fs = filteredSummaryRows[0];
+    const activeSubscribers = Number(s?.activeSubscribers ?? 0);
+    const activeProSubscribers = Number(s?.activeProSubscribers ?? 0);
+    const planMap = new Map(planBreakdownRows.map((row) => [row.planId, row]));
+    const canonicalPlans = [
+      'pro_yearly',
+      'pro_monthly',
+      'lite_yearly',
+      'lite_monthly',
+    ] as const;
+
+    return {
+      summary: {
+        totalRevenue: Number(s?.totalRevenue ?? 0),
+        paidOrders: Number(s?.paidOrders ?? 0),
+        pendingOrders: Number(s?.pendingOrders ?? 0),
+        activeSubscribers,
+        activeProSubscribers,
+        activeLiteSubscribers: Math.max(
+          0,
+          activeSubscribers - activeProSubscribers,
+        ),
+        monthlyRevenue: Number(s?.monthlyRevenue ?? 0),
+        yearlyRevenue: Number(s?.yearlyRevenue ?? 0),
+        monthlyPaid: Number(s?.monthlyPaid ?? 0),
+        yearlyPaid: Number(s?.yearlyPaid ?? 0),
+        liteRevenue: Number(s?.liteRevenue ?? 0),
+        proRevenue: Number(s?.proRevenue ?? 0),
+        litePaid: Number(s?.litePaid ?? 0),
+        proPaid: Number(s?.proPaid ?? 0),
+      },
+      filteredSummary: {
+        totalRevenue: Number(fs?.totalRevenue ?? 0),
+        paidOrders: Number(fs?.paidOrders ?? 0),
+        pendingOrders: Number(fs?.pendingOrders ?? 0),
+        activeSubscribers: Number(fs?.activeSubscribers ?? 0),
+      },
+      byPlan: canonicalPlans.map((planId) => {
+        const row = planMap.get(planId);
+        return {
+          planId,
+          revenue: Number(row?.revenue ?? 0),
+          paidOrders: Number(row?.paidOrders ?? 0),
+          pendingOrders: Number(row?.pendingOrders ?? 0),
+          activeSubscribers: Number(row?.activeSubscribers ?? 0),
+        };
+      }),
+      items: orderRows.map((row) => ({
+        code: row.code,
+        userId: row.userId,
+        displayName: row.displayName,
+        email: row.email,
+        planId: row.planId,
+        amount: Number(row.amount),
+        days: Number(row.days),
+        createdAt:
+          row.createdAt instanceof Date
+            ? row.createdAt.toISOString()
+            : String(row.createdAt),
+        transactionId: row.transactionId,
+        activeUntil:
+          row.activeUntil instanceof Date
+            ? row.activeUntil.toISOString()
+            : row.activeUntil
+              ? String(row.activeUntil)
+              : null,
+        status: row.transactionId ? ('paid' as const) : ('pending' as const),
+      })),
+    };
   }
 }

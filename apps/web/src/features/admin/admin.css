@@ -1127,6 +1127,70 @@
   color: var(--ad-muted);
 }
 
+.admin-plan-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.admin-plan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ad-line);
+  background: var(--ad-surface);
+  color: var(--ad-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.admin-plan-chip:hover {
+  border-color: #d6c3ae;
+  color: var(--ad-text);
+}
+
+.admin-plan-chip.is-active {
+  background: #fdf1e8;
+  border-color: #c35825;
+  color: #a94418;
+}
+
+.admin-plan-chip small {
+  font-size: 11px;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-dist-list li.is-clickable {
+  padding: 6px 8px;
+  margin: 0 -8px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.admin-dist-list li.is-clickable:hover {
+  background: #faf3ea;
+}
+
+.admin-dist-list li.is-clickable.is-selected {
+  background: #fdf1e8;
+  border-color: #e6bfa5;
+}
+
 .admin-ops-grid {
   padding: 0 24px 22px;
   display: grid;

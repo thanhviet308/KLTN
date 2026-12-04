@@ -1,4 +1,3 @@
-import { useTransientNotice } from '../../hooks/useTransientNotice';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDownRight,
@@ -11,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Crown,
   FileJson,
   Flag,
   HardDrive,
@@ -28,6 +28,7 @@ import {
 import * as api from '../../lib/api';
 import type { User } from '../../lib/api';
 import { AdminAuditCompliance } from './AdminAuditCompliance';
+import { AdminBusiness } from './AdminBusiness';
 import { AdminUsers } from './AdminUsers';
 import {
   computeChartAxisTicks,
@@ -54,6 +55,7 @@ import { ReportQueue } from '../reports/ReportQueue';
 const icons = {
   overview: LayoutDashboard,
   users: Users,
+  business: Crown,
   reports: Flag,
   activity: ClipboardList,
 };
@@ -188,7 +190,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
   const [period, setPeriod] = useState('14');
   const [seriesMetric, setSeriesMetric] = useState<SeriesMetric>('messages');
   const [logs, setLogs] = useState<{ text: string; time: string }[]>([]);
-  const [notice, setNotice] = useTransientNotice('', 4500);
+  const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState<AdminUser | null>(null);
   const [focusUserId, setFocusUserId] = useState<string | null>(null);
 
@@ -280,6 +282,12 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
       dialog.current.close();
     }
   }, [selected]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 4500);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   const current = sections.find((s) => s.id === section)!;
   const filtered = users.filter(
@@ -637,7 +645,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
           <div className="admin-topbar-actions">
             <span className={`admin-preview-pill ${isAdmin ? 'is-live' : ''}`}>
               <i className="admin-live-dot" aria-hidden="true" />
-              {isAdmin ? 'Dữ liệu PostgreSQL trực tiếp' : 'Chế độ xem thử'}
+              {isAdmin ? 'Dữ liệu SQL Server trực tiếp' : 'Chế độ xem thử'}
             </span>
           </div>
         </header>
@@ -721,7 +729,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
             <ShieldCheck size={17} />
             <span>
               {isAdmin
-                ? 'Số liệu tổng hợp trực tiếp từ cơ sở dữ liệu PostgreSQL, tự động làm mới mỗi 10 giây và hỗ trợ xuất báo cáo đa định dạng (CSV Excel, JSON, PDF/A4).'
+                ? 'Số liệu tổng hợp trực tiếp từ cơ sở dữ liệu SQL Server, tự động làm mới mỗi 10 giây và hỗ trợ xuất báo cáo đa định dạng (CSV Excel, JSON, PDF/A4).'
                 : 'Đang hiển thị dữ liệu mô phỏng để xem trước bố cục và mẫu xuất báo cáo.'}
             </span>
           </div>
@@ -1038,8 +1046,8 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                     <div>
                       <h2>Hạ tầng AI, Cuộc gọi &amp; Lưu trữ</h2>
                       <p>
-                        Hiệu suất dịch vụ trợ lý AI, đàm thoại WebRTC và dung
-                        lượng tệp mã hóa.
+                        Hiệu suất dịch vụ trợ lý AI, đàm thoại WebRTC/LiveKit và
+                        dung lượng tệp mã hóa.
                       </p>
                     </div>
                   </div>
@@ -1376,6 +1384,27 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
           {section === 'reports' && (
             <ReportQueue user={user} onCount={setPending} />
           )}
+
+          {section === 'business' &&
+            (isAdmin && user ? (
+              <AdminBusiness
+                adminName={user.displayName}
+                onNotify={record}
+                onExpired={onBack}
+              />
+            ) : (
+              <section className="admin-panel">
+                <div className="admin-panel-heading">
+                  <div>
+                    <h2>Doanh thu &amp; Hóa đơn Business</h2>
+                    <p>
+                      Vui lòng đăng nhập bằng tài khoản quản trị viên để xem
+                      thống kê và xuất hóa đơn Business.
+                    </p>
+                  </div>
+                </div>
+              </section>
+            ))}
 
           {section === 'activity' &&
             (isAdmin ? (

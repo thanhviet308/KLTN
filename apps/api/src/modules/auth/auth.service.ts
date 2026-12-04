@@ -11,6 +11,7 @@ import { PasswordService } from './password.service';
 import type { LoginDto, RegisterDto, ChangePasswordDto } from './auth.dto';
 import { authError } from './auth-error';
 import { userView } from '../users/user-view';
+import { activeBusinessTier } from '../business/business-access';
 import { UsersService } from '../users/users.service';
 import { RegistrationService } from './registration.service';
 
@@ -234,7 +235,7 @@ export class AuthService {
       tokenType: 'Bearer',
       expiresIn,
       sessionExpiresAt: session.expiresAt,
-      user: userView(user),
+      user: userView(user, await activeBusinessTier(this.db, user.id)),
     };
   }
 

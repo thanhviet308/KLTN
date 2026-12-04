@@ -497,12 +497,14 @@ export function errorMessage(error: unknown) {
     PAYMENT_UNAVAILABLE:
       'Thanh toán SePay chưa được cấu hình. Vui lòng quay lại sau.',
     GROUP_MEMBER_LIMIT: 'Nhóm đã đạt giới hạn thành viên.',
-    BUSINESS_REQUIRED:
-      'Tài khoản dùng để nâng cộng đồng cần có gói Business còn hạn.',
-    COMMUNITY_QUOTA: 'Tài khoản này đã nâng cấp một cộng đồng.',
+    BUSINESS_REQUIRED: 'Tính năng này yêu cầu gói PingPong Business còn hạn.',
+    BUSINESS_PRO_REQUIRED:
+      'Tính năng này yêu cầu gói PingPong Business Pro còn hạn.',
+    COMMUNITY_QUOTA:
+      'Bạn đã đạt giới hạn cộng đồng của gói hiện tại. Nâng cấp Business Pro để sở hữu đến 5 cộng đồng.',
     GROUP_TOO_SMALL: 'Nhóm cần đủ 100 thành viên để nâng cấp.',
     AI_QUOTA_EXCEEDED:
-      'Bạn đã dùng hết 20 lượt AI trong giờ này. Vui lòng thử lại sau.',
+      'Bạn đã dùng hết hạn mức AI trong giờ này. Vui lòng thử lại sau.',
     AI_PROVIDER_LIMIT:
       'Dịch vụ AI đang đạt giới hạn sử dụng. Vui lòng thử lại sau.',
     AI_UNAVAILABLE: 'Chưa thể kết nối dịch vụ AI. Vui lòng thử lại sau.',

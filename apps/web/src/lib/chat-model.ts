@@ -20,6 +20,7 @@ export interface Message {
   content?: {
     mentions?: string[];
     forwarded?: boolean;
+    autoReply?: boolean;
     attachmentId?: string;
     fileName?: string;
     mimeType?: string;

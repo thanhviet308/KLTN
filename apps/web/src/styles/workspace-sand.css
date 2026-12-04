@@ -1,17 +1,4 @@
 /* Warm Sand workspace, separate from the approved authentication theme. */
-.home-shell .conversation-info-name,
-.home-shell .summary-profile h2 {
-  overflow-wrap: anywhere;
-}
-
-.home-shell .thread-summary > strong,
-.home-shell .chat-header-name {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .home-shell .conversation-toolbar {
   display: flex;
   align-items: center;
@@ -226,12 +213,14 @@
   font-weight: 700;
   color: #a44419;
 }
+
 .home-shell .chat-message.mine .message-mention-tag {
   color: #ffffff;
   text-decoration: underline;
   text-underline-offset: 2px;
   text-decoration-color: rgba(255, 255, 255, 0.45);
 }
+
 .home-shell .message-sender-name {
   display: block;
   margin: 0 0 3px 10px;
@@ -302,7 +291,7 @@
 }
 
 .home-shell .chat-message.mine:not(.call-event) {
-  padding-right: 6px;
+  padding-right: 22px;
 }
 
 .home-shell .chat-message:not(.mine) {
@@ -1162,76 +1151,6 @@
 
 .home-shell .conversation-details .people-list .hint {
   color: #8d7866;
-}
-
-.home-shell .conversation-details .group-member-list li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 8px 12px;
-}
-
-.conversation-details .group-member-actions {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  padding-top: 8px;
-}
-
-.conversation-details .group-member-toggle {
-  min-height: 44px;
-}
-
-.conversation-details .invite-panel {
-  padding: 12px 0;
-}
-
-.conversation-details .invite-panel figure {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  margin: 12px 0 0;
-}
-
-.conversation-details .invite-panel figure img {
-  max-width: 100%;
-  height: auto;
-}
-
-.conversation-details .invite-panel figure input {
-  flex-basis: 100%;
-  min-width: 0;
-}
-
-.home-shell .group-inline-confirm {
-  box-sizing: border-box;
-  flex: 0 0 100%;
-  width: 100%;
-  min-width: 0;
-  padding: 16px;
-  border: 1px solid #e9cbb9;
-  border-inline-start: 3px solid #b75020;
-  border-radius: 10px;
-  background: #fff7ef;
-  color: #443023;
-  text-align: start;
-}
-
-.group-inline-confirm p {
-  margin: 6px 0 14px;
-  line-height: 1.5;
-}
-
-.group-dialog-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.home-shell .conversation-details .conversation-danger-zone {
-  align-items: flex-start;
-  flex-direction: column;
 }
 
 .home-shell .conversation-details .details-back {
@@ -2918,10 +2837,6 @@
     margin-bottom: 2px;
   }
 
-  .home-shell .chat-message.mine:not(.call-event) {
-    padding-right: 10px;
-  }
-
   .home-shell .chat-message:not(.mine) {
     gap: 8px;
     align-items: flex-end;
@@ -3137,4 +3052,49 @@
     justify-content: flex-end;
     gap: 6px;
   }
+}
+
+/* PingPong Business avatar frame & badge */
+.home-shell .peer-avatar {
+  position: relative;
+}
+
+.home-shell .avatar-business-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 2.5px #d9822b,
+    inset 0 0 0 4px rgba(255, 248, 232, 0.9);
+  pointer-events: none;
+}
+
+.home-shell .business-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f8e2b8, #efc484);
+  border: 1px solid #d99b46;
+  color: #6b350b;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+  vertical-align: middle;
+}
+
+.home-shell .business-badge.is-compact {
+  padding: 1px 6px;
+  font-size: 10px;
+}
+
+.home-shell .message-autoreply-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 3px;
+  font-weight: 700;
+  opacity: 0.9;
 }

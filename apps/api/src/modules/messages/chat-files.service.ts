@@ -81,10 +81,14 @@ export class ChatFilesService {
     }
   }
 
-  async receive(request: Request, input: UploadMessageDto) {
+  async receive(
+    request: Request,
+    input: UploadMessageDto,
+    maxBytes = MAX_BYTES,
+  ) {
     if (request.headers['content-type'] !== 'application/octet-stream')
       invalid('INVALID_CONTENT_TYPE', 415);
-    if (Number(request.headers['content-length'] ?? 0) > MAX_BYTES)
+    if (Number(request.headers['content-length'] ?? 0) > maxBytes)
       invalid('FILE_TOO_LARGE', 413);
     if (this.active >= 2) invalid('UPLOAD_BUSY', 503);
     this.active++;
@@ -96,13 +100,17 @@ export class ChatFilesService {
     let size = 0;
     try {
       const chunks: Buffer[] = [];
+      const maxMb = Math.round(maxBytes / (1024 * 1024));
       const limit = new Transform({
         transform(chunk: Buffer, _encoding, callback) {
           size += chunk.length;
           callback(
-            size > MAX_BYTES
+            size > maxBytes
               ? new HttpException(
-                  { code: 'FILE_TOO_LARGE', message: 'File exceeds 10 MB' },
+                  {
+                    code: 'FILE_TOO_LARGE',
+                    message: `File exceeds ${maxMb} MB`,
+                  },
                   413,
                 )
               : null,
@@ -166,7 +174,7 @@ export class ChatFilesService {
         else invalid('INVALID_AUDIO');
       }
       size = bytes.length;
-      if (size > MAX_BYTES) invalid('FILE_TOO_LARGE', 413);
+      if (size > maxBytes) invalid('FILE_TOO_LARGE', 413);
       // Compare the plaintext bytes and metadata for retries of the same message,
       // while writing only authenticated ciphertext to R2 (or local disk fallback).
       const stored = encryptMessageBytes(bytes);

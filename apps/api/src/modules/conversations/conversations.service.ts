@@ -16,8 +16,16 @@ import {
 import { pageResult } from '../../common/page.dto';
 import type { PageDto } from '../../common/page.dto';
 import { publicUserView } from '../users/user-view';
+import {
+  activeBusinessTier,
+  activeBusinessTiers,
+  communityLimitForTier,
+  PRO_COMMUNITY_LIMIT,
+  type BusinessTier,
+} from '../business/business-access';
 import { RealtimeEvents } from '../realtime/realtime-events.module';
 import {
+  BUSINESS_BACKGROUNDS,
   GROUP_MEMBER_LIMIT,
   type CreateConversationDto,
 } from './conversations.dto';
@@ -647,8 +655,15 @@ export class ConversationsService {
           ),
         ])
       : [[], [], []];
+    const businessPeers = await activeBusinessTiers(
+      this.db,
+      peers.map((peer) => peer.id),
+    );
     const peerById = new Map(
-      peers.map((peer) => [peer.id.toLowerCase(), publicUserView(peer)]),
+      peers.map((peer) => [
+        peer.id.toLowerCase(),
+        publicUserView(peer, businessPeers.get(peer.id.toLowerCase()) ?? null),
+      ]),
     );
     const friendSet = new Set(friendRows.map((r) => r.peerId.toLowerCase()));
     const requestByPeerId = new Map(
@@ -759,6 +774,8 @@ export class ConversationsService {
         actorId,
         true,
       );
+      if ((BUSINESS_BACKGROUNDS as readonly string[]).includes(background))
+        await this.requireBusinessPro(manager, actorId);
       conversation.background = background;
       return {
         conversation: this.view(
@@ -814,10 +831,18 @@ export class ConversationsService {
         .take(input.limit + 1);
       if (input.cursor)
         query.andWhere('member.userId > :cursor', { cursor: input.cursor });
+      const rows = await query.getMany();
+      const businessMembers = await activeBusinessTiers(
+        manager,
+        rows.map((member) => member.userId),
+      );
       return pageResult(
-        (await query.getMany()).map((member) => ({
+        rows.map((member) => ({
           id: member.userId,
-          user: publicUserView(member.user),
+          user: publicUserView(
+            member.user,
+            businessMembers.get(member.userId.toLowerCase()) ?? null,
+          ),
           role: member.role,
         })),
         input.limit,
@@ -849,25 +874,40 @@ export class ConversationsService {
         'SELECT id FROM users WITH (UPDLOCK,HOLDLOCK) WHERE id=@0',
         [actorId],
       );
-      await this.requireBusiness(manager, actorId);
+      const tier = await this.requireBusiness(manager, actorId);
       const repo = manager.getRepository(Conversation);
-      if (
-        await repo.existsBy({ businessSponsor: actorId, deletedAt: IsNull() })
-      )
-        fail(409, 'COMMUNITY_QUOTA', 'One community per account');
+      const limit = communityLimitForTier(tier);
+      const ownedCount = await repo.countBy({
+        businessSponsor: actorId,
+        deletedAt: IsNull(),
+      });
+      if (ownedCount >= limit)
+        fail(
+          409,
+          'COMMUNITY_QUOTA',
+          tier === 'pro'
+            ? `Up to ${PRO_COMMUNITY_LIMIT} communities per Pro account`
+            : 'One community per Lite account',
+        );
       await repo.update(id, { businessSponsor: actorId });
       conversation.businessSponsor = actorId;
       return { conversation: this.view(conversation, member) };
     });
   }
 
-  private async requireBusiness(manager: EntityManager, userId: string) {
-    const rows = await manager.query(
-      'SELECT TOP 1 code FROM business_orders WHERE user_id=@0 AND active_until>SYSUTCDATETIME()',
-      [userId],
-    );
-    if (!rows.length)
-      fail(403, 'BUSINESS_REQUIRED', 'Active Business term required');
+  private async requireBusiness(
+    manager: EntityManager,
+    userId: string,
+  ): Promise<BusinessTier> {
+    const tier = await activeBusinessTier(manager, userId);
+    if (!tier) fail(403, 'BUSINESS_REQUIRED', 'Active Business term required');
+    return tier;
+  }
+
+  private async requireBusinessPro(manager: EntityManager, userId: string) {
+    const tier = await activeBusinessTier(manager, userId);
+    if (tier !== 'pro')
+      fail(403, 'BUSINESS_PRO_REQUIRED', 'Active Business Pro term required');
   }
 
   async groupInvite(actorId: string, id: string, rotate = false) {
@@ -952,8 +992,22 @@ export class ConversationsService {
       conversationId: id,
       leftAt: IsNull(),
     });
-    if (conversation.businessSponsor && memberCount >= GROUP_MEMBER_LIMIT)
-      await this.requireBusiness(manager, conversation.businessSponsor);
+    if (conversation.businessSponsor && memberCount >= GROUP_MEMBER_LIMIT) {
+      const tier = await this.requireBusiness(
+        manager,
+        conversation.businessSponsor,
+      );
+      const sponsoredCount = await manager.getRepository(Conversation).countBy({
+        businessSponsor: conversation.businessSponsor,
+        deletedAt: IsNull(),
+      });
+      if (sponsoredCount > communityLimitForTier(tier))
+        fail(
+          403,
+          'BUSINESS_PRO_REQUIRED',
+          'Active Business Pro term required for multiple communities',
+        );
+    }
     if (memberCount >= capacity)
       fail(
         409,

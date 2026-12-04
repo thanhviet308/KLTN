@@ -8,6 +8,7 @@ import {
   HttpCode,
   Inject,
   Post,
+  Put,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -16,11 +17,32 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { CurrentUser, Public } from '../auth/auth.decorators';
 import type { User } from '../database/entities/user.entity';
+import {
+  activeBusinessTier,
+  BUSINESS_PLANS,
+  communityLimitForTier,
+  maxFileMbForTier,
+  planTier,
+  quickReplyLimitForTier,
+  type BusinessPlanId,
+  type BusinessTier,
+} from './business-access';
+import {
+  loadAutoReplyConfig,
+  saveAutoReplyConfig,
+  toAutoReplyView,
+} from './business-auto-reply';
 
-const plans = [
-  { id: 'monthly', amount: 29000, days: 30 },
-  { id: 'yearly', amount: 290000, days: 365 },
-] as const;
+const legacyPlanMap: Record<string, BusinessPlanId> = {
+  monthly: 'lite_monthly',
+  yearly: 'lite_yearly',
+};
+
+function toIso(value: Date | string | null | undefined): string | null {
+  if (!value) return null;
+  if (value instanceof Date) return value.toISOString();
+  return String(value);
+}
 
 @Controller('business')
 export class BusinessController {
@@ -31,8 +53,23 @@ export class BusinessController {
 
   @Get()
   async status(@CurrentUser() user: User, @Query('order') order?: string) {
-    const [row] = await this.db.query(
-      'SELECT MAX(active_until) AS expiresAt FROM business_orders WHERE user_id=@0',
+    const [row] = await this.db.query<
+      {
+        liteExpiresAt: Date | string | null;
+        proExpiresAt: Date | string | null;
+      }[]
+    >(
+      `SELECT
+        MAX(CASE WHEN LEFT(plan_id, 4) <> 'pro_' THEN active_until END) AS liteExpiresAt,
+        MAX(CASE WHEN LEFT(plan_id, 4) = 'pro_' THEN active_until END) AS proExpiresAt
+       FROM business_orders
+       WHERE user_id=@0`,
+      [user.id],
+    );
+    const [communityRow] = await this.db.query<{ cnt: number }[]>(
+      `SELECT COUNT(*) AS cnt
+       FROM conversations
+       WHERE business_sponsor=@0 AND deleted_at IS NULL`,
       [user.id],
     );
     const paid =
@@ -42,12 +79,64 @@ export class BusinessController {
             [order, user.id],
           )
         : [];
-    return { plans, expiresAt: row.expiresAt, orderPaid: paid.length > 0 };
+    const now = Date.now();
+    const liteExpiresAt = toIso(row?.liteExpiresAt);
+    const proExpiresAt = toIso(row?.proExpiresAt);
+    const liteMs = liteExpiresAt ? Date.parse(liteExpiresAt) : NaN;
+    const proMs = proExpiresAt ? Date.parse(proExpiresAt) : NaN;
+    const proActive = Number.isFinite(proMs) && proMs > now;
+    const liteActive = Number.isFinite(liteMs) && liteMs > now;
+
+    const tier: BusinessTier | null = proActive
+      ? 'pro'
+      : liteActive
+        ? 'lite'
+        : null;
+
+    let expiresAt: string | null;
+    if (proActive) expiresAt = proExpiresAt;
+    else if (liteActive) expiresAt = liteExpiresAt;
+    else if (Number.isFinite(proMs) && Number.isFinite(liteMs))
+      expiresAt = proMs >= liteMs ? proExpiresAt : liteExpiresAt;
+    else expiresAt = proExpiresAt ?? liteExpiresAt;
+
+    return {
+      plans: BUSINESS_PLANS,
+      tier,
+      expiresAt,
+      liteExpiresAt,
+      proExpiresAt,
+      communitiesUsed: Number(communityRow?.cnt ?? 0),
+      communityLimit: communityLimitForTier(tier),
+      maxFileMb: maxFileMbForTier(tier),
+      quickReplyLimit: quickReplyLimitForTier(tier),
+      orderPaid: paid.length > 0,
+    };
+  }
+
+  @Get('auto-reply')
+  async getAutoReply(@CurrentUser() user: User) {
+    const [config, tier] = await Promise.all([
+      loadAutoReplyConfig(this.db, user.id),
+      activeBusinessTier(this.db, user.id),
+    ]);
+    return { autoReply: toAutoReplyView(config, tier !== null) };
+  }
+
+  @Put('auto-reply')
+  async updateAutoReply(
+    @CurrentUser() user: User,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const autoReply = await saveAutoReplyConfig(this.db, user.id, body);
+    return { autoReply };
   }
 
   @Post('orders')
   async order(@CurrentUser() user: User, @Body('plan') id: unknown) {
-    const plan = plans.find((item) => item.id === id);
+    const normalized =
+      typeof id === 'string' ? (legacyPlanMap[id] ?? id) : undefined;
+    const plan = BUSINESS_PLANS.find((item) => item.id === normalized);
     if (!plan) throw new BadRequestException('Invalid plan');
     const bank = this.config.get<string>('SEPAY_BANK');
     const account = this.config.get<string>('SEPAY_ACCOUNT');
@@ -81,6 +170,8 @@ export class BusinessController {
     });
     return {
       code,
+      planId: plan.id,
+      tier: plan.tier,
       amount: plan.amount,
       bank,
       account,
@@ -122,19 +213,22 @@ export class BusinessController {
             .match(/\bPPG[A-F0-9]{16}\b/)?.[0];
     if (!code) return { success: true };
     await this.db.transaction(async (manager) => {
-      const [order] = await manager.query(
-        'SELECT user_id FROM business_orders WHERE code=@0',
-        [code],
-      );
+      const [order] = await manager.query<
+        { user_id: string; plan_id: string }[]
+      >('SELECT user_id, plan_id FROM business_orders WHERE code=@0', [code]);
       if (!order) return;
-      // Serialize renewals for this account before extending its existing term.
+      // Serialize renewals for this account before extending its existing tier term.
       await manager.query(
         'SELECT id FROM users WITH (UPDLOCK,HOLDLOCK) WHERE id=@0',
         [order.user_id],
       );
+      const tierPredicate =
+        planTier(order.plan_id) === 'pro'
+          ? "LEFT(plan_id, 4) = 'pro_'"
+          : "LEFT(plan_id, 4) <> 'pro_'";
       await manager.query(
         `UPDATE business_orders SET transaction_id=@1,
-        active_until=DATEADD(day,days,COALESCE((SELECT MAX(active_until) FROM business_orders WHERE user_id=@3 AND active_until>SYSUTCDATETIME()),SYSUTCDATETIME()))
+        active_until=DATEADD(day,days,COALESCE((SELECT MAX(active_until) FROM business_orders WHERE user_id=@3 AND ${tierPredicate} AND active_until>SYSUTCDATETIME()),SYSUTCDATETIME()))
         WHERE code=@0 AND transaction_id IS NULL AND amount=@2
         AND NOT EXISTS (SELECT 1 FROM business_orders WHERE transaction_id=@1)`,
         [

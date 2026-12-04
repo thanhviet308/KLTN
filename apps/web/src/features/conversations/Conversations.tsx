@@ -8,6 +8,7 @@ import { acquireChatSocket } from '../../lib/realtime';
 import * as api from '../../lib/api';
 import { Chat } from '../chat/Chat';
 import { Avatar } from '../../components/Avatar';
+import { BusinessBadge } from '../../components/BusinessBadge';
 import { UiIcon } from '../../components/UiIcon';
 import { presenceLabel, type Presence } from '../../hooks/usePresence';
 import {
@@ -1849,6 +1850,12 @@ export function Conversations({
                               {selected.nicknames?.[member.user.id] ??
                                 member.user.displayName}
                               {member.user.id === user.id ? ' (bạn)' : ''}
+                              {member.user.isBusiness && (
+                                <>
+                                  {' '}
+                                  <BusinessBadge compact />
+                                </>
+                              )}
                             </strong>
                             <p className="hint">
                               {isGroup ? roles[member.role] : 'Thành viên'}
@@ -2129,6 +2136,7 @@ export function Conversations({
                       conversation={selected}
                       members={members}
                       busy={busy}
+                      isBusiness={Boolean(user.isBusiness)}
                       onSave={(path, body) =>
                         run(async () => {
                           let result: { conversation: Conversation };

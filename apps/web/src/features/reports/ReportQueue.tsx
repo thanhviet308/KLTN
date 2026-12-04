@@ -476,7 +476,7 @@ export function ReportQueue({
         <div className="admin-empty" role="status">
           <Flag size={28} />
           <h3>Đang tải danh sách báo cáo…</h3>
-          <p>Đang đồng bộ dữ liệu kiểm duyệt từ máy chủ PostgreSQL.</p>
+          <p>Đang đồng bộ dữ liệu kiểm duyệt từ máy chủ SQL Server.</p>
         </div>
       ) : !loading && !error && !items.length ? (
         <div className="admin-empty">

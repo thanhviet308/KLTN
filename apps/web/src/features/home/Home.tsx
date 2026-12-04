@@ -485,31 +485,32 @@ export function Home({
         <main
           className={`home-main${tab === 'conversations' ? ' chat-home' : ''}`}
         >
-          {tab !== 'conversations' && (
-            <div className="home-title">
-              <div>
-                <span className="eyebrow dark">
-                  {isFriendsHubTab(tab)
-                    ? 'DANH BẠ & KẾT NỐI'
-                    : 'KHÔNG GIAN CỦA BẠN'}
-                </span>
-                <h1>
-                  {isFriendsHubTab(tab)
-                    ? 'Bạn bè'
-                    : tabs.find(([key]) => key === tab)?.[1]}
-                </h1>
+          {tab !== 'conversations' &&
+            !(tab === 'profile' && profileSection === 'business') && (
+              <div className="home-title">
+                <div>
+                  <span className="eyebrow dark">
+                    {isFriendsHubTab(tab)
+                      ? 'DANH BẠ & KẾT NỐI'
+                      : 'KHÔNG GIAN CỦA BẠN'}
+                  </span>
+                  <h1>
+                    {isFriendsHubTab(tab)
+                      ? 'Bạn bè'
+                      : tabs.find(([key]) => key === tab)?.[1]}
+                  </h1>
+                </div>
+                {tab !== 'profile' && (tab !== 'search' || submittedQuery) && (
+                  <button
+                    className="secondary"
+                    disabled={loading || busy}
+                    onClick={() => void load()}
+                  >
+                    Tải lại
+                  </button>
+                )}
               </div>
-              {tab !== 'profile' && (tab !== 'search' || submittedQuery) && (
-                <button
-                  className="secondary"
-                  disabled={loading || busy}
-                  onClick={() => void load()}
-                >
-                  Tải lại
-                </button>
-              )}
-            </div>
-          )}
+            )}
           {isFriendsHubTab(tab) && (
             <div
               className="friends-hub-nav"
@@ -581,7 +582,7 @@ export function Home({
                       [
                         'business',
                         'PingPong Business',
-                        'Đăng ký hoặc gia hạn theo tháng, năm',
+                        'Gói Lite & Pro — cộng đồng, AI và đặc quyền',
                       ],
                       [
                         'avatar',
@@ -620,7 +621,7 @@ export function Home({
                     </button>
                   ))}
                 </div>
-              ) : (
+              ) : profileSection !== 'business' ? (
                 <button
                   type="button"
                   className="secondary"
@@ -629,8 +630,26 @@ export function Home({
                 >
                   ← Quay lại tài khoản
                 </button>
+              ) : null}
+              {profileSection === 'business' && (
+                <BusinessPanel
+                  user={user}
+                  onBack={() => selectProfileSection(null)}
+                  onPaid={(tier) => {
+                    const nextPro = tier === 'pro';
+                    if (
+                      user.isBusiness !== nextPro ||
+                      user.businessTier !== (tier ?? undefined)
+                    ) {
+                      onUser({
+                        ...user,
+                        isBusiness: nextPro,
+                        businessTier: tier ?? undefined,
+                      });
+                    }
+                  }}
+                />
               )}
-              {profileSection === 'business' && <BusinessPanel />}
               {profileSection === 'avatar' && (
                 <>
                   <h2>Ảnh đại diện</h2>

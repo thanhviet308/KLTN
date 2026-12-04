@@ -74,8 +74,18 @@ export class UpdateConversationDto {
   title!: string;
 }
 
+export const BUSINESS_BACKGROUNDS = ['amber', 'jade', 'midnight'] as const;
+
 export class ConversationBackgroundDto {
-  @IsIn(['default', 'ocean', 'mint', 'sunset', 'rose', 'sand'])
+  @IsIn([
+    'default',
+    'ocean',
+    'mint',
+    'sunset',
+    'rose',
+    'sand',
+    ...BUSINESS_BACKGROUNDS,
+  ])
   background!: string;
 }
 

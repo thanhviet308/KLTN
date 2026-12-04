@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bell,
-  CheckCheck,
   MessageCircle,
   PhoneMissed,
   Sparkles,
@@ -55,26 +54,38 @@ export function NotificationCenter({
   const [items, setItems] = useState<Notice[]>([]);
   const [count, setCount] = useState(0);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [filter, setFilter] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const area = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const alive = useRef(true);
   const pending = useRef(false);
+  const latest = useRef(0);
   const expired = useRef(onExpired);
   expired.current = onExpired;
-  const load = useCallback(async (next?: string) => {
-    if (pending.current) return;
+  const load = useCallback(async (next?: string, readPath?: string) => {
+    if (pending.current && !readPath) return;
+    const version = ++latest.current;
+    const current = () => alive.current && latest.current === version;
     pending.current = true;
     setLoading(true);
     try {
+      if (readPath) {
+        await api.authenticated(readPath, undefined, 'PATCH');
+        if (!current()) return;
+        if (readPath === '/notifications/read-all') {
+          setCount(0);
+          const readAt = new Date().toISOString();
+          setItems((previous) =>
+            previous.map((item) => (item.readAt ? item : { ...item, readAt })),
+          );
+        }
+      }
       const page = await api.authenticated<NoticePage>(
         `/notifications?limit=20${next ? `&cursor=${next}` : ''}`,
       );
-      if (!alive.current) return;
+      if (!current()) return;
       setItems((previous) =>
         next
           ? [
@@ -89,13 +100,15 @@ export function NotificationCenter({
       setCursor(page.nextCursor);
       setError('');
     } catch (cause) {
-      if (!alive.current) return;
+      if (!current()) return;
       if (cause instanceof api.ApiError && cause.status === 401)
         expired.current();
       setError('Không thể tải thông báo. Vui lòng thử lại.');
     } finally {
-      pending.current = false;
-      if (alive.current) setLoading(false);
+      if (current()) {
+        pending.current = false;
+        setLoading(false);
+      }
     }
   }, []);
   useEffect(() => {
@@ -120,62 +133,24 @@ export function NotificationCenter({
   useEffect(() => {
     if (!open) return;
     close.current?.focus();
-    void load();
     const dismiss = (event: PointerEvent) => {
       if (!area.current?.contains(event.target as Node)) setOpen(false);
     };
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
-  }, [open, load]);
-
-  async function markRead(id?: string) {
-    const unreadHit = id
-      ? items.some((item) => item.id === id && !item.readAt)
-      : count > 0;
-    const nowIso = new Date().toISOString();
-    if (unreadHit) {
-      setItems((previous) =>
-        previous.map((item) =>
-          !id || item.id === id
-            ? { ...item, readAt: item.readAt ?? nowIso }
-            : item,
-        ),
-      );
-      setCount((previous) => (id ? Math.max(0, previous - 1) : 0));
-    }
-    setBusy(true);
-    setError('');
-    try {
-      await api.authenticated(
-        `/notifications/${id ? `${id}/read` : 'read-all'}`,
-        undefined,
-        'PATCH',
-      );
-      if (!alive.current) return;
-      // Reload from the server so another device's changes are also reflected.
-      await load();
-    } catch (cause) {
-      if (!alive.current) return;
-      if (cause instanceof api.ApiError && cause.status === 401)
-        expired.current();
-      else void load();
-      setError('Chưa thể đánh dấu đã đọc. Vui lòng thử lại.');
-    } finally {
-      if (alive.current) setBusy(false);
-    }
-  }
+  }, [open]);
 
   function handleSelectNotice(
     item: Notice,
     destination: NotificationDestination | null,
   ) {
-    if (!item.readAt) void markRead(item.id);
+    if (!item.readAt && !pending.current)
+      void load(undefined, `/notifications/${item.id}/read`);
     if (!destination) return;
     setOpen(false);
     onNavigate?.(destination, item);
   }
 
-  const visible = filter ? items.filter((item) => !item.readAt) : items;
   return (
     <div
       className="notification-center"
@@ -197,7 +172,10 @@ export function NotificationCenter({
         aria-label={`Thông báo, ${count} chưa đọc`}
         aria-expanded={open}
         aria-controls="notification-panel"
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          setOpen(!open);
+          if (!open) void load(undefined, '/notifications/read-all');
+        }}
       >
         <Bell size={22} aria-hidden="true" />
         {count > 0 && (
@@ -215,7 +193,7 @@ export function NotificationCenter({
           <div className="notification-heading">
             <div>
               <h2>Thông báo</h2>
-              <p>{count} thông báo chưa đọc</p>
+              {count > 0 && <p>{count} thông báo chưa đọc</p>}
             </div>
             <button
               ref={close}
@@ -228,46 +206,29 @@ export function NotificationCenter({
               <X size={20} />
             </button>
           </div>
-          <div className="notification-toolbar">
-            <button aria-pressed={!filter} onClick={() => setFilter(false)}>
-              Tất cả
-            </button>
-            <button aria-pressed={filter} onClick={() => setFilter(true)}>
-              Chưa đọc
-            </button>
-            <button
-              disabled={busy || loading || !count}
-              title="Đánh dấu tất cả đã đọc"
-              aria-label="Đánh dấu tất cả đã đọc"
-              onClick={() => void markRead()}
-            >
-              <CheckCheck size={20} />
-            </button>
-          </div>
           {error && (
             <div className="notification-error" role="alert">
               {error}{' '}
-              <button disabled={loading} onClick={() => void load()}>
+              <button
+                disabled={loading}
+                onClick={() => void load(undefined, '/notifications/read-all')}
+              >
                 Thử lại
               </button>
             </div>
           )}
           <div className="notification-list" aria-busy={loading}>
-            {!loading && !error && !visible.length && (
+            {!loading && !error && !items.length && (
               <div className="notification-empty">
                 <Bell size={30} aria-hidden="true" />
-                <strong>
-                  {filter
-                    ? 'Bạn đã đọc hết thông báo đã tải'
-                    : 'Chưa có thông báo'}
-                </strong>
+                <strong>Chưa có thông báo</strong>
                 <p>
                   Lời mời kết bạn, cuộc gọi nhỡ và kết quả AI sẽ xuất hiện ở
                   đây.
                 </p>
               </div>
             )}
-            {visible.map((item) => {
+            {items.map((item) => {
               const { Icon, tone } = noticeVisual(item.type);
               const actor = resolveNoticeActor(item);
               const formatted = formatNoticeContent(item);
@@ -333,18 +294,6 @@ export function NotificationCenter({
                       />
                     )}
                   </button>
-                  {!item.readAt && (
-                    <div className="notification-item-footer">
-                      <button
-                        type="button"
-                        className="notification-read-btn"
-                        disabled={busy || loading}
-                        onClick={() => void markRead(item.id)}
-                      >
-                        Đánh dấu đã đọc
-                      </button>
-                    </div>
-                  )}
                 </article>
               );
             })}
@@ -356,7 +305,7 @@ export function NotificationCenter({
             {cursor && (
               <button
                 className="notification-more"
-                disabled={loading || busy}
+                disabled={loading}
                 onClick={() => void load(cursor)}
               >
                 Xem thông báo cũ hơn

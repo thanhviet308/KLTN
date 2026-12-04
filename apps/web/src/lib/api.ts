@@ -9,6 +9,8 @@ export interface User {
   email: string;
   displayName: string;
   avatarUrl?: string | null;
+  isBusiness?: boolean;
+  businessTier?: 'lite' | 'pro';
   role: string;
   status: string;
   createdAt: string;
@@ -574,7 +576,8 @@ export function clearSession() {
 export function errorMessage(error: unknown) {
   if (error instanceof ApiError) {
     const messages: Record<string, string> = {
-      FILE_TOO_LARGE: 'Tệp vượt quá giới hạn 10 MB.',
+      FILE_TOO_LARGE:
+        'Tệp vượt quá giới hạn dung lượng của gói hiện tại (nâng cấp Business để gửi tới 50 MB).',
       EMPTY_FILE: 'Không thể gửi tệp rỗng.',
       INVALID_IMAGE:
         'Ảnh không hợp lệ. Chọn ảnh PNG, JPEG hoặc WebP tĩnh, tối đa 16 triệu pixel.',
@@ -599,7 +602,7 @@ export function errorMessage(error: unknown) {
       AI_INPUT_TOO_LARGE: 'Nội dung quá dài. Hãy chọn ít tin nhắn hơn.',
       AI_BUSY: 'AI đang xử lý yêu cầu khác. Vui lòng thử lại sau.',
       AI_QUOTA_EXCEEDED:
-        'Bạn đã dùng hết 20 lượt AI trong giờ này. Vui lòng thử lại sau.',
+        'Bạn đã dùng hết hạn mức AI trong giờ này. Vui lòng thử lại sau.',
       AI_PROVIDER_LIMIT:
         'Dịch vụ AI đang đạt giới hạn sử dụng. Vui lòng thử lại sau.',
       AI_UNAVAILABLE: 'Chưa thể kết nối dịch vụ AI. Vui lòng thử lại sau.',
@@ -647,9 +650,11 @@ export function errorMessage(error: unknown) {
       PAYMENT_UNAVAILABLE:
         'Thanh toán SePay chưa được cấu hình. Vui lòng quay lại sau.',
       GROUP_MEMBER_LIMIT: 'Nhóm đã đạt giới hạn thành viên.',
-      BUSINESS_REQUIRED:
-        'Tài khoản dùng để nâng cộng đồng cần có gói Business còn hạn.',
-      COMMUNITY_QUOTA: 'Tài khoản này đã nâng cấp một cộng đồng.',
+      BUSINESS_REQUIRED: 'Tính năng này yêu cầu gói PingPong Business còn hạn.',
+      BUSINESS_PRO_REQUIRED:
+        'Tính năng này yêu cầu gói PingPong Business Pro còn hạn.',
+      COMMUNITY_QUOTA:
+        'Bạn đã đạt giới hạn cộng đồng của gói hiện tại. Nâng cấp Business Pro để sở hữu đến 5 cộng đồng.',
       GROUP_TOO_SMALL: 'Nhóm cần đủ 100 thành viên để nâng cấp.',
       OWNER_TRANSFER_REQUIRED: 'Hãy chuyển quyền chủ nhóm trước khi rời nhóm.',
       CALL_ALREADY_OPEN:

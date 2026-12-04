@@ -94,3 +94,49 @@ export class RetentionPolicyDto {
   @IsIn(['messages', 'attachments', 'both'])
   scope!: 'messages' | 'attachments' | 'both';
 }
+
+export class AdminBusinessOrdersDto {
+  @IsOptional()
+  @IsIn(['all', 'paid', 'pending'])
+  status?: 'all' | 'paid' | 'pending';
+
+  @IsOptional()
+  @IsIn([
+    'all',
+    'lite',
+    'pro',
+    'lite_monthly',
+    'lite_yearly',
+    'pro_monthly',
+    'pro_yearly',
+    'monthly',
+    'yearly',
+  ])
+  plan?:
+    | 'all'
+    | 'lite'
+    | 'pro'
+    | 'lite_monthly'
+    | 'lite_yearly'
+    | 'pro_monthly'
+    | 'pro_yearly'
+    | 'monthly'
+    | 'yearly';
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @Length(0, 100)
+  query?: string;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value,
+  )
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  limit = 100;
+}

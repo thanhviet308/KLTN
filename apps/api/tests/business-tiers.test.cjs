@@ -1,0 +1,398 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+require('reflect-metadata');
+const {
+  BUSINESS_PLANS,
+  FREE_MAX_FILE_MB,
+  FREE_QUICK_REPLY_LIMIT,
+  LITE_COMMUNITY_LIMIT,
+  LITE_MAX_FILE_MB,
+  LITE_QUICK_REPLY_LIMIT,
+  PRO_COMMUNITY_LIMIT,
+  PRO_MAX_FILE_MB,
+  PRO_QUICK_REPLY_LIMIT,
+  activeBusinessTier,
+  communityLimitForTier,
+  maxFileBytesForTier,
+  maxFileMbForTier,
+  planTier,
+  quickReplyLimitForTier,
+} = require('../dist/modules/business/business-access');
+const { userView, publicUserView } = require('../dist/modules/users/user-view');
+const {
+  ConversationsService,
+} = require('../dist/modules/conversations/conversations.service');
+const { AccountsService } = require('../dist/modules/admin/accounts.service');
+const {
+  Conversation,
+} = require('../dist/modules/database/entities/conversation.entity');
+const {
+  ConversationMember,
+} = require('../dist/modules/database/entities/conversation-member.entity');
+const {
+  ConversationMemberPeriod,
+} = require('../dist/modules/database/entities/conversation-member-period.entity');
+const { User } = require('../dist/modules/database/entities/user.entity');
+
+test('BUSINESS_PLANS define Lite and Pro tiers within varchar(12) plan_id column', () => {
+  assert.equal(BUSINESS_PLANS.length, 4);
+  for (const plan of BUSINESS_PLANS) {
+    assert.ok(plan.id.length <= 12, `${plan.id} exceeds varchar(12)`);
+    assert.equal(planTier(plan.id), plan.tier);
+  }
+  assert.equal(planTier('monthly'), 'lite');
+  assert.equal(planTier('yearly'), 'lite');
+
+  assert.equal(communityLimitForTier(null), 0);
+  assert.equal(communityLimitForTier('lite'), LITE_COMMUNITY_LIMIT);
+  assert.equal(communityLimitForTier('pro'), PRO_COMMUNITY_LIMIT);
+  assert.equal(LITE_COMMUNITY_LIMIT, 1);
+  assert.equal(PRO_COMMUNITY_LIMIT, 5);
+
+  assert.equal(maxFileMbForTier(null), FREE_MAX_FILE_MB);
+  assert.equal(maxFileMbForTier('lite'), LITE_MAX_FILE_MB);
+  assert.equal(maxFileMbForTier('pro'), PRO_MAX_FILE_MB);
+  assert.equal(FREE_MAX_FILE_MB, 10);
+  assert.equal(LITE_MAX_FILE_MB, 25);
+  assert.equal(PRO_MAX_FILE_MB, 50);
+  assert.equal(maxFileBytesForTier('pro'), 50 * 1024 * 1024);
+
+  assert.equal(quickReplyLimitForTier(null), FREE_QUICK_REPLY_LIMIT);
+  assert.equal(quickReplyLimitForTier('lite'), LITE_QUICK_REPLY_LIMIT);
+  assert.equal(quickReplyLimitForTier('pro'), PRO_QUICK_REPLY_LIMIT);
+  assert.equal(FREE_QUICK_REPLY_LIMIT, 3);
+  assert.equal(LITE_QUICK_REPLY_LIMIT, 15);
+  assert.equal(PRO_QUICK_REPLY_LIMIT, 50);
+});
+
+test('userView and publicUserView grant isBusiness badge only to Pro tier', () => {
+  const sample = {
+    id: 'u1',
+    email: 'a@example.com',
+    displayName: 'Alice',
+    avatarKey: null,
+    role: 'user',
+    status: 'active',
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+  };
+  const freeUser = userView(sample, null);
+  assert.equal(freeUser.isBusiness, undefined);
+  assert.equal(freeUser.businessTier, undefined);
+
+  const liteUser = userView(sample, 'lite');
+  assert.equal(liteUser.isBusiness, undefined);
+  assert.equal(liteUser.businessTier, 'lite');
+
+  const proUser = userView(sample, 'pro');
+  assert.equal(proUser.isBusiness, true);
+  assert.equal(proUser.businessTier, 'pro');
+
+  assert.equal(publicUserView(sample, 'lite').isBusiness, undefined);
+  assert.equal(publicUserView(sample, 'lite').businessTier, 'lite');
+  assert.equal(publicUserView(sample, 'pro').isBusiness, true);
+});
+
+test('activeBusinessTier resolves rank from database query', async () => {
+  assert.equal(
+    await activeBusinessTier({ query: async () => [{ rank: null }] }, 'u1'),
+    null,
+  );
+  assert.equal(
+    await activeBusinessTier({ query: async () => [{ rank: 1 }] }, 'u1'),
+    'lite',
+  );
+  assert.equal(
+    await activeBusinessTier({ query: async () => [{ rank: 2 }] }, 'u1'),
+    'pro',
+  );
+});
+
+function createConversationFixture({ tierRank, ownedCommunities = 0 }) {
+  const conversation = {
+    id: 'chat-1',
+    type: 'group',
+    title: 'Big Group',
+    background: 'default',
+    businessSponsor: null,
+    nicknames: null,
+  };
+  const manager = {
+    query: async (sql) => {
+      if (sql.includes('FROM business_orders')) return [{ rank: tierRank }];
+      return [];
+    },
+    getRepository(entity) {
+      if (entity === Conversation) {
+        return {
+          findOne: async () => conversation,
+          save: async (value) => value,
+          countBy: async () => ownedCommunities,
+          update: async (_id, patch) => {
+            Object.assign(conversation, patch);
+          },
+        };
+      }
+      if (entity === ConversationMemberPeriod) {
+        return {
+          findOneBy: async () => ({ userId: 'actor' }),
+          countBy: async () => 100,
+        };
+      }
+      if (entity === ConversationMember) {
+        return {
+          findOneBy: async () => ({
+            userId: 'actor',
+            role: 'owner',
+            lastReadSequence: null,
+          }),
+        };
+      }
+      if (entity === User) {
+        return {
+          createQueryBuilder() {
+            return {
+              where() {
+                return this;
+              },
+              andWhere() {
+                return this;
+              },
+              getCount: async () => 0,
+            };
+          },
+        };
+      }
+      throw new Error('Unexpected repository');
+    },
+  };
+  return {
+    service: new ConversationsService({ transaction: (work) => work(manager) }),
+    conversation,
+  };
+}
+
+test('exclusive chat backgrounds require Business Pro (rejected for Free and Lite)', async () => {
+  for (const tierRank of [null, 1]) {
+    const { service } = createConversationFixture({ tierRank });
+    await assert.rejects(
+      service.background('actor', 'chat-1', 'amber'),
+      (error) =>
+        error.getStatus() === 403 &&
+        error.getResponse().code === 'BUSINESS_PRO_REQUIRED',
+    );
+  }
+  const { service } = createConversationFixture({ tierRank: 2 });
+  const updated = await service.background('actor', 'chat-1', 'amber');
+  assert.equal(updated.conversation.background, 'amber');
+});
+
+test('upgradeCommunity enforces Lite (1) and Pro (5) community quotas', async () => {
+  const liteAtLimit = createConversationFixture({
+    tierRank: 1,
+    ownedCommunities: 1,
+  });
+  await assert.rejects(
+    liteAtLimit.service.upgradeCommunity('actor', 'chat-1'),
+    (error) =>
+      error.getStatus() === 409 &&
+      error.getResponse().code === 'COMMUNITY_QUOTA',
+  );
+
+  const proUnderLimit = createConversationFixture({
+    tierRank: 2,
+    ownedCommunities: 4,
+  });
+  const upgraded = await proUnderLimit.service.upgradeCommunity(
+    'actor',
+    'chat-1',
+  );
+  assert.equal(upgraded.conversation.memberLimit, 1000);
+
+  const proAtLimit = createConversationFixture({
+    tierRank: 2,
+    ownedCommunities: 5,
+  });
+  await assert.rejects(
+    proAtLimit.service.upgradeCommunity('actor', 'chat-1'),
+    (error) =>
+      error.getStatus() === 409 &&
+      error.getResponse().code === 'COMMUNITY_QUOTA',
+  );
+});
+
+test('AccountsService.businessOrders returns 4-plan breakdown and filtered summary', async () => {
+  const calls = [];
+  const db = {
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      if (sql.includes('GROUP BY')) {
+        return [
+          {
+            planId: 'pro_yearly',
+            revenue: 1180000,
+            paidOrders: 2,
+            pendingOrders: 1,
+            activeSubscribers: 2,
+          },
+          {
+            planId: 'lite_monthly',
+            revenue: 29000,
+            paidOrders: 1,
+            pendingOrders: 0,
+            activeSubscribers: 1,
+          },
+        ];
+      }
+      if (sql.includes('INNER JOIN users') && sql.includes('SELECT TOP')) {
+        return [
+          {
+            code: 'PPG1111222233334444',
+            userId: 'u1',
+            displayName: 'Alice',
+            email: 'alice@example.com',
+            planId: 'pro_yearly',
+            amount: 590000,
+            days: 365,
+            createdAt: new Date('2026-12-01T00:00:00Z'),
+            transactionId: '9001',
+            activeUntil: new Date('2027-12-01T00:00:00Z'),
+          },
+        ];
+      }
+      if (sql.includes('INNER JOIN users')) {
+        return [
+          {
+            totalRevenue: 1180000,
+            paidOrders: 2,
+            pendingOrders: 1,
+            activeSubscribers: 2,
+          },
+        ];
+      }
+      return [
+        {
+          totalRevenue: 1209000,
+          paidOrders: 3,
+          pendingOrders: 1,
+          activeSubscribers: 3,
+          activeProSubscribers: 2,
+          monthlyRevenue: 29000,
+          yearlyRevenue: 1180000,
+          monthlyPaid: 1,
+          yearlyPaid: 2,
+          liteRevenue: 29000,
+          proRevenue: 1180000,
+          litePaid: 1,
+          proPaid: 2,
+        },
+      ];
+    },
+  };
+  const accounts = new AccountsService(db, { accessChanged() {} });
+  const result = await accounts.businessOrders(
+    { id: 'admin-1', role: 'admin', status: 'active' },
+    { plan: 'pro_yearly', limit: 50 },
+  );
+
+  assert.equal(result.summary.totalRevenue, 1209000);
+  assert.equal(result.filteredSummary.totalRevenue, 1180000);
+  assert.equal(result.filteredSummary.paidOrders, 2);
+  assert.equal(result.byPlan.length, 4);
+  assert.deepEqual(
+    result.byPlan.map((row) => row.planId),
+    ['pro_yearly', 'pro_monthly', 'lite_yearly', 'lite_monthly'],
+  );
+  assert.equal(result.byPlan[0].revenue, 1180000);
+  assert.equal(result.byPlan[1].revenue, 0);
+  assert.equal(result.byPlan[3].revenue, 29000);
+  assert.equal(result.items.length, 1);
+  const filteredQuery = calls.find(
+    (c) => c.sql.includes('INNER JOIN users') && !c.sql.includes('SELECT TOP'),
+  );
+  assert.deepEqual(filteredQuery.params, ['pro_yearly']);
+});
+
+test('Smart Auto-Reply evaluates working hours, overnight schedules, and Business eligibility', async () => {
+  const {
+    formatTimeMinutes,
+    isOutsideWorkingHours,
+    parseTimeMinutes,
+    saveAutoReplyConfig,
+    shouldTriggerAutoReply,
+  } = require('../dist/modules/business/business-auto-reply');
+
+  assert.equal(parseTimeMinutes('08:00'), 480);
+  assert.equal(parseTimeMinutes('17:30'), 1050);
+  assert.equal(parseTimeMinutes('25:00'), null);
+  assert.equal(formatTimeMinutes(480), '08:00');
+  assert.equal(formatTimeMinutes(1050), '17:30');
+
+  // 08:00 - 17:30 in UTC+7 (+420 mins):
+  // 03:00 UTC = 10:00 local (inside hours -> false)
+  assert.equal(
+    isOutsideWorkingHours(480, 1050, 420, new Date('2026-12-04T03:00:00Z')),
+    false,
+  );
+  // 12:00 UTC = 19:00 local (outside hours -> true)
+  assert.equal(
+    isOutsideWorkingHours(480, 1050, 420, new Date('2026-12-04T12:00:00Z')),
+    true,
+  );
+  // Overnight shift 22:00 (1320) - 06:00 (360): 12:00 local (05:00 UTC) is outside hours
+  assert.equal(
+    isOutsideWorkingHours(1320, 360, 420, new Date('2026-12-04T05:00:00Z')),
+    true,
+  );
+  assert.equal(
+    shouldTriggerAutoReply(
+      {
+        enabled: true,
+        mode: 'always',
+        startMinute: 480,
+        endMinute: 1050,
+        timezoneOffset: 420,
+      },
+      new Date('2026-12-04T03:00:00Z'),
+    ),
+    true,
+  );
+
+  // Free user cannot enable auto-reply
+  const freeDb = { query: async () => [{ rank: null }] };
+  await assert.rejects(
+    saveAutoReplyConfig(freeDb, 'u-free', {
+      enabled: true,
+      mode: 'outside_hours',
+      startTime: '08:00',
+      endTime: '17:30',
+      cooldownHours: 6,
+      body: 'Ngoài giờ làm việc.',
+    }),
+    (err) =>
+      err.getStatus() === 403 && err.getResponse().code === 'BUSINESS_REQUIRED',
+  );
+
+  // Business Lite user can save and enable auto-reply
+  const writes = [];
+  const liteDb = {
+    query: async (sql, params) => {
+      if (sql.includes('FROM business_orders')) return [{ rank: 1 }];
+      writes.push({ sql, params });
+      return [];
+    },
+  };
+  const saved = await saveAutoReplyConfig(liteDb, 'u-lite', {
+    enabled: true,
+    mode: 'always',
+    startTime: '08:00',
+    endTime: '17:30',
+    timezoneOffset: 420,
+    cooldownHours: 12,
+    body: 'Mình đang bận, lát nữa mình nhắn lại nhé!',
+  });
+  assert.equal(saved.enabled, true);
+  assert.equal(saved.mode, 'always');
+  assert.equal(saved.cooldownHours, 12);
+  assert.equal(saved.eligible, true);
+  assert.equal(writes.length, 1);
+});

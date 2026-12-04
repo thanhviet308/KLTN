@@ -524,6 +524,13 @@ export function MessageBubble({
                 <br />
               </small>
             )}
+            {!message.deletedAt && message.content?.autoReply && (
+              <small className="workspace-mention-label message-autoreply-tag">
+                <Clock3 size={11} aria-hidden="true" /> Phản hồi tự động ·
+                Business
+                <br />
+              </small>
+            )}
             {message.deletedAt ? (
               'Tin nhắn đã thu hồi'
             ) : message.type && message.type !== 'text' ? (

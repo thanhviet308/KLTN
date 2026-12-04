@@ -13,7 +13,7 @@ Sau khi chuyển hệ quản trị, cả hai slot blue-green phải dùng cùng 
 API lưu ảnh/tệp/bản ghi âm vào volume `chat_files` tại `/app/storage/chat`;
 SQL Server lưu metadata và quyền truy cập. Volume được khởi tạo với quyền của user
 `node` từ Docker image. Không dùng `docker compose down -v` khi muốn giữ dữ liệu.
-Nginx phải áp dụng cấu hình mới `client_max_body_size 10m` để nhận tệp tối đa 10 MB.
+Nginx phải áp dụng cấu hình mới `client_max_body_size 50m` để cho phép gói Business Pro tải tệp tối đa 50 MB (API tự siết 10 MB cho tài khoản thường, 25 MB cho Business Lite và 50 MB cho Business Pro).
 JSON API vẫn giới hạn 1 MB; upload dùng body nhị phân và có giới hạn riêng.
 
 Backup phải gồm cả database và tệp. Dừng ghi vào API trong lúc tạo cặp backup

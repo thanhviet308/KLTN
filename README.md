@@ -111,6 +111,10 @@ Hệ thống hướng đến nhu cầu trao đổi thông tin cá nhân, học t
 
 ## PingPong Business
 
-Trong **Tài khoản → PingPong Business**, người dùng có thể mua 30 ngày (29.000đ) hoặc 365 ngày (290.000đ) bằng chuyển khoản VietQR. Gia hạn thủ công cộng dồn từ ngày hết hạn nếu tài khoản còn gói. Mỗi tài khoản có thể dùng gói để nâng một nhóm mình làm chủ, đủ 100 thành viên, lên cộng đồng tối đa 1.000 thành viên. Khi hết hạn, cộng đồng tiếp tục trò chuyện và tạm dừng nhận người mới cho đến khi tài khoản đã nâng nhóm gia hạn.
+Trong **Tài khoản → PingPong Business**, người dùng có thể chọn 2 hạng gói bằng chuyển khoản VietQR (hỗ trợ kỳ hạn 30 ngày hoặc 365 ngày, gia hạn thủ công cộng dồn theo từng hạng):
+
+- **Business Lite** (29.000đ/30 ngày · 290.000đ/365 ngày): sở hữu tối đa **1 cộng đồng** (nâng từ nhóm đủ 100 thành viên lên tối đa 1.000 thành viên), gửi tệp tối đa **25 MB** và lưu **15 mẫu tin nhắn nhanh**.
+- **Business Pro** (59.000đ/30 ngày · 590.000đ/365 ngày): sở hữu tối đa **5 cộng đồng** (1.000 thành viên/cộng đồng), gửi tệp tối đa **50 MB**, lưu **50 mẫu tin nhắn nhanh**, khung avatar ánh đồng & huy hiệu Business và mở khóa 3 nền đoạn chat độc quyền (Hổ phách, Cẩm thạch, Đêm sao).
+  Khi hết hạn, cộng đồng tiếp tục trò chuyện và tạm dừng nhận người mới vượt mốc 100 cho đến khi tài khoản đã nâng nhóm gia hạn.
 
 Áp dụng migration `BusinessSubscriptions1796342400000` trước khi chạy API mới. Cấu hình `SEPAY_BANK` (mã ngắn ngân hàng), `SEPAY_ACCOUNT` (số tài khoản nhận tiền, giữ nguyên số 0 đầu) và `SEPAY_WEBHOOK_KEY` trong môi trường backend. Tại SePay, chọn tài khoản nhận tiền, giao dịch tiền vào và webhook HTTPS `/api/v1/business/sepay`. Chọn xác thực **API Key**, dùng cùng khóa với backend. Khi lọc theo mã đơn, dùng tiền tố `PPG` và hậu tố 16 ký tự chữ/số. Thanh toán cần khớp số tiền, tài khoản và mã đơn. Hai giao diện tự cập nhật sau khi máy chủ nhận xác nhận.

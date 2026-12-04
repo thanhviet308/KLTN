@@ -68,7 +68,7 @@ jobs:
           SQL_CONTAINER: ${{ job.services.sqlserver.id }}
         run: |
           docker exec "$SQL_CONTAINER" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P LocalTestOnly_42 -b -Q 'CREATE DATABASE pingpong_ci'
-          node apps/api/dist/modules/database/migrate.js --allow=SqlServerFoundation1790985600000,DatabaseOptimizations1795219200000,GroupInviteKey1796256000000,BusinessSubscriptions1796342400000
+          node apps/api/dist/modules/database/migrate.js --allow=SqlServerFoundation1790985600000,DatabaseOptimizations1795219200000,GroupInviteKey1796256000000,BusinessSubscriptions1796342400000,BusinessAutoReplies1796428800000
           node apps/api/dist/modules/database/migrate.js --check
           WORKSPACE_TEST_DATABASE_URL="$DATABASE_URL" node --test apps/api/tests/workspace.integration.cjs
       - name: Verify every new migration is reviewed

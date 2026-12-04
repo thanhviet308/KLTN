@@ -20,6 +20,7 @@ import {
   AccountRoleDto,
   AccountStatusDto,
   AdminAuditLogsDto,
+  AdminBusinessOrdersDto,
   AdminDashboardDto,
   AdminUsersDto,
   RetentionPolicyDto,
@@ -97,6 +98,15 @@ export class AdminController {
   @Roles('admin')
   applyRetention(@CurrentUser() user: User, @Body() input: RetentionPolicyDto) {
     return this.accounts.applyRetention(user, input);
+  }
+
+  @Get('admin/business/orders')
+  @Roles('admin')
+  businessOrders(
+    @CurrentUser() user: User,
+    @Query() input: AdminBusinessOrdersDto,
+  ) {
+    return this.accounts.businessOrders(user, input);
   }
 
   @Get('auth/sessions')
