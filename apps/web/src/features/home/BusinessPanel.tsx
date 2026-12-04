@@ -34,7 +34,6 @@ const freeFeatures = [
 
 const liteFeatures = [
   '1 cộng đồng (tối đa 1.000 người)',
-  'Phản hồi tự động ngoài giờ',
   'Gửi tệp lớn tới 25 MB',
   '15 mẫu tin nhắn nhanh (/)',
 ];
@@ -196,7 +195,7 @@ export function BusinessPanel({
                 : 'Thành viên hiện có vẫn được giữ nguyên. Gia hạn để tiếp tục mời thêm trên 100 người.'}
             </span>
           </div>
-          {isActive && onOpenAutoReply && (
+          {isActive && activeTier === 'pro' && onOpenAutoReply && (
             <button
               type="button"
               className="business-banner-action"

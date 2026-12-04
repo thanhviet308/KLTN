@@ -357,7 +357,7 @@ test('Smart Auto-Reply evaluates working hours, overnight schedules, and Busines
     true,
   );
 
-  // Free user cannot enable auto-reply
+  // Free and Business Lite users cannot enable auto-reply (Pro exclusive)
   const freeDb = { query: async () => [{ rank: null }] };
   await assert.rejects(
     saveAutoReplyConfig(freeDb, 'u-free', {
@@ -369,19 +369,35 @@ test('Smart Auto-Reply evaluates working hours, overnight schedules, and Busines
       body: 'Ngoài giờ làm việc.',
     }),
     (err) =>
-      err.getStatus() === 403 && err.getResponse().code === 'BUSINESS_REQUIRED',
+      err.getStatus() === 403 &&
+      err.getResponse().code === 'BUSINESS_PRO_REQUIRED',
   );
 
-  // Business Lite user can save and enable auto-reply
+  const liteOnlyDb = { query: async () => [{ rank: 1 }] };
+  await assert.rejects(
+    saveAutoReplyConfig(liteOnlyDb, 'u-lite', {
+      enabled: true,
+      mode: 'outside_hours',
+      startTime: '08:00',
+      endTime: '17:30',
+      cooldownHours: 6,
+      body: 'Ngoài giờ làm việc.',
+    }),
+    (err) =>
+      err.getStatus() === 403 &&
+      err.getResponse().code === 'BUSINESS_PRO_REQUIRED',
+  );
+
+  // Business Pro user can save and enable auto-reply
   const writes = [];
-  const liteDb = {
+  const proDb = {
     query: async (sql, params) => {
-      if (sql.includes('FROM business_orders')) return [{ rank: 1 }];
+      if (sql.includes('FROM business_orders')) return [{ rank: 2 }];
       writes.push({ sql, params });
       return [];
     },
   };
-  const saved = await saveAutoReplyConfig(liteDb, 'u-lite', {
+  const saved = await saveAutoReplyConfig(proDb, 'u-pro', {
     enabled: true,
     mode: 'always',
     startTime: '08:00',
@@ -395,4 +411,136 @@ test('Smart Auto-Reply evaluates working hours, overnight schedules, and Busines
   assert.equal(saved.cooldownHours, 12);
   assert.equal(saved.eligible, true);
   assert.equal(writes.length, 1);
+});
+
+test('ConversationsService.dissolve enforces group owner, soft-deletes, releases community slot, and publishes realtime event', async () => {
+  function buildDissolveFixture({
+    type = 'group',
+    role = 'owner',
+    businessSponsor = 'actor',
+  }) {
+    const conversation = {
+      id: 'group-1',
+      type,
+      title: 'Test Group',
+      background: 'default',
+      businessSponsor,
+      lastMessageSequence: '42',
+      nicknames: null,
+    };
+    const updates = [];
+    const published = [];
+    const manager = {
+      createQueryBuilder() {
+        const entry = { entity: null, values: null, where: null };
+        return {
+          update(entity) {
+            entry.entity = entity;
+            return this;
+          },
+          set(values) {
+            entry.values = values;
+            return this;
+          },
+          where(condition) {
+            entry.where = condition;
+            return this;
+          },
+          execute: async () => {
+            updates.push(entry);
+            return { affected: 1 };
+          },
+        };
+      },
+      getRepository(entity) {
+        if (entity === Conversation) {
+          return { findOne: async () => conversation };
+        }
+        if (entity === ConversationMemberPeriod) {
+          return {
+            findOneBy: async () => ({ id: 'p1', userId: 'actor' }),
+            find: async () => [
+              { id: 'p1', userId: 'actor' },
+              { id: 'p2', userId: 'member-2' },
+            ],
+          };
+        }
+        if (entity === ConversationMember) {
+          return {
+            findOneBy: async () => ({
+              userId: 'actor',
+              role,
+              lastReadSequence: null,
+            }),
+          };
+        }
+        if (entity === User) {
+          return {
+            createQueryBuilder() {
+              return {
+                where() {
+                  return this;
+                },
+                andWhere() {
+                  return this;
+                },
+                getCount: async () => 0,
+              };
+            },
+          };
+        }
+        throw new Error('Unexpected repository');
+      },
+    };
+    const service = new ConversationsService(
+      { transaction: (work) => work(manager) },
+      { publish: (event) => published.push(event) },
+    );
+    return { service, updates, published };
+  }
+
+  // Direct conversations cannot be dissolved
+  const direct = buildDissolveFixture({ type: 'direct', role: 'owner' });
+  await assert.rejects(
+    direct.service.dissolve('actor', 'group-1'),
+    (error) =>
+      error.getStatus() === 409 &&
+      error.getResponse().code === 'DIRECT_CONVERSATION_IMMUTABLE',
+  );
+
+  // Admins and regular members cannot dissolve a group
+  for (const role of ['admin', 'member']) {
+    const nonOwner = buildDissolveFixture({ role });
+    await assert.rejects(
+      nonOwner.service.dissolve('actor', 'group-1'),
+      (error) =>
+        error.getStatus() === 403 &&
+        error.getResponse().code === 'CONVERSATION_FORBIDDEN',
+    );
+  }
+
+  // Group owner dissolves a sponsored community
+  const owner = buildDissolveFixture({
+    role: 'owner',
+    businessSponsor: 'actor',
+  });
+  const result = await owner.service.dissolve('actor', 'group-1');
+  assert.deepEqual(result, {
+    dissolved: true,
+    conversationId: 'group-1',
+    releasedCommunitySlot: true,
+  });
+  assert.equal(owner.updates.length, 2);
+  assert.equal(owner.updates[0].entity, ConversationMemberPeriod);
+  assert.equal(owner.updates[0].values.leftAfterSequence, '42');
+  assert.equal(owner.updates[1].entity, Conversation);
+  assert.equal(owner.updates[1].values.inviteKey, null);
+  assert.equal(typeof owner.updates[1].values.deletedAt, 'function');
+  assert.equal(owner.published.length, 1);
+  assert.deepEqual(owner.published[0], {
+    name: 'conversation:dissolved',
+    conversationId: 'group-1',
+    targetUserIds: ['actor', 'member-2'],
+    payload: { conversationId: 'group-1' },
+  });
 });

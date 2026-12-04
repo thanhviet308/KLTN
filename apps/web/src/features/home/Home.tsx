@@ -92,7 +92,7 @@ export function Home({
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [autoReplyOpen, setAutoReplyOpen] = useState(false);
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
-  const isBusinessUser = Boolean(user.businessTier || user.isBusiness);
+  const isProBusiness = user.businessTier === 'pro' || Boolean(user.isBusiness);
   const [tab, setTab] = useState<Tab>('conversations');
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -161,7 +161,7 @@ export function Home({
   }, [user.displayName]);
   useEffect(() => installAudioUnlock(), []);
   useEffect(() => {
-    if (!isBusinessUser) {
+    if (!isProBusiness) {
       setAutoReplyEnabled(false);
       setAutoReplyOpen(false);
       return;
@@ -178,7 +178,7 @@ export function Home({
     return () => {
       active = false;
     };
-  }, [user.id, isBusinessUser]);
+  }, [user.id, isProBusiness]);
   useEffect(() => {
     let active = true;
     const fetchIncomingCount = () => {
@@ -351,7 +351,7 @@ export function Home({
           onExpired={onExpired}
         />
       )}
-      {autoReplyOpen && isBusinessUser && (
+      {autoReplyOpen && isProBusiness && (
         <AutoReplyDialog
           onClose={() => setAutoReplyOpen(false)}
           onStatusChange={setAutoReplyEnabled}
@@ -459,7 +459,7 @@ export function Home({
           {accountOpen && (
             <div className="account-menu" role="menu" aria-label="Tài khoản">
               <div className="account-menu-name">{user.displayName}</div>
-              {isBusinessUser && (
+              {isProBusiness && (
                 <button
                   type="button"
                   role="menuitem"
@@ -620,7 +620,7 @@ export function Home({
               aiChatOpen={aiChatOpen}
               onToggleAiChat={() => setAiChatOpen((prev) => !prev)}
               onOpenAutoReply={
-                isBusinessUser ? () => setAutoReplyOpen(true) : undefined
+                isProBusiness ? () => setAutoReplyOpen(true) : undefined
               }
               autoReplyEnabled={autoReplyEnabled}
             />

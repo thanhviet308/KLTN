@@ -184,12 +184,12 @@ export async function saveAutoReplyConfig(
   }
 
   const tier = await activeBusinessTier(db, userId);
-  const eligible = tier !== null;
+  const eligible = tier === 'pro';
   if (enabled && !eligible) {
     throw new HttpException(
       {
-        code: 'BUSINESS_REQUIRED',
-        message: 'Active Business subscription required',
+        code: 'BUSINESS_PRO_REQUIRED',
+        message: 'Active Business Pro subscription required',
       },
       403,
     );

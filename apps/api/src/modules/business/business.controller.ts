@@ -120,7 +120,7 @@ export class BusinessController {
       loadAutoReplyConfig(this.db, user.id),
       activeBusinessTier(this.db, user.id),
     ]);
-    return { autoReply: toAutoReplyView(config, tier !== null) };
+    return { autoReply: toAutoReplyView(config, tier === 'pro') };
   }
 
   @Put('auto-reply')

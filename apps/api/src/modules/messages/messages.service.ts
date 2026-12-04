@@ -628,11 +628,11 @@ export class MessagesService {
         activeBusinessTier(this.db, recipientId),
         loadAutoReplyConfig(this.db, recipientId),
       ]);
-      if (!tier || !shouldTriggerAutoReply(config)) return;
+      if (tier !== 'pro' || !shouldTriggerAutoReply(config)) return;
 
       const autoMessage = await this.db.transaction(async (manager) => {
         const activeTier = await activeBusinessTier(manager, recipientId);
-        if (!activeTier) return null;
+        if (activeTier !== 'pro') return null;
         const claimed = await claimAutoReplyCooldown(
           manager,
           recipientId,
