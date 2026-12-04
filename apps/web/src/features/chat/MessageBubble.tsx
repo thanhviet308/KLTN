@@ -513,10 +513,7 @@ export function MessageBubble({
             }`}
           >
             {!message.deletedAt && pinned && (
-              <small className="message-pin-tag">
-                📌 Đã ghim
-                <br />
-              </small>
+              <small className="message-pin-tag">📌 Đã ghim</small>
             )}
             {!message.deletedAt && message.content?.forwarded && (
               <small className="workspace-mention-label">
@@ -528,7 +525,6 @@ export function MessageBubble({
               <small className="workspace-mention-label message-autoreply-tag">
                 <Clock3 size={11} aria-hidden="true" /> Phản hồi tự động ·
                 Business
-                <br />
               </small>
             )}
             {message.deletedAt ? (

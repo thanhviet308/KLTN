@@ -56,11 +56,12 @@ test(
       const business = new BusinessController(db, {
         get: (name) => paymentConfig[name],
       });
+      const initialYear = await business.order(owner, 'yearly');
+      assert.equal(initialYear.amount, 290000);
       const month = await business.order(owner, 'monthly');
-      const year = await business.order(owner, 'yearly');
+      assert.notEqual(initialYear.code, month.code);
       assert.equal(month.code, (await business.order(owner, 'monthly')).code);
       assert.equal(month.amount, 29000);
-      assert.equal(year.amount, 290000);
       const payment = {
         id: Date.now(),
         transferType: 'in',
@@ -86,6 +87,8 @@ test(
         ) < 60000,
       );
       assert.equal((await business.status(peer, month.code)).orderPaid, false);
+      const year = await business.order(owner, 'yearly');
+      assert.equal(year.amount, 290000);
       await business.receive('Apikey fixture', {
         ...payment,
         id: payment.id + 1,

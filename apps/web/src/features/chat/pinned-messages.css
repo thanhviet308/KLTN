@@ -350,7 +350,7 @@
 
 /* Pinned badge on message bubble & jump highlight */
 .message-pin-tag {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 4px;
   margin-bottom: 3px;

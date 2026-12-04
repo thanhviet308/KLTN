@@ -290,7 +290,7 @@
   margin-bottom: 2px;
 }
 
-.home-shell .chat-message.mine:not(.call-event) {
+.home-shell .chat-message.mine {
   padding-right: 22px;
 }
 
@@ -3118,7 +3118,7 @@
 }
 
 .home-shell .message-autoreply-tag {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 4px;
   margin-bottom: 3px;
