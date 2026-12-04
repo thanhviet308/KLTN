@@ -3098,3 +3098,55 @@
   font-weight: 700;
   opacity: 0.9;
 }
+
+.home-shell .thread-sidebar-heading {
+  gap: 8px;
+}
+
+.home-shell .thread-sidebar-heading h2 {
+  margin-right: auto;
+}
+
+.home-shell .thread-sidebar-heading > button.thread-autoreply-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: #faf3ea;
+  border: 1px solid #e6d8c7;
+  color: #7a5c44;
+}
+
+.home-shell .thread-sidebar-heading > button.thread-autoreply-btn:hover {
+  background: #f3e6d6;
+  color: #4f3623;
+}
+
+.home-shell .thread-sidebar-heading > button.thread-autoreply-btn.is-on {
+  background: #e7f6ed;
+  border-color: #a8dcbe;
+  color: #16653b;
+}
+
+.home-shell .thread-autoreply-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #189855;
+  box-shadow: 0 0 0 2px #e7f6ed;
+}
+
+.home-shell .account-menu-pill {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e6f5ec;
+  border: 1px solid #a8dcbe;
+  color: #16653b;
+  font-size: 11px;
+  font-weight: 700;
+}

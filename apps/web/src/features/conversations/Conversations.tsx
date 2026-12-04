@@ -25,7 +25,7 @@ import {
 import { CallExperience, type StartCall } from '../calls/CallExperience';
 import { playMessageSound } from '../../lib/notification-sounds';
 import { SharedMediaDialog } from './SharedMediaDialog';
-import { MoreHorizontal, Sparkles } from 'lucide-react';
+import { Clock, MoreHorizontal, Sparkles } from 'lucide-react';
 import { GroupTools, MessageSearch } from '../workspace/WorkspacePanels';
 import type { Peer, Page } from '../../lib/types';
 import {
@@ -53,6 +53,8 @@ export function Conversations({
   onUnreadCount,
   aiChatOpen = false,
   onToggleAiChat,
+  onOpenAutoReply,
+  autoReplyEnabled = false,
 }: {
   user: api.User;
   onExpired: () => void;
@@ -62,6 +64,8 @@ export function Conversations({
   onUnreadCount?: (count: number) => void;
   aiChatOpen?: boolean;
   onToggleAiChat?: () => void;
+  onOpenAutoReply?: () => void;
+  autoReplyEnabled?: boolean;
 }) {
   const [items, setItems] = useState<Conversation[]>([]);
   const [workspacePanel, setWorkspacePanel] = useState<'search' | 'group'>();
@@ -1089,6 +1093,29 @@ export function Conversations({
         )}
         <div className="thread-sidebar-heading">
           <h2>Đoạn chat</h2>
+          {onOpenAutoReply && (
+            <button
+              type="button"
+              className={`thread-autoreply-btn ${autoReplyEnabled ? 'is-on' : ''}`}
+              aria-label={
+                autoReplyEnabled
+                  ? 'Phản hồi tự động đang bật — Nhấn để cài đặt'
+                  : 'Cài đặt phản hồi tự động'
+              }
+              title={
+                autoReplyEnabled
+                  ? 'Phản hồi tự động: Đang bật'
+                  : 'Phản hồi tự động: Đang tắt'
+              }
+              disabled={busy}
+              onClick={onOpenAutoReply}
+            >
+              <Clock size={18} strokeWidth={2} aria-hidden="true" />
+              {autoReplyEnabled && (
+                <span className="thread-autoreply-dot" aria-hidden="true" />
+              )}
+            </button>
+          )}
           <button
             type="button"
             className="secondary accept"

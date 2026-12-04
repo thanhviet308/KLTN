@@ -1,5 +1,5 @@
 import { BusinessPanel } from './BusinessPanel';
-import { AutoReplySection } from './AutoReplySection';
+import { AutoReplyDialog } from './AutoReplySection';
 import { useTransientNotice } from '../../hooks/useTransientNotice';
 import '../../styles/workspace.css';
 import '../../styles/workspace-sand.css';
@@ -8,7 +8,13 @@ import '../games/games.css';
 import { UnfriendDialog } from './UnfriendDialog';
 import { SessionsPanel } from '../workspace/WorkspacePanels';
 import { useEffect, useRef, useState } from 'react';
-import { LogOut, MonitorSmartphone, ShieldCheck, UserCog } from 'lucide-react';
+import {
+  Clock,
+  LogOut,
+  MonitorSmartphone,
+  ShieldCheck,
+  UserCog,
+} from 'lucide-react';
 import * as api from '../../lib/api';
 import { Conversations } from '../conversations/Conversations';
 import { AiChatbox } from '../ai/AiChatbox';
@@ -84,6 +90,9 @@ export function Home({
   onAdmin?: () => void;
 }) {
   const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [autoReplyOpen, setAutoReplyOpen] = useState(false);
+  const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
+  const isBusinessUser = Boolean(user.businessTier || user.isBusiness);
   const [tab, setTab] = useState<Tab>('conversations');
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -91,7 +100,7 @@ export function Home({
   const presence = usePresence(user.id);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileSection, setProfileSection] = useState<
-    'avatar' | 'name' | 'password' | 'details' | 'business' | 'autoreply' | null
+    'avatar' | 'name' | 'password' | 'details' | 'business' | null
   >(null);
   function selectProfileSection(section: typeof profileSection) {
     setProfileSection(section);
@@ -151,6 +160,25 @@ export function Home({
     setName(user.displayName);
   }, [user.displayName]);
   useEffect(() => installAudioUnlock(), []);
+  useEffect(() => {
+    if (!isBusinessUser) {
+      setAutoReplyEnabled(false);
+      setAutoReplyOpen(false);
+      return;
+    }
+    let active = true;
+    void api
+      .authenticated<{ autoReply: { enabled: boolean } }>(
+        '/business/auto-reply',
+      )
+      .then((res) => {
+        if (active) setAutoReplyEnabled(Boolean(res.autoReply?.enabled));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user.id, isBusinessUser]);
   useEffect(() => {
     let active = true;
     const fetchIncomingCount = () => {
@@ -323,6 +351,12 @@ export function Home({
           onExpired={onExpired}
         />
       )}
+      {autoReplyOpen && isBusinessUser && (
+        <AutoReplyDialog
+          onClose={() => setAutoReplyOpen(false)}
+          onStatusChange={setAutoReplyEnabled}
+        />
+      )}
       <header className="home-header">
         <a href="/" className="brand">
           <span className="brand-icon">P</span> PingPong
@@ -425,6 +459,22 @@ export function Home({
           {accountOpen && (
             <div className="account-menu" role="menu" aria-label="Tài khoản">
               <div className="account-menu-name">{user.displayName}</div>
+              {isBusinessUser && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountOpen(false);
+                    setAutoReplyOpen(true);
+                  }}
+                >
+                  <Clock size={18} strokeWidth={1.8} aria-hidden="true" />
+                  <span>Phản hồi tự động</span>
+                  {autoReplyEnabled && (
+                    <span className="account-menu-pill">Bật</span>
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"
@@ -569,6 +619,10 @@ export function Home({
               onUnreadCount={setUnreadCount}
               aiChatOpen={aiChatOpen}
               onToggleAiChat={() => setAiChatOpen((prev) => !prev)}
+              onOpenAutoReply={
+                isBusinessUser ? () => setAutoReplyOpen(true) : undefined
+              }
+              autoReplyEnabled={autoReplyEnabled}
             />
           </div>
           {tab === 'conversations' ? null : tab === 'profile' ? (
@@ -584,11 +638,6 @@ export function Home({
                         'business',
                         'PingPong Business',
                         'Gói Lite & Pro — cộng đồng, tệp lớn và đặc quyền',
-                      ],
-                      [
-                        'autoreply',
-                        'Phản hồi tự động',
-                        'Tự động trả lời 1-1 ngoài giờ làm việc (Business)',
                       ],
                       [
                         'avatar',
@@ -641,7 +690,7 @@ export function Home({
                 <BusinessPanel
                   user={user}
                   onBack={() => selectProfileSection(null)}
-                  onOpenAutoReply={() => selectProfileSection('autoreply')}
+                  onOpenAutoReply={() => setAutoReplyOpen(true)}
                   onPaid={(tier) => {
                     const nextPro = tier === 'pro';
                     if (
@@ -656,13 +705,6 @@ export function Home({
                     }
                   }}
                 />
-              )}
-              {profileSection === 'autoreply' && (
-                <div style={{ marginTop: 14 }}>
-                  <AutoReplySection
-                    isEligible={Boolean(user.businessTier || user.isBusiness)}
-                  />
-                </div>
               )}
               {profileSection === 'avatar' && (
                 <>
