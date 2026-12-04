@@ -18,11 +18,13 @@ export function AccountScreen({
   onUser,
   onLogout,
   onExpired,
+  onOpenAutoReply,
 }: {
   user: api.User;
   onUser: (user: api.User) => void;
   onLogout: () => Promise<void>;
   onExpired: () => void;
+  onOpenAutoReply?: () => void;
 }) {
   const [section, setSection] = useState<
     'main' | 'name' | 'password' | 'business'
@@ -64,7 +66,16 @@ export function AccountScreen({
       <View style={styles.accountHero}>
         <Avatar peer={user} size={64} />
         <View style={styles.accountHeroText}>
-          <Text style={styles.accountName}>{user.displayName}</Text>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              flexWrap: 'wrap',
+            }}
+          >
+            <Text style={styles.accountName}>{user.displayName}</Text>
+          </View>
           <Text numberOfLines={1} style={styles.accountEmail}>
             {user.email}
           </Text>
@@ -242,7 +253,23 @@ export function AccountScreen({
             <Text style={styles.backLinkText}>‹ Quay lại tài khoản</Text>
           </Pressable>
           {section === 'business' ? (
-            <BusinessPanel />
+            <BusinessPanel
+              user={user}
+              onOpenAutoReply={onOpenAutoReply}
+              onPaid={tier => {
+                const nextPro = tier === 'pro';
+                if (
+                  user.isBusiness !== nextPro ||
+                  user.businessTier !== (tier ?? undefined)
+                ) {
+                  onUser({
+                    ...user,
+                    isBusiness: nextPro,
+                    businessTier: tier ?? undefined,
+                  });
+                }
+              }}
+            />
           ) : section === 'name' ? (
             <>
               <Text style={styles.formTitle}>Tên hiển thị</Text>

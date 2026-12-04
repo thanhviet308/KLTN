@@ -1,3 +1,4 @@
+import { Crown } from 'lucide-react';
 import { API_ORIGIN } from '../lib/api';
 
 export function Avatar({
@@ -21,8 +22,17 @@ export function Avatar({
   if (!peer.isBusiness) return content;
   return (
     <span className="avatar-business-wrap">
-      {content}
-      <span className="avatar-business-ring" aria-hidden="true" />
+      <span className="avatar-business-clip">
+        {content}
+        <span className="avatar-business-ring" aria-hidden="true" />
+      </span>
+      <span
+        className="avatar-business-crown"
+        title="Tài khoản PingPong Business"
+        aria-hidden="true"
+      >
+        <Crown strokeWidth={2.3} />
+      </span>
     </span>
   );
 }

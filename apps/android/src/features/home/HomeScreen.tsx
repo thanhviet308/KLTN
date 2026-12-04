@@ -14,6 +14,7 @@ import { NavIcon, UiGlyph } from '../../components/Icons';
 import { type Peer, type Presence } from '../../presence';
 import { styles } from '../../styles';
 import { AccountScreen } from './AccountScreen';
+import { AutoReplyModal } from './AutoReplyModal';
 import { ConversationList } from './ConversationList';
 import { PeopleScreen } from './PeopleScreen';
 import { SearchPeopleScreen } from './SearchPeopleScreen';
@@ -84,6 +85,9 @@ export function Home({
   const [unreadCount, setUnreadCount] = useState(0);
   const [incomingCount, setIncomingCount] = useState(0);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [autoReplyOpen, setAutoReplyOpen] = useState(false);
+  const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
+  const isProBusiness = Boolean(user.isBusiness || user.businessTier === 'pro');
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [sessions, setSessions] = useState<SessionDevice[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
@@ -101,6 +105,26 @@ export function Home({
         if (next instanceof api.ApiError && next.status === 401) onExpired();
       });
   }, [onExpired, onUser]);
+
+  useEffect(() => {
+    if (!isProBusiness) {
+      setAutoReplyEnabled(false);
+      setAutoReplyOpen(false);
+      return;
+    }
+    let alive = true;
+    void api
+      .authenticated<{ autoReply: { enabled: boolean } }>(
+        '/business/auto-reply',
+      )
+      .then(res => {
+        if (alive) setAutoReplyEnabled(Boolean(res.autoReply?.enabled));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [user.id, isProBusiness]);
 
   const loadCountsAndNotices = useCallback(async () => {
     try {
@@ -337,6 +361,10 @@ export function Home({
               onExpired={onExpired}
               onUnreadCount={setUnreadCount}
               presence={presence}
+              onOpenAutoReply={
+                isProBusiness ? () => setAutoReplyOpen(true) : undefined
+              }
+              autoReplyEnabled={autoReplyEnabled}
             />
           )}
           {tab === 'people' && (
@@ -366,6 +394,9 @@ export function Home({
               onExpired={onExpired}
               onLogout={logout}
               onUser={onUser}
+              onOpenAutoReply={
+                isProBusiness ? () => setAutoReplyOpen(true) : undefined
+              }
             />
           )}
         </View>
@@ -385,6 +416,49 @@ export function Home({
             <Text numberOfLines={1} style={styles.accountDropdownName}>
               {user.displayName}
             </Text>
+            {isProBusiness && (
+              <Pressable
+                onPress={() => {
+                  setAccountMenuOpen(false);
+                  setAutoReplyOpen(true);
+                }}
+                style={({ pressed }) => [
+                  styles.accountDropdownItem,
+                  {
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  },
+                  pressed && styles.accountDropdownItemPressed,
+                ]}
+              >
+                <Text style={styles.accountDropdownItemText}>
+                  Phản hồi tự động
+                </Text>
+                {autoReplyEnabled && (
+                  <View
+                    style={{
+                      paddingHorizontal: 7,
+                      paddingVertical: 1,
+                      borderRadius: 999,
+                      backgroundColor: '#e6f5ec',
+                      borderWidth: 1,
+                      borderColor: '#a8dcbe',
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: '700',
+                        color: '#16653b',
+                      }}
+                    >
+                      Bật
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+            )}
             <Pressable
               onPress={() => void openSessions()}
               style={({ pressed }) => [
@@ -647,6 +721,12 @@ export function Home({
           </Pressable>
         </Pressable>
       </Modal>
+
+      <AutoReplyModal
+        visible={autoReplyOpen && isProBusiness}
+        onClose={() => setAutoReplyOpen(false)}
+        onStatusChange={setAutoReplyEnabled}
+      />
     </View>
   );
 }

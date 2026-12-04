@@ -60,6 +60,34 @@ export function InlineNotice({
   );
 }
 
+export function BusinessBadge({ compact = false }: { compact?: boolean }) {
+  return (
+    <View
+      accessibilityLabel="Tài khoản Business"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: compact ? 6 : 8,
+        paddingVertical: compact ? 1 : 2,
+        borderRadius: 999,
+        backgroundColor: '#f6dfaf',
+        borderWidth: 1,
+        borderColor: '#d99b46',
+      }}
+    >
+      <Text
+        style={{
+          fontSize: compact ? 10 : 11,
+          fontWeight: '700',
+          color: '#6b350b',
+        }}
+      >
+        ♛ Business
+      </Text>
+    </View>
+  );
+}
+
 export function Avatar({
   peer,
   size = 44,
@@ -71,34 +99,79 @@ export function Avatar({
 }) {
   const source = api.avatarUrl(peer.avatarUrl);
   const radius = circular ? Math.round(size / 2) : Math.round(size * 0.34);
+  const isPro = Boolean(peer.isBusiness || peer.businessTier === 'pro');
+  const crownSize = size >= 56 ? 22 : size <= 30 ? 13 : 16;
+  const crownFont = size >= 56 ? 11 : size <= 30 ? 7 : 8.5;
   return (
     <View
       accessibilityLabel={`Ảnh đại diện của ${peer.displayName}`}
       accessibilityRole="image"
-      style={[
-        styles.dynamicAvatar,
-        { width: size, height: size, borderRadius: radius },
-      ]}
+      style={{ width: size, height: size, position: 'relative' }}
     >
-      {source ? (
-        <Image
-          source={{ uri: source }}
-          style={{
+      <View
+        style={[
+          styles.dynamicAvatar,
+          {
             width: size,
             height: size,
             borderRadius: radius,
-            resizeMode: 'cover',
+            overflow: 'hidden',
+          },
+          isPro && {
+            borderWidth: size >= 40 ? 2.5 : 2,
+            borderColor: '#d9822b',
+          },
+        ]}
+      >
+        {source ? (
+          <Image
+            source={{ uri: source }}
+            style={{
+              width: '100%',
+              height: '100%',
+              borderRadius: radius,
+              resizeMode: 'cover',
+            }}
+          />
+        ) : (
+          <Text
+            style={[
+              styles.dynamicAvatarText,
+              { fontSize: Math.max(10, Math.round(size * 0.34)) },
+            ]}
+          >
+            {initials(peer.displayName)}
+          </Text>
+        )}
+      </View>
+      {isPro && (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: size >= 56 ? 0 : -3,
+            right: size >= 56 ? 0 : -3,
+            width: crownSize,
+            height: crownSize,
+            borderRadius: 999,
+            backgroundColor: '#e08e2e',
+            borderWidth: 1.5,
+            borderColor: '#fffdf9',
+            alignItems: 'center',
+            justifyContent: 'center',
           }}
-        />
-      ) : (
-        <Text
-          style={[
-            styles.dynamicAvatarText,
-            { fontSize: Math.max(10, Math.round(size * 0.34)) },
-          ]}
         >
-          {initials(peer.displayName)}
-        </Text>
+          <Text
+            style={{
+              fontSize: crownFont,
+              color: '#fffdf9',
+              fontWeight: '900',
+              lineHeight: crownFont + 2,
+            }}
+          >
+            ♛
+          </Text>
+        </View>
       )}
     </View>
   );

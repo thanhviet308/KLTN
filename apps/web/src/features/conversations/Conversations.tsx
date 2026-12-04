@@ -8,7 +8,6 @@ import { acquireChatSocket } from '../../lib/realtime';
 import * as api from '../../lib/api';
 import { Chat } from '../chat/Chat';
 import { Avatar } from '../../components/Avatar';
-import { BusinessBadge } from '../../components/BusinessBadge';
 import { UiIcon } from '../../components/UiIcon';
 import { presenceLabel, type Presence } from '../../hooks/usePresence';
 import {
@@ -127,7 +126,15 @@ export function Conversations({
   >([]);
   const [friendsLoading, setFriendsLoading] = useState(true);
   const [friendsUnavailable, setFriendsUnavailable] = useState(false);
-  const onlineFriends = friends
+  const businessPeerIds = new Set(
+    items.filter((item) => item.peer?.isBusiness).map((item) => item.peer!.id),
+  );
+  const hydratedFriends = friends.map((peer) =>
+    !peer.isBusiness && businessPeerIds.has(peer.id)
+      ? { ...peer, isBusiness: true }
+      : peer,
+  );
+  const onlineFriends = hydratedFriends
     .filter((peer) => presence[peer.id]?.online)
     .sort((a, b) => a.displayName.localeCompare(b.displayName, 'vi'));
   const [creating, setCreating] = useState(false);
@@ -1168,7 +1175,7 @@ export function Conversations({
           loading={friendsLoading}
           unavailable={friendsUnavailable}
           online={onlineFriends}
-          friends={friends}
+          friends={hydratedFriends}
           presence={presence}
           notes={notes}
           currentUser={user}
@@ -1523,9 +1530,6 @@ export function Conversations({
                 >
                   <span className="chat-header-name-row">
                     <span className="chat-header-name">{heading}</span>
-                    {selected.type === 'direct' && selectedPeer?.isBusiness && (
-                      <BusinessBadge compact />
-                    )}
                   </span>
                   <small>
                     {selected.type === 'group' ? (
@@ -1910,12 +1914,6 @@ export function Conversations({
                               {selected.nicknames?.[member.user.id] ??
                                 member.user.displayName}
                               {member.user.id === user.id ? ' (bạn)' : ''}
-                              {member.user.isBusiness && (
-                                <>
-                                  {' '}
-                                  <BusinessBadge compact />
-                                </>
-                              )}
                             </strong>
                             <p className="hint">
                               {isGroup ? roles[member.role] : 'Thành viên'}

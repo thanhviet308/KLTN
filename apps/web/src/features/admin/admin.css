@@ -1543,6 +1543,195 @@
   font-weight: 500;
 }
 
+/* ---- Business Orders Desktop-Fit Panel ---- */
+.admin-business-panel .admin-panel-heading {
+  padding: 18px 18px 14px;
+  gap: 12px;
+}
+
+.admin-business-panel .admin-panel-heading > div:first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.admin-business-panel .admin-heading-actions {
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.admin-business-panel .admin-heading-actions .admin-button {
+  min-height: 38px;
+  padding: 8px 13px;
+  font-size: 13px;
+}
+
+.admin-business-panel .admin-filters {
+  padding: 0 18px 14px;
+  gap: 8px;
+}
+
+@media (min-width: 980px) {
+  .admin-business-panel .admin-panel-heading {
+    flex-wrap: nowrap;
+  }
+
+  .admin-business-panel .admin-filters {
+    flex-wrap: nowrap;
+  }
+}
+
+.admin-business-panel .admin-search {
+  max-width: none;
+  flex: 1 1 220px;
+  min-height: 40px;
+  padding: 0 12px;
+}
+
+.admin-business-panel .admin-search input {
+  min-height: 38px;
+  font-size: 13.5px;
+}
+
+.admin-business-panel .admin-filters select {
+  min-height: 40px;
+  padding: 7px 11px;
+  font-size: 13px;
+}
+
+.admin-business-panel .admin-filters .admin-button {
+  min-height: 40px;
+  padding: 8px 15px;
+  font-size: 13px;
+}
+
+.admin-business-panel .admin-inline-alert {
+  margin: 0 18px 14px;
+}
+
+.admin-business-panel .admin-table-footer {
+  padding: 12px 18px;
+  font-size: 13px;
+}
+
+.admin-shell .admin-business-table {
+  width: 100%;
+  table-layout: auto;
+}
+
+.admin-shell .admin-business-table th {
+  padding: 11px 7px;
+  font-size: 12px;
+  letter-spacing: 0.35px;
+}
+
+.admin-shell .admin-business-table td {
+  padding: 13px 7px;
+  font-size: 14px;
+}
+
+.admin-shell .admin-business-table td small {
+  font-size: 12.5px;
+  margin-top: 3px;
+}
+
+.admin-shell .admin-business-table th:first-child,
+.admin-shell .admin-business-table td:first-child {
+  padding-left: 16px;
+}
+
+.admin-shell .admin-business-table th:last-child,
+.admin-shell .admin-business-table td:last-child {
+  padding-right: 16px;
+}
+
+.admin-shell .admin-business-table th.is-right,
+.admin-shell .admin-business-table td.is-right {
+  text-align: right;
+}
+
+.admin-business-table .admin-row-actions.is-right {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+
+.admin-business-table .admin-uuid {
+  display: inline-block;
+  vertical-align: bottom;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 7px;
+  letter-spacing: -0.25px;
+  margin-top: 0;
+}
+
+.admin-business-table .admin-person {
+  gap: 10px;
+  min-width: 0;
+}
+
+.admin-business-table .admin-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  font-size: 14px;
+}
+
+.admin-business-table .admin-person-meta {
+  min-width: 0;
+  max-width: 195px;
+}
+
+.admin-business-table .admin-person-meta strong {
+  display: block;
+  font-size: 14.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-business-table .admin-person-meta small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.admin-business-table .admin-role-pill {
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+
+.admin-business-table .admin-amount-cell strong {
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.admin-business-table .admin-status {
+  padding: 4px 10px;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.admin-business-table .admin-time-cell {
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-business-table .admin-time-cell small {
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.admin-business-table .admin-mini-btn {
+  min-height: 34px;
+  padding: 6px 11px;
+  gap: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .admin-table-footer > div {
   display: flex;
   align-items: center;
@@ -2261,6 +2450,30 @@
 }
 
 /* ---- Responsive Breakpoints ---- */
+@media (max-width: 1380px) {
+  .admin-sidebar {
+    width: 236px;
+    padding: 22px 14px 16px;
+  }
+  .admin-topbar {
+    height: 60px;
+    padding-inline: 24px;
+  }
+  .admin-main {
+    padding: 22px 24px 30px;
+  }
+  .admin-page-heading h1 {
+    font-size: 27px;
+  }
+  .admin-metric {
+    padding: 16px 18px;
+  }
+  .admin-metric > strong {
+    font-size: 26px;
+    margin: 9px 0 6px;
+  }
+}
+
 @media (max-width: 1150px) {
   .admin-sidebar {
     width: 224px;

@@ -8,6 +8,7 @@ import React, {
 import {
   ActivityIndicator,
   Pressable,
+  ScrollView,
   Text,
   TextInput,
   type TextInputInstance,
@@ -16,6 +17,7 @@ import {
 import type * as api from '../../api';
 import { UiGlyph } from '../../components/Icons';
 import { styles } from '../../styles';
+import type { QuickReplyTemplate } from './QuickRepliesModal';
 
 const QUICK_EMOJIS = [
   '😀',
@@ -60,6 +62,8 @@ export interface ChatComposerProps {
   onStartRecording: () => void;
   onFinishRecording: (sendRecording: boolean) => void;
   onBeforeSendScroll?: () => void;
+  quickReplies?: QuickReplyTemplate[];
+  onOpenQuickReplies?: () => void;
 }
 
 export const ChatComposer = memo(
@@ -80,11 +84,23 @@ export const ChatComposer = memo(
       onStartRecording,
       onFinishRecording,
       onBeforeSendScroll,
+      quickReplies = [],
+      onOpenQuickReplies,
     },
     ref,
   ) {
     const [body, setBody] = useState('');
     const [emojiOpen, setEmojiOpen] = useState(false);
+    const slashMatch =
+      !editing && body.startsWith('/') && !body.includes(' ')
+        ? body.slice(1).toLowerCase()
+        : null;
+    const matchingQuickReplies =
+      slashMatch !== null
+        ? quickReplies.filter(tpl =>
+            tpl.shortcut.toLowerCase().startsWith(slashMatch),
+          )
+        : [];
     const inputRef = useRef<TextInputInstance>(null);
     const focusTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
       undefined,
@@ -148,6 +164,53 @@ export const ChatComposer = memo(
           </View>
         )}
         <View style={styles.composerShell}>
+          {matchingQuickReplies.length > 0 && !recording && (
+            <ScrollView
+              horizontal
+              keyboardShouldPersistTaps="handled"
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{
+                gap: 6,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+              }}
+            >
+              {matchingQuickReplies.map(tpl => (
+                <Pressable
+                  key={tpl.id}
+                  onPress={() => {
+                    setBody(tpl.body);
+                    onTypingChange(true);
+                  }}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 10,
+                    backgroundColor: '#fff6ec',
+                    borderWidth: 1,
+                    borderColor: '#e4c7a8',
+                    maxWidth: 220,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: '800',
+                      color: '#b75020',
+                    }}
+                  >
+                    /{tpl.shortcut}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={{ fontSize: 12, color: '#3e2c1e' }}
+                  >
+                    {tpl.body}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
           {emojiOpen && !recording && (
             <View style={styles.emojiPickerCard}>
               {QUICK_EMOJIS.map(emoji => (
@@ -227,6 +290,28 @@ export const ChatComposer = memo(
                   >
                     <UiGlyph name="mic" color="#b75020" size={18} />
                   </Pressable>
+                  {onOpenQuickReplies && (
+                    <Pressable
+                      accessibilityLabel="Mở mẫu tin nhắn nhanh"
+                      accessibilityRole="button"
+                      disabled={sending}
+                      onPress={onOpenQuickReplies}
+                      style={({ pressed }) => [
+                        styles.attachButton,
+                        pressed && styles.attachButtonPressed,
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 14,
+                          fontWeight: '800',
+                          color: '#b75020',
+                        }}
+                      >
+                        /
+                      </Text>
+                    </Pressable>
+                  )}
                 </View>
               )}
               <View style={styles.composer}>

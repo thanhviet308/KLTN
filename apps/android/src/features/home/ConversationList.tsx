@@ -141,6 +141,8 @@ export function ConversationList({
   onExpired,
   onUnreadCount,
   presence,
+  onOpenAutoReply,
+  autoReplyEnabled = false,
 }: {
   active?: boolean;
   user?: api.User;
@@ -149,6 +151,8 @@ export function ConversationList({
   onExpired: () => void;
   onUnreadCount?: (count: number) => void;
   presence: Record<string, Presence>;
+  onOpenAutoReply?: () => void;
+  autoReplyEnabled?: boolean;
 }) {
   const currentUser = user ??
     api.user() ?? {
@@ -1065,15 +1069,63 @@ export function ConversationList({
   return (
     <View style={styles.threadCardInner}>
       <View style={[styles.sectionHeadingRow, styles.threadHeadingRow]}>
-        <Text style={styles.sectionTitle}>Đoạn chat</Text>
-        <Pressable
-          accessibilityLabel="Tin nhắn mới hoặc tạo nhóm"
-          accessibilityRole="button"
-          onPress={() => void openComposer()}
-          style={({ pressed }) => [styles.newChat, pressed && styles.pressed]}
-        >
-          <UiGlyph name="compose" color="#ffffff" size={18} />
-        </Pressable>
+        <Text style={[styles.sectionTitle, { flex: 1 }]}>Đoạn chat</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {onOpenAutoReply && (
+            <Pressable
+              accessibilityLabel={
+                autoReplyEnabled
+                  ? 'Phản hồi tự động đang bật — Nhấn để cài đặt'
+                  : 'Cài đặt phản hồi tự động'
+              }
+              accessibilityRole="button"
+              onPress={onOpenAutoReply}
+              style={({ pressed }) => [
+                {
+                  width: 38,
+                  height: 38,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: autoReplyEnabled ? '#e7f6ed' : '#faf3ea',
+                  borderWidth: 1,
+                  borderColor: autoReplyEnabled ? '#a8dcbe' : '#e6d8c7',
+                },
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text
+                style={{
+                  fontSize: 16,
+                  color: autoReplyEnabled ? '#16653b' : '#7a5c44',
+                }}
+              >
+                ⏱
+              </Text>
+              {autoReplyEnabled && (
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: 5,
+                    right: 5,
+                    width: 7,
+                    height: 7,
+                    borderRadius: 4,
+                    backgroundColor: '#189855',
+                  }}
+                />
+              )}
+            </Pressable>
+          )}
+          <Pressable
+            accessibilityLabel="Tin nhắn mới hoặc tạo nhóm"
+            accessibilityRole="button"
+            onPress={() => void openComposer()}
+            style={({ pressed }) => [styles.newChat, pressed && styles.pressed]}
+          >
+            <UiGlyph name="compose" color="#ffffff" size={18} />
+          </Pressable>
+        </View>
       </View>
 
       <View style={styles.conversationTools}>

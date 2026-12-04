@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 import * as api from '../../api';
+import { BusinessBadge } from '../../components/Common';
 import { styles } from '../../styles';
 import {
   formatOrderCountdown,
@@ -9,50 +10,133 @@ import {
   tierLabel,
   useBusinessCheckout,
   type BusinessBilling,
+  type BusinessTier,
 } from '../../../../../packages/contracts/src/use-business-checkout';
 
-export function BusinessPanel() {
+const FREE_PERKS = [
+  'Nhóm tối đa 100 thành viên',
+  'Gửi tệp tối đa 10 MB',
+  '3 mẫu tin nhắn nhanh (/)',
+  '6 nền đoạn chat cơ bản',
+];
+
+const LITE_PERKS = [
+  '1 cộng đồng (tối đa 1.000 người)',
+  'Gửi tệp lớn tới 25 MB',
+  '15 mẫu tin nhắn nhanh (/)',
+];
+
+const PRO_PERKS = [
+  '5 cộng đồng (1.000 người / nhóm)',
+  'Phản hồi tự động ngoài giờ',
+  'Gửi tệp lớn tới 50 MB',
+  '50 mẫu tin nhắn nhanh (/)',
+  '3 nền đoạn chat độc quyền',
+];
+
+export function BusinessPanel({
+  user,
+  onPaid,
+  onOpenAutoReply,
+}: {
+  user?: api.User;
+  onPaid?: (tier: BusinessTier | null) => void;
+  onOpenAutoReply?: () => void;
+}) {
   const checkout = useBusinessCheckout(api.authenticated, api.errorMessage);
   const { status, order } = checkout;
   const [billing, setBilling] = useState<BusinessBilling>('yearly');
 
-  const visiblePlans = status
-    ? (['lite', 'pro'] as const)
-        .map(tier =>
-          status.plans.find(
-            plan => plan.tier === tier && plan.billing === billing,
-          ),
-        )
-        .filter((plan): plan is NonNullable<typeof plan> => Boolean(plan))
-    : [];
+  const expiresMs = status?.expiresAt ? Date.parse(status.expiresAt) : NaN;
+  const hasExpiry = Number.isFinite(expiresMs);
+  const activeTier = status?.tier ?? null;
+  const isActive = activeTier !== null && hasExpiry && expiresMs > Date.now();
+
+  useEffect(() => {
+    if (!status || !user) return;
+    if (
+      checkout.paid ||
+      (status.tier === 'pro') !== Boolean(user.isBusiness) ||
+      (status.tier ?? undefined) !== user.businessTier
+    ) {
+      onPaid?.(status.tier);
+    }
+  }, [checkout.paid, status, user, onPaid]);
+
+  const litePlan = status?.plans.find(
+    plan => plan.tier === 'lite' && plan.billing === billing,
+  );
+  const proPlan = status?.plans.find(
+    plan => plan.tier === 'pro' && plan.billing === billing,
+  );
 
   return (
     <View style={styles.accountOptionsStack}>
       <Text style={styles.formTitle}>PingPong Business</Text>
-      <Text>
-        Lite: 1 cộng đồng 1.000 người, tệp 25 MB &amp; 15 mẫu nhanh. Pro: 5 cộng
-        đồng, phản hồi tự động, tệp 50 MB, 50 mẫu nhanh, huy hiệu &amp; 3 nền
-        độc quyền.
+      <Text style={styles.settingCaption}>
+        Mở rộng cộng đồng 1.000 thành viên, gửi tệp lớn, phản hồi tự động ngoài
+        giờ và nhận diện Business Pro.
       </Text>
-      {status?.expiresAt && (
-        <Text>
-          {status.tier && Date.parse(status.expiresAt) > Date.now()
-            ? `Đang dùng ${tierLabel(status.tier)} (${status.communitiesUsed}/${status.communityLimit} cộng đồng) · Còn hạn đến: `
-            : 'Đã hết hạn vào: '}
-          {new Date(status.expiresAt).toLocaleString('vi-VN')}
-        </Text>
+
+      {hasExpiry && status?.expiresAt && (
+        <View
+          style={[
+            styles.settingsCard,
+            {
+              backgroundColor: isActive ? '#eef9f2' : '#fff8ec',
+              borderColor: isActive ? '#b9dfc7' : '#efd5a4',
+              gap: 6,
+            },
+          ]}
+        >
+          <Text
+            style={{
+              fontWeight: '700',
+              color: isActive ? '#165b36' : '#8a5110',
+            }}
+          >
+            {isActive && activeTier
+              ? `Đang dùng ${tierLabel(activeTier)} · Hạn: ${new Date(status.expiresAt).toLocaleString('vi-VN')}`
+              : `Đã hết hạn vào ${new Date(status.expiresAt).toLocaleString('vi-VN')}`}
+          </Text>
+          {isActive && (
+            <Text style={{ fontSize: 12.5, color: '#28593c' }}>
+              Cộng đồng: {status.communitiesUsed}/{status.communityLimit} · Tệp:{' '}
+              {status.maxFileMb} MB · Mẫu nhanh: {status.quickReplyLimit}
+            </Text>
+          )}
+          {isActive && activeTier === 'pro' && onOpenAutoReply && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onOpenAutoReply}
+              style={[styles.smallPrimary, { alignSelf: 'flex-start' }]}
+            >
+              <Text style={styles.smallPrimaryText}>Phản hồi tự động</Text>
+            </Pressable>
+          )}
+        </View>
       )}
+
       {checkout.paid && (
-        <Text accessibilityLiveRegion="polite">
-          Đã nhận thanh toán và cập nhật gói Business.
-        </Text>
+        <View style={styles.listSuccessNotice}>
+          <Text style={styles.successNoticeText}>
+            Thanh toán thành công — Đã kích hoạt gói Business!
+          </Text>
+        </View>
       )}
+
       {!!checkout.error && (
-        <Pressable accessibilityRole="button" onPress={checkout.retry}>
-          <Text>{checkout.error} · Tải lại</Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={checkout.retry}
+          style={styles.accountOptionCard}
+        >
+          <Text style={{ color: '#9f2920' }}>{checkout.error} · Thử lại</Text>
         </Pressable>
       )}
-      {!status && !checkout.error && <Text>Đang tải gói…</Text>}
+
+      {!status && !checkout.error && <Text>Đang tải gói dịch vụ…</Text>}
+
       {!order ? (
         status && (
           <>
@@ -64,7 +148,9 @@ export function BusinessPanel() {
                   styles.accountOptionCard,
                   {
                     flex: 1,
-                    opacity: billing === 'yearly' ? 1 : 0.65,
+                    borderColor: billing === 'yearly' ? '#b75020' : '#e5d8c8',
+                    backgroundColor:
+                      billing === 'yearly' ? '#fff6ec' : '#fffdf9',
                   },
                 ]}
               >
@@ -77,41 +163,135 @@ export function BusinessPanel() {
                   styles.accountOptionCard,
                   {
                     flex: 1,
-                    opacity: billing === 'monthly' ? 1 : 0.65,
+                    borderColor: billing === 'monthly' ? '#b75020' : '#e5d8c8',
+                    backgroundColor:
+                      billing === 'monthly' ? '#fff6ec' : '#fffdf9',
                   },
                 ]}
               >
                 <Text style={styles.settingTitle}>Gói tháng</Text>
               </Pressable>
             </View>
-            {visiblePlans.map(plan => {
-              const isPro = plan.tier === 'pro';
-              return (
+
+            {/* Standard Free */}
+            <View style={[styles.settingsCard, { gap: 6 }]}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={styles.settingTitle}>Tiêu chuẩn · 0đ</Text>
+                <Text style={{ fontSize: 12, color: '#7c6755' }}>
+                  {!isActive ? 'Đang dùng' : 'Mặc định'}
+                </Text>
+              </View>
+              {FREE_PERKS.map(perk => (
+                <Text key={perk} style={styles.settingCaption}>
+                  ✓ {perk}
+                </Text>
+              ))}
+            </View>
+
+            {/* Business Lite */}
+            {litePlan && (
+              <View style={[styles.settingsCard, { gap: 8 }]}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={styles.settingTitle}>Business Lite</Text>
+                  <Text style={{ fontWeight: '700', color: '#2d1d11' }}>
+                    {formatVnd(litePlan.amount)} /{' '}
+                    {billing === 'yearly' ? 'năm' : '30 ngày'}
+                  </Text>
+                </View>
+                {LITE_PERKS.map(perk => (
+                  <Text key={perk} style={styles.settingCaption}>
+                    ✓ {perk}
+                  </Text>
+                ))}
                 <Pressable
                   accessibilityRole="button"
-                  key={plan.id}
-                  style={styles.accountOptionCard}
                   disabled={checkout.busy}
-                  onPress={() => void checkout.select(plan.id)}
+                  onPress={() => void checkout.select(litePlan.id)}
+                  style={styles.smallSecondary}
                 >
-                  <View>
-                    <Text style={styles.settingTitle}>
-                      {isPro ? 'Pro' : 'Lite'} · {formatVnd(plan.amount)} /{' '}
-                      {plan.days} ngày
-                    </Text>
-                    <Text>
-                      {isPro
-                        ? '5 cộng đồng · Tự động trả lời · Tệp 50 MB · 50 mẫu nhanh · Huy hiệu & 3 nền Pro'
-                        : '1 cộng đồng · Tệp 25 MB · 15 mẫu nhanh'}
-                    </Text>
-                  </View>
+                  <Text style={styles.smallSecondaryText}>
+                    {isActive && activeTier === 'lite'
+                      ? 'Gia hạn gói Lite'
+                      : 'Chọn Business Lite'}
+                  </Text>
                 </Pressable>
-              );
-            })}
+              </View>
+            )}
+
+            {/* Business Pro */}
+            {proPlan && (
+              <View
+                style={[
+                  styles.settingsCard,
+                  {
+                    gap: 8,
+                    borderColor: '#c55a27',
+                    backgroundColor: '#fffaf4',
+                  },
+                ]}
+              >
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 6,
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <Text style={styles.settingTitle}>Business Pro</Text>
+                    <BusinessBadge compact />
+                  </View>
+                  <Text style={{ fontWeight: '800', color: '#a54216' }}>
+                    {formatVnd(proPlan.amount)} /{' '}
+                    {billing === 'yearly' ? 'năm' : '30 ngày'}
+                  </Text>
+                </View>
+                <Text style={styles.settingCaption}>
+                  ✓ Khung avatar ánh đồng &amp; vương miện góc phải
+                </Text>
+                {PRO_PERKS.map(perk => (
+                  <Text key={perk} style={styles.settingCaption}>
+                    ✓ {perk}
+                  </Text>
+                ))}
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={checkout.busy}
+                  onPress={() => void checkout.select(proPlan.id)}
+                  style={styles.primaryButton}
+                >
+                  <Text style={styles.primaryButtonText}>
+                    {isActive && activeTier === 'pro'
+                      ? 'Gia hạn Business Pro'
+                      : 'Nâng cấp Business Pro'}
+                  </Text>
+                </Pressable>
+              </View>
+            )}
           </>
         )
       ) : (
-        <View style={styles.settingsCard}>
+        <View style={[styles.settingsCard, { gap: 8 }]}>
           <Text style={styles.settingTitle}>
             {order.planId ? planLabel(order.planId) : 'Chuyển khoản'} ·{' '}
             {formatVnd(order.amount)}
@@ -122,11 +302,13 @@ export function BusinessPanel() {
             source={{ uri: order.qrUrl }}
             style={{ width: 220, height: 220, alignSelf: 'center' }}
           />
-          <Text selectable>
-            {order.bank} · {order.account}
+          <Text selectable style={styles.settingCaption}>
+            Ngân hàng: {order.bank} · STK: {order.account}
           </Text>
-          <Text selectable>Nội dung chuyển khoản: {order.code}</Text>
-          <Text>
+          <Text selectable style={{ fontWeight: '700', color: '#2d1d11' }}>
+            Nội dung chuyển khoản: {order.code}
+          </Text>
+          <Text style={{ color: '#165b36', fontSize: 12.5, fontWeight: '600' }}>
             {checkout.remainingSeconds !== null
               ? `Đang chờ xác nhận · Hết hạn sau ${formatOrderCountdown(checkout.remainingSeconds)}`
               : 'Đang chờ xác nhận từ ngân hàng…'}
@@ -134,9 +316,9 @@ export function BusinessPanel() {
           <Pressable
             accessibilityRole="button"
             onPress={checkout.back}
-            style={styles.accountOptionCard}
+            style={styles.smallSecondary}
           >
-            <Text>Quay lại chọn gói</Text>
+            <Text style={styles.smallSecondaryText}>Đổi sang gói khác</Text>
           </Pressable>
         </View>
       )}

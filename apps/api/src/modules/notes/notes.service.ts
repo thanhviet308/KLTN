@@ -2,6 +2,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { Friendship } from '../database/entities/friendship.entity';
 import { UserNote } from '../database/entities/user-note.entity';
+import {
+  activeBusinessTiers,
+  type BusinessTier,
+} from '../business/business-access';
 import { publicUserView } from '../users/user-view';
 import type { SaveNoteDto } from './notes.dto';
 
@@ -238,9 +242,9 @@ export class NotesService {
     };
   }
 
-  private view(note: UserNote) {
+  private view(note: UserNote, businessTier: BusinessTier | null = null) {
     return {
-      user: publicUserView(note.user),
+      user: publicUserView(note.user, businessTier),
       body: note.body,
       musicTitle: note.musicTitle,
       musicArtist: note.musicArtist,
@@ -261,7 +265,11 @@ export class NotesService {
     });
     const ids = new Set([userId]);
     for (const row of friendships)
-      ids.add(row.requesterId === userId ? row.recipientId : row.requesterId);
+      ids.add(
+        row.requesterId.toLowerCase() === userId.toLowerCase()
+          ? row.recipientId
+          : row.requesterId,
+      );
     const notes = await this.db
       .getRepository(UserNote)
       .createQueryBuilder('note')
@@ -271,7 +279,15 @@ export class NotesService {
       .andWhere("user.status = 'active'")
       .orderBy('note.updated_at', 'DESC')
       .getMany();
-    return { items: notes.map((note) => this.view(note)) };
+    const businessTiers = await activeBusinessTiers(
+      this.db,
+      notes.map((note) => note.user.id),
+    );
+    return {
+      items: notes.map((note) =>
+        this.view(note, businessTiers.get(note.user.id.toLowerCase()) ?? null),
+      ),
+    };
   }
 
   async save(userId: string, input: SaveNoteDto) {
@@ -299,7 +315,13 @@ export class NotesService {
           relations: { user: true },
         })
       ).user;
-    return { note: this.view(saved) };
+    const savedTiers = await activeBusinessTiers(this.db, [saved.user.id]);
+    return {
+      note: this.view(
+        saved,
+        savedTiers.get(saved.user.id.toLowerCase()) ?? null,
+      ),
+    };
   }
 
   async remove(userId: string) {

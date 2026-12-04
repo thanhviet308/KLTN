@@ -146,6 +146,18 @@ function shortPlanLabel(planId: AdminBusinessPlanId) {
   return isYearlyPlan(planId) ? `${tier} · Gói năm` : `${tier} · Gói tháng`;
 }
 
+function compactPlanLabel(planId: AdminBusinessPlanId) {
+  const tier = isProPlan(planId) ? 'Pro' : 'Lite';
+  return isYearlyPlan(planId) ? `${tier} · Năm` : `${tier} · Tháng`;
+}
+
+function formatCompactDateTime(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 function exportBusinessOrdersCsv(
   items: AdminBusinessOrderItem[],
   planFilter: AdminPlanFilter,
@@ -1079,7 +1091,7 @@ export function AdminBusiness({
       </div>
 
       <section
-        className="admin-panel"
+        className="admin-panel admin-business-panel"
         aria-label="Danh sách giao dịch và hóa đơn Business"
       >
         <div className="admin-panel-heading">
@@ -1089,8 +1101,8 @@ export function AdminBusiness({
               <span className="admin-total">{items.length}</span>
             </h2>
             <p>
-              Đối soát đơn thanh toán SePay theo mã PPG, xuất bảng kê CSV hoặc
-              in hóa đơn chứng từ cho từng khách hàng.
+              Đối soát giao dịch SePay VietQR theo mã PPG, xuất CSV hoặc in hóa
+              đơn từng đơn.
             </p>
           </div>
           <div className="admin-heading-actions">
@@ -1221,24 +1233,28 @@ export function AdminBusiness({
           </div>
         )}
 
-        <div className="admin-table-wrap">
-          <table>
+        <div className="admin-table-wrap admin-business-table-wrap">
+          <table className="admin-business-table">
             <thead>
               <tr>
-                <th scope="col">MÃ ĐƠN &amp; MÃ GD</th>
+                <th scope="col">MÃ ĐƠN &amp; GD</th>
                 <th scope="col">KHÁCH HÀNG</th>
-                <th scope="col">GÓI ĐĂNG KÝ</th>
+                <th scope="col">GÓI DỊCH VỤ</th>
                 <th scope="col">SỐ TIỀN</th>
                 <th scope="col">TRẠNG THÁI</th>
-                <th scope="col">THỜI GIAN &amp; HIỆU LỰC</th>
-                <th scope="col">CHỨNG TỪ</th>
+                <th scope="col">THỜI GIAN</th>
+                <th scope="col" className="is-right">
+                  CHỨNG TỪ
+                </th>
               </tr>
             </thead>
             <tbody>
               {items.map((item) => (
                 <tr key={item.code}>
                   <td>
-                    <code className="admin-uuid">{item.code}</code>
+                    <code className="admin-uuid" title={item.code}>
+                      {item.code}
+                    </code>
                     <small>
                       GD: {item.transactionId ? item.transactionId : 'Chưa có'}
                     </small>
@@ -1250,20 +1266,24 @@ export function AdminBusiness({
                       >
                         {item.displayName.slice(0, 1).toUpperCase()}
                       </span>
-                      <div>
-                        <strong>{item.displayName}</strong>
-                        <small>{item.email}</small>
+                      <div className="admin-person-meta">
+                        <strong title={item.displayName}>
+                          {item.displayName}
+                        </strong>
+                        <small title={item.email}>{item.email}</small>
                       </div>
                     </div>
                   </td>
                   <td>
                     <span
                       className={`admin-role-pill ${isProPlan(item.planId) ? 'is-admin' : ''}`}
+                      title={planName(item.planId)}
                     >
-                      {shortPlanLabel(item.planId)} · {item.days}d
+                      {compactPlanLabel(item.planId)}
                     </span>
+                    <small>{item.days} ngày</small>
                   </td>
-                  <td>
+                  <td className="admin-amount-cell">
                     <strong>{formatVnd(item.amount)}</strong>
                   </td>
                   <td>
@@ -1276,17 +1296,20 @@ export function AdminBusiness({
                         : 'Chờ thanh toán'}
                     </span>
                   </td>
-                  <td>
-                    <div>Tạo: {formatDateTime(item.createdAt)}</div>
+                  <td
+                    className="admin-time-cell"
+                    title={`Tạo: ${formatDateTime(item.createdAt)}${item.activeUntil ? ` · Hạn: ${formatDateTime(item.activeUntil)}` : ''}`}
+                  >
+                    <div>Tạo: {formatCompactDateTime(item.createdAt)}</div>
                     <small>
                       Hạn:{' '}
                       {item.activeUntil
-                        ? formatDateTime(item.activeUntil)
+                        ? formatCompactDateTime(item.activeUntil)
                         : 'Chưa kích hoạt'}
                     </small>
                   </td>
-                  <td>
-                    <div className="admin-row-actions">
+                  <td className="is-right">
+                    <div className="admin-row-actions is-right">
                       {item.status === 'paid' ? (
                         <button
                           type="button"

@@ -14,7 +14,6 @@ import {
   Zap,
 } from 'lucide-react';
 import * as api from '../../lib/api';
-import { BusinessBadge } from '../../components/BusinessBadge';
 import {
   formatOrderCountdown,
   formatVnd,
@@ -485,8 +484,9 @@ export function BusinessPanel({
                       aria-hidden="true"
                     />
                     <span className="business-feature-badge-row">
-                      <span>Khung avatar &amp; huy hiệu</span>
-                      <BusinessBadge compact />
+                      <span>
+                        Khung avatar ánh đồng &amp; vương miện góc phải
+                      </span>
                     </span>
                   </li>
                   {proFeatures.map((feature) => (

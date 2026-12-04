@@ -14,6 +14,8 @@ export interface User {
   role?: string;
   status?: string;
   createdAt?: string;
+  isBusiness?: boolean;
+  businessTier?: 'lite' | 'pro';
 }
 
 export interface Session {
@@ -37,7 +39,13 @@ export interface Conversation {
     lastReadSequence: string | null;
     clearedAfterSequence?: string | null;
   };
-  peer: { id: string; displayName: string; avatarUrl?: string | null } | null;
+  peer: {
+    id: string;
+    displayName: string;
+    avatarUrl?: string | null;
+    isBusiness?: boolean;
+    businessTier?: 'lite' | 'pro';
+  } | null;
   messageRequest?: {
     id: string | null;
     direction: 'incoming' | 'outgoing';
@@ -69,6 +77,7 @@ export interface Message {
   content?: {
     mentions?: string[];
     forwarded?: boolean;
+    autoReply?: boolean;
     attachmentId?: string;
     fileName?: string;
     mimeType?: string;
@@ -204,6 +213,29 @@ export function register(input: {
   verificationToken: string;
 }) {
   return request<{ user: User }>('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function requestPasswordReset(email: string) {
+  return request<{
+    challengeId: string;
+    expiresAt: string;
+    resendAfterSeconds: number;
+  }>('/auth/password-reset/request-code', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function resetPassword(input: {
+  challengeId: string;
+  code: string;
+  newPassword: string;
+  confirmPassword: string;
+}) {
+  return request<void>('/auth/password-reset/confirm', {
     method: 'POST',
     body: JSON.stringify(input),
   });
@@ -477,6 +509,17 @@ export function errorMessage(error: unknown) {
   if (error.code === 'SECURE_STORAGE_FAILED')
     return 'Không thể lưu phiên an toàn trên thiết bị.';
   const messages: Record<string, string> = {
+    FILE_TOO_LARGE:
+      'Tệp vượt quá giới hạn dung lượng của gói hiện tại (nâng cấp Business để gửi tới 50 MB).',
+    ORDER_RATE_LIMITED:
+      'Bạn thao tác đổi mã thanh toán quá nhanh. Vui lòng đợi 1 phút rồi thử lại.',
+    REPORT_TARGET_UNAVAILABLE:
+      'Nội dung không còn khả dụng hoặc bạn không có quyền xem.',
+    REPORT_SELF: 'Bạn không thể báo cáo chính mình.',
+    REPORT_RATE_LIMIT:
+      'Bạn đã gửi nhiều báo cáo. Vui lòng thử lại sau một giờ.',
+    CURRENT_PASSWORD_INVALID: 'Mật khẩu hiện tại chưa đúng.',
+    PASSWORD_UNCHANGED: 'Mật khẩu mới cần khác mật khẩu hiện tại.',
     EMAIL_ALREADY_EXISTS: 'Email này đã được sử dụng.',
     EMAIL_VERIFICATION_REQUIRED: 'Email cần được xác minh trước khi đăng ký.',
     INVALID_VERIFICATION_CODE: 'Mã xác minh chưa đúng hoặc đã hết hạn.',

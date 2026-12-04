@@ -20,6 +20,7 @@ import { Avatar, InlineNotice } from '../../components/Common';
 import { UiGlyph } from '../../components/Icons';
 import { allPages, type Peer, type PersonRow } from '../../presence';
 import { styles } from '../../styles';
+import { ReportModal, type ReportTarget } from './ReportModal';
 
 type ConversationMember = {
   id: string;
@@ -27,14 +28,17 @@ type ConversationMember = {
   role: 'owner' | 'admin' | 'member';
 };
 
-const THEME_OPTIONS = [
+const THEME_OPTIONS: readonly [string, string, string, boolean?][] = [
   ['default', 'Mặc định', '#faf7f0'],
   ['ocean', 'Biển xanh', '#e7f3f8'],
   ['mint', 'Bạc hà', '#e8f5ee'],
   ['sunset', 'Hoàng hôn', '#fceee2'],
   ['rose', 'Hoa hồng', '#fbeaf0'],
   ['sand', 'Cát ấm', '#f3eadc'],
-] as const;
+  ['amber', 'Hổ phách', '#f6e4c6', true],
+  ['jade', 'Cẩm thạch', '#dcefe7', true],
+  ['midnight', 'Đêm sao', '#1f2b40', true],
+];
 
 export function ConversationInfo({
   conversation,
@@ -80,6 +84,7 @@ export function ConversationInfo({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [reportTarget, setReportTarget] = useState<ReportTarget>();
   const isGroup = conversation.type === 'group';
   const manager = isGroup && conversation.membership.role !== 'member';
   const owner = isGroup && conversation.membership.role === 'owner';
@@ -166,10 +171,19 @@ export function ConversationInfo({
               <View key={member.id} style={styles.memberRow}>
                 <Avatar peer={member.user} size={40} />
                 <View style={styles.memberText}>
-                  <Text numberOfLines={1} style={styles.memberName}>
-                    {member.user.displayName}
-                    {self ? ' (Bạn)' : ''}
-                  </Text>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <Text numberOfLines={1} style={styles.memberName}>
+                      {member.user.displayName}
+                      {self ? ' (Bạn)' : ''}
+                    </Text>
+                  </View>
                   <Text style={styles.memberRole}>
                     {member.role === 'owner'
                       ? 'Chủ nhóm'
@@ -664,13 +678,23 @@ export function ConversationInfo({
             Nền đoạn chat
           </Text>
           <View style={styles.themeSwatchGrid}>
-            {THEME_OPTIONS.map(([val, label, swatchColor]) => {
+            {THEME_OPTIONS.map(([val, label, swatchColor, proOnly]) => {
               const active = currentBackground === val;
+              const isProUser = Boolean(
+                user.isBusiness || user.businessTier === 'pro',
+              );
+              const locked = Boolean(proOnly && !isProUser);
               return (
                 <Pressable
                   key={val}
                   disabled={busy}
-                  onPress={() =>
+                  onPress={() => {
+                    if (locked) {
+                      setError(
+                        'Nền đoạn chat này là đặc quyền của gói Business Pro.',
+                      );
+                      return;
+                    }
                     void run(
                       async () => {
                         const res = await api.authenticated<{
@@ -686,11 +710,12 @@ export function ConversationInfo({
                       },
                       'Đã cập nhật nền đoạn chat.',
                       false,
-                    )
-                  }
+                    );
+                  }}
                   style={[
                     styles.themeSwatchOption,
                     active && styles.themeSwatchOptionActive,
+                    locked && { opacity: 0.72 },
                   ]}
                 >
                   <View
@@ -699,12 +724,17 @@ export function ConversationInfo({
                       { backgroundColor: swatchColor },
                     ]}
                   />
-                  <Text style={styles.themeSwatchLabel}>{label}</Text>
-                  {active && (
+                  <Text style={styles.themeSwatchLabel}>
+                    {label}
+                    {proOnly ? ' · Pro' : ''}
+                  </Text>
+                  {active ? (
                     <Text style={{ color: '#b75020', fontWeight: '800' }}>
                       ✓
                     </Text>
-                  )}
+                  ) : locked ? (
+                    <Text style={{ color: '#8a5a19', fontSize: 11 }}>🔒</Text>
+                  ) : null}
                 </Pressable>
               );
             })}
@@ -752,6 +782,23 @@ export function ConversationInfo({
     ),
     privacy: () => (
       <>
+        {!isGroup && conversation.peer && (
+          <Pressable
+            disabled={busy}
+            onPress={() =>
+              setReportTarget({
+                targetType: 'user',
+                targetId: conversation.peer!.id,
+                label: conversation.peer!.displayName,
+              })
+            }
+            style={[styles.dangerWide, { marginBottom: 10 }]}
+          >
+            <Text style={styles.dangerWideText}>
+              Báo cáo {conversation.peer.displayName}
+            </Text>
+          </Pressable>
+        )}
         <Pressable
           disabled={busy}
           onPress={() =>
@@ -946,6 +993,10 @@ export function ConversationInfo({
           </>
         )}
       </ScrollView>
+      <ReportModal
+        target={reportTarget}
+        onClose={() => setReportTarget(undefined)}
+      />
     </View>
   );
 }

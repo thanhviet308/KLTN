@@ -8,6 +8,8 @@ export type Peer = {
   displayName: string;
   avatarUrl?: string | null;
   friendshipStatus?: 'none' | 'friends' | 'incoming' | 'outgoing';
+  isBusiness?: boolean;
+  businessTier?: 'lite' | 'pro';
 };
 export type PersonRow = { id: string; user: Peer };
 export type Presence = { online: boolean; lastActiveAt: string | null };

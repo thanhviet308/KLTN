@@ -282,6 +282,19 @@ html {
   min-height: 0;
   grid-area: 1 / 1;
   border-radius: inherit;
+  overflow: visible;
+}
+
+.avatar-business-clip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: inherit;
   overflow: hidden;
 }
 
@@ -290,9 +303,75 @@ html {
   inset: 0;
   border-radius: inherit;
   box-shadow:
-    inset 0 0 0 2.5px #d9822b,
-    inset 0 0 0 4px rgba(255, 248, 232, 0.9);
+    inset 0 0 0 2.2px #d9822b,
+    inset 0 0 0 3.6px rgba(255, 248, 232, 0.9);
   pointer-events: none;
+}
+
+.avatar-business-crown {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  z-index: 3;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #f8da94 0%, #d9822b 100%);
+  border: 2px solid #fffdf9;
+  box-shadow: 0 2px 5px rgba(107, 53, 11, 0.28);
+  color: #5a2a06;
+  pointer-events: none;
+}
+
+.avatar-business-crown svg {
+  width: 9.5px;
+  height: 9.5px;
+  fill: #fff6dc;
+  flex-shrink: 0;
+}
+
+.peer-avatar:has(> .avatar-business-wrap),
+.active-friend-avatar:has(> .avatar-business-wrap),
+.chat-header-avatar:has(> .avatar-business-wrap),
+.summary-avatar:has(> .avatar-business-wrap),
+.account-avatar:has(> .avatar-business-wrap),
+.message-sender-avatar:has(> .avatar-business-wrap),
+.call-peer-avatar:has(> .avatar-business-wrap) {
+  position: relative;
+  overflow: visible;
+}
+
+.account-avatar .avatar-business-crown,
+.message-sender-avatar .avatar-business-crown {
+  top: -3px;
+  right: -3px;
+  width: 13.5px;
+  height: 13.5px;
+  border-width: 1.5px;
+}
+
+.account-avatar .avatar-business-crown svg,
+.message-sender-avatar .avatar-business-crown svg {
+  width: 7.5px;
+  height: 7.5px;
+}
+
+.summary-avatar .avatar-business-crown,
+.profile-photo .avatar-business-crown {
+  top: 1px;
+  right: 1px;
+  width: 26px;
+  height: 26px;
+  border-width: 2.5px;
+}
+
+.summary-avatar .avatar-business-crown svg,
+.profile-photo .avatar-business-crown svg {
+  width: 14px;
+  height: 14px;
 }
 
 .profile-photo {

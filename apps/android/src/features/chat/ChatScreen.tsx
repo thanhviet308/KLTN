@@ -50,8 +50,15 @@ import {
   parseGameInviteBody,
 } from '../../utils';
 import { styles } from '../../styles';
+import {
+  maxFileMbForTier,
+  quickReplyLimitForTier,
+} from '../../../../../packages/contracts/src/use-business-checkout';
+import { AiHelperModal, type AiHelperMode } from './AiHelperModal';
 import { ConversationInfo } from './ConversationInfo';
 import { MessageMedia } from './MessageMedia';
+import { QuickRepliesModal, useQuickReplies } from './QuickRepliesModal';
+import { ReportModal, type ReportTarget } from './ReportModal';
 import {
   SwipeableMessageBubble,
   triggerTouchHaptic,
@@ -196,6 +203,18 @@ export function Chat({
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [mediaSheetOpen, setMediaSheetOpen] = useState(false);
   const [gameOpen, setGameOpen] = useState(false);
+  const [quickRepliesOpen, setQuickRepliesOpen] = useState(false);
+  const [reportTarget, setReportTarget] = useState<ReportTarget>();
+  const [aiModal, setAiModal] = useState<{
+    mode: AiHelperMode;
+    target?: api.Message;
+  }>();
+  const userTier = user.businessTier ?? (user.isBusiness ? 'pro' : null);
+  const maxFileMb = maxFileMbForTier(userTier);
+  const quickReplies = useQuickReplies(
+    user.id,
+    quickReplyLimitForTier(userTier),
+  );
   const [currentGame, setCurrentGame] = useState<CaroSession | null>(null);
   const receivedGameUpdate = useRef(false);
   const [reactions, setReactions] = useState<
@@ -857,8 +876,10 @@ export function Chat({
   async function chooseFile() {
     try {
       const [file] = await pickDocument({ mode: 'import' });
-      if (file.size !== null && file.size > 100 * 1024 * 1024) {
-        setError('Tệp vượt quá giới hạn 100 MB.');
+      if (file.size !== null && file.size > maxFileMb * 1024 * 1024) {
+        setError(
+          `Tệp vượt quá giới hạn ${maxFileMb} MB của gói hiện tại (nâng cấp Business Pro để gửi tới 50 MB).`,
+        );
         return;
       }
       await sendFile(
@@ -1475,6 +1496,9 @@ export function Chat({
     sunset: '#fdf2e9',
     rose: '#fcf0f4',
     sand: '#f5ede0',
+    amber: '#f6e4c6',
+    jade: '#dcefe7',
+    midnight: '#1f2b40',
   };
   const timelineBg = THEME_BG[background] ?? '#faf7f0';
   const lastOwnMessageId = [...messages]
@@ -1959,6 +1983,16 @@ export function Chat({
                       />
                       {(item.type === 'text' || !!item.deletedAt) && (
                         <>
+                          {!item.deletedAt && item.content?.autoReply && (
+                            <Text
+                              style={[
+                                styles.pinTagText,
+                                { color: mine ? '#fde8d7' : '#a44116' },
+                              ]}
+                            >
+                              ⏱ Phản hồi tự động · Business
+                            </Text>
+                          )}
                           {!item.deletedAt && isPinned && (
                             <Text
                               style={[
@@ -2306,6 +2340,8 @@ export function Chat({
         onOpenMediaMenu={showMediaMenu}
         onStartRecording={() => void startRecording().catch(fail)}
         onFinishRecording={sendRec => void finishRecording(sendRec)}
+        quickReplies={quickReplies.templates}
+        onOpenQuickReplies={() => setQuickRepliesOpen(true)}
         onBeforeSendScroll={() => {
           setShowScrollDown(false);
           messageList.current?.scrollToOffset({ offset: 0, animated: true });
@@ -2382,6 +2418,23 @@ export function Chat({
                       : 'Ghim tin nhắn'}
                   </Text>
                 </Pressable>
+                {actionTarget.type === 'text' && !actionTarget.deletedAt && (
+                  <Pressable
+                    onPress={() => {
+                      const target = actionTarget;
+                      setActionTarget(undefined);
+                      setAiModal({ mode: 'translate', target });
+                    }}
+                    style={styles.sheetOption}
+                  >
+                    <View style={styles.sheetOptionIcon}>
+                      <Text style={styles.sheetOptionIconText}>✦</Text>
+                    </View>
+                    <Text style={styles.sheetOptionText}>
+                      Dịch hoặc gợi ý trả lời với AI
+                    </Text>
+                  </Pressable>
+                )}
                 {actionTarget.type === 'voice' && (
                   <Pressable
                     onPress={() => {
@@ -2472,6 +2525,44 @@ export function Chat({
                     </Text>
                   </Pressable>
                 )}
+                {actionTarget.senderId !== user.id && (
+                  <Pressable
+                    onPress={() => {
+                      const target = actionTarget;
+                      setActionTarget(undefined);
+                      setReportTarget({
+                        targetType: 'message',
+                        targetId: target.id,
+                        label: messageLabel(target).slice(0, 60),
+                      });
+                    }}
+                    style={styles.sheetOption}
+                  >
+                    <View
+                      style={[
+                        styles.sheetOptionIcon,
+                        styles.sheetOptionIconDanger,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.sheetOptionIconText,
+                          styles.sheetOptionIconTextDanger,
+                        ]}
+                      >
+                        ⚑
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.sheetOptionText,
+                        styles.sheetOptionTextDanger,
+                      ]}
+                    >
+                      Báo cáo tin nhắn
+                    </Text>
+                  </Pressable>
+                )}
               </>
             )}
           </Pressable>
@@ -2502,7 +2593,7 @@ export function Chat({
               },
               {
                 icon: '📎',
-                label: 'Tệp đính kèm (tối đa 100 MB)',
+                label: `Tệp đính kèm (tối đa ${maxFileMb} MB)`,
                 act: () => void chooseFile().catch(fail),
               },
               {
@@ -2572,6 +2663,18 @@ export function Chat({
                 },
               },
               {
+                icon: '✦',
+                label: 'Tóm tắt đoạn chat bằng AI',
+                active: false,
+                act: () => setAiModal({ mode: 'summary' }),
+              },
+              {
+                icon: '💬',
+                label: 'Hỏi Trợ lý AI PingPong',
+                active: false,
+                act: () => setAiModal({ mode: 'chat' }),
+              },
+              {
                 icon: 'i',
                 label: 'Thông tin cuộc trò chuyện',
                 active: false,
@@ -2610,6 +2713,36 @@ export function Chat({
         onGameChange={setCurrentGame}
         userId={user.id}
         visible={gameOpen}
+      />
+      <QuickRepliesModal
+        visible={quickRepliesOpen}
+        templates={quickReplies.templates}
+        limit={quickReplies.limit}
+        onClose={() => setQuickRepliesOpen(false)}
+        onPick={text => {
+          composerRef.current?.setDraft(text);
+          focusComposer();
+        }}
+        onAdd={quickReplies.addTemplate}
+        onRemove={quickReplies.removeTemplate}
+      />
+      <ReportModal
+        target={reportTarget}
+        onClose={() => setReportTarget(undefined)}
+      />
+      <AiHelperModal
+        visible={!!aiModal}
+        initialMode={aiModal?.mode ?? 'summary'}
+        conversationId={conversation.id}
+        messages={messages}
+        targetMessage={aiModal?.target}
+        onClose={() => setAiModal(undefined)}
+        onUseReply={text => {
+          if (aiModal?.target) setReplyTo(aiModal.target);
+          setEditing(undefined);
+          composerRef.current?.setDraft(text);
+          focusComposer();
+        }}
       />
     </KeyboardAvoidingView>
   );

@@ -324,8 +324,11 @@ export class FriendshipsService {
     if (input.cursor)
       query.andWhere('friendship.id > :cursor', { cursor: input.cursor });
     const rows = await query.getMany();
+    const actorLower = actorId.toLowerCase();
     const peers = rows.map((row) =>
-      row.requesterId === actorId ? row.recipient : row.requester,
+      row.requesterId.toLowerCase() === actorLower
+        ? row.recipient
+        : row.requester,
     );
     const businessTiers = await activeBusinessTiers(
       this.db,
@@ -334,7 +337,9 @@ export class FriendshipsService {
     return pageResult(
       rows.map((row) => {
         const peer =
-          row.requesterId === actorId ? row.recipient : row.requester;
+          row.requesterId.toLowerCase() === actorLower
+            ? row.recipient
+            : row.requester;
         return {
           id: row.id,
           user: publicUserView(

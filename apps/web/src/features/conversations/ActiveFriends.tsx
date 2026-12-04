@@ -713,7 +713,15 @@ export function ActiveFriends({
       return a.displayName.localeCompare(b.displayName, 'vi');
     });
   const shown = [
-    ...friendNotes.map((note) => ({ peer: note.user, note })),
+    ...friendNotes.map((note) => {
+      const matched = allPeers.find((item) => item.id === note.user.id);
+      return {
+        peer: matched?.isBusiness
+          ? { ...note.user, isBusiness: true }
+          : note.user,
+        note,
+      };
+    }),
     ...remainingPeers.map((peer) => ({ peer, note: undefined })),
   ];
   useEffect(() => {

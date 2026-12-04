@@ -7,6 +7,7 @@ import ReactTestRenderer from 'react-test-renderer';
 import { Text } from 'react-native';
 import App from '../App';
 import * as api from '../src/api';
+import { sha256Hex } from '../src/features/chat/AiHelperModal';
 import { Chat } from '../src/features/chat/ChatScreen';
 import { ChatHistoryCache } from '../src/features/chat/chat-history-cache';
 
@@ -176,3 +177,80 @@ test('reopening Android chat shows recent messages while the server refresh is p
     token.mockRestore();
   }
 }, 15000);
+
+test('Android AI sha256Hex matches UTF-8 SHA-256 vectors and renders Business auto-reply tag', async () => {
+  expect(sha256Hex('')).toBe(
+    'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+  );
+  expect(sha256Hex('abc')).toBe(
+    'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+  );
+  expect(
+    sha256Hex(JSON.stringify(['msg-1', null, 'Xin chào buổi tối nhé! 👋'])),
+  ).toBe('65064dc7d218cdf4b5258b318e2b2a4ddbeb9290436be2f27b1f2d6210af497c');
+
+  const user: api.User = {
+    id: 'me',
+    email: 'me@example.test',
+    displayName: 'Me',
+    isBusiness: true,
+    businessTier: 'pro',
+  };
+  const conversation: api.Conversation = {
+    id: 'chat-auto',
+    type: 'direct',
+    title: 'Peer',
+    unreadCount: 0,
+    lastMessageSequence: '1',
+    membership: { role: 'member', lastReadSequence: null },
+    peer: { id: 'peer-1', displayName: 'Peer', isBusiness: true },
+    lastMessage: null,
+  };
+  const autoMsg: api.Message = {
+    id: 'auto-1',
+    conversationId: conversation.id,
+    senderId: 'peer-1',
+    clientMessageId: 'auto-client-1',
+    sequence: '1',
+    body: 'Hiện mình đang ngoài giờ làm việc.',
+    content: { autoReply: true },
+    type: 'text',
+    createdAt: '2026-12-04T12:00:00Z',
+    editedAt: null,
+    deletedAt: null,
+  };
+  const history = new ChatHistoryCache();
+  const request = jest
+    .spyOn(api, 'authenticated')
+    .mockImplementation(async path => {
+      if (path.includes('/messages?')) {
+        return { items: [autoMsg], nextCursor: null, highWatermark: '1' };
+      }
+      return { items: [] };
+    });
+  const token = jest.spyOn(api, 'accessToken').mockResolvedValue('token');
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  try {
+    await ReactTestRenderer.act(async () => {
+      tree = ReactTestRenderer.create(
+        <Chat
+          conversation={conversation}
+          history={history}
+          user={user}
+          onBack={() => {}}
+          onExpired={() => {}}
+        />,
+      );
+    });
+    const labels = tree.root
+      .findAllByType(Text)
+      .map(node => String(node.props.children));
+    expect(labels.some(l => l.includes('Phản hồi tự động · Business'))).toBe(
+      true,
+    );
+  } finally {
+    await ReactTestRenderer.act(async () => tree?.unmount());
+    request.mockRestore();
+    token.mockRestore();
+  }
+});

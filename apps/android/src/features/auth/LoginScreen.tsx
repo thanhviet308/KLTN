@@ -15,7 +15,7 @@ import { SocialBrandIcon, UiGlyph } from '../../components/Icons';
 import { styles } from '../../styles';
 
 export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -72,7 +72,7 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
     return normalizedEmail;
   }
 
-  function reset(nextMode: 'login' | 'register') {
+  function reset(nextMode: 'login' | 'register' | 'forgot') {
     setMode(nextMode);
     setStep(1);
     setPassword('');
@@ -106,6 +106,47 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
       if (!normalizedEmail || !password) return;
       void run(async () => {
         onLogin((await api.login(normalizedEmail, password)).user);
+      });
+      return;
+    }
+    if (mode === 'forgot') {
+      if (step === 1) {
+        const normalizedEmail = validatedEmail();
+        if (!normalizedEmail) return;
+        void run(async () => {
+          const result = await api.requestPasswordReset(normalizedEmail);
+          setChallengeId(result.challengeId);
+          setCode('');
+          setStep(2);
+          setNotice(
+            'Mã đặt lại mật khẩu gồm 6 chữ số đã được gửi tới email của bạn.',
+          );
+        });
+        return;
+      }
+      if (!/^\d{6}$/.test(code)) {
+        setError('Vui lòng nhập đủ 6 chữ số trong email.');
+        return;
+      }
+      if (password.length < 8 || password.length > 128) {
+        setError('Mật khẩu mới cần từ 8 đến 128 ký tự.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Hai mật khẩu chưa khớp nhau.');
+        return;
+      }
+      void run(async () => {
+        await api.resetPassword({
+          challengeId,
+          code,
+          newPassword: password,
+          confirmPassword,
+        });
+        reset('login');
+        setNotice(
+          'Đặt lại mật khẩu thành công. Hãy đăng nhập bằng mật khẩu mới.',
+        );
       });
       return;
     }
@@ -161,6 +202,10 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
   const buttonDisabled =
     busy ||
     (mode === 'login' && (!email.trim() || !password)) ||
+    (mode === 'forgot' && step === 1 && !email.trim()) ||
+    (mode === 'forgot' &&
+      step === 2 &&
+      (code.length !== 6 || !password || !confirmPassword)) ||
     (mode === 'register' && step === 1 && !email.trim()) ||
     (mode === 'register' && step === 2 && code.length !== 6) ||
     (mode === 'register' &&
@@ -199,6 +244,10 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
                 Một lời chào.{'\n'}
                 <Text style={styles.loginHeadingCoral}>Ngàn kết nối.</Text>
               </Text>
+            ) : mode === 'forgot' ? (
+              <Text style={styles.loginHeading}>
+                {step === 1 ? 'Khôi phục mật khẩu' : 'Đặt mật khẩu mới'}
+              </Text>
             ) : (
               <Text style={styles.loginHeading}>
                 {step === 1
@@ -211,11 +260,15 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
             <Text style={styles.loginCaption}>
               {mode === 'login'
                 ? 'Chia sẻ khoảnh khắc, giữ gần những người bạn yêu quý.'
-                : step === 1
-                  ? 'Nhập email để nhận mã xác minh.'
-                  : step === 2
-                    ? `Xác minh địa chỉ email ${email.trim()}.`
-                    : 'Tạo mật khẩu và hoàn tất tài khoản của bạn.'}
+                : mode === 'forgot'
+                  ? step === 1
+                    ? 'Nhập email tài khoản để nhận mã xác minh 6 chữ số.'
+                    : `Nhập mã gửi tới ${email.trim()} và mật khẩu mới.`
+                  : step === 1
+                    ? 'Nhập email để nhận mã xác minh.'
+                    : step === 2
+                      ? `Xác minh địa chỉ email ${email.trim()}.`
+                      : 'Tạo mật khẩu và hoàn tất tài khoản của bạn.'}
             </Text>
           </View>
           {mode === 'register' && (
@@ -293,7 +346,7 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
               )}
             </>
           )}
-          {mode === 'register' && step === 2 && (
+          {(mode === 'register' || mode === 'forgot') && step === 2 && (
             <>
               <Text style={styles.authFieldLabel}>Mã xác minh</Text>
               <TextInput
@@ -307,10 +360,12 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
                   setCode(value.replace(/\D/g, '').slice(0, 6));
                   setError('');
                 }}
-                onSubmitEditing={submit}
+                onSubmitEditing={() => {
+                  if (mode === 'register') submit();
+                }}
                 placeholder="000000"
                 placeholderTextColor="#aa8fa6"
-                returnKeyType="done"
+                returnKeyType={mode === 'register' ? 'done' : 'next'}
                 style={[styles.authInput, styles.codeInput]}
                 value={code}
               />
@@ -321,7 +376,9 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
                   if (!normalizedEmail) return;
                   void run(async () => {
                     const result =
-                      await api.requestRegistrationCode(normalizedEmail);
+                      mode === 'forgot'
+                        ? await api.requestPasswordReset(normalizedEmail)
+                        : await api.requestRegistrationCode(normalizedEmail);
                     setChallengeId(result.challengeId);
                     setCode('');
                     setNotice('Đã gửi một mã xác minh mới.');
@@ -351,9 +408,13 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
               />
             </>
           )}
-          {(mode === 'login' || step === 3) && (
+          {(mode === 'login' ||
+            step === 3 ||
+            (mode === 'forgot' && step === 2)) && (
             <>
-              <Text style={styles.authFieldLabel}>Mật khẩu</Text>
+              <Text style={styles.authFieldLabel}>
+                {mode === 'forgot' ? 'Mật khẩu mới' : 'Mật khẩu'}
+              </Text>
               <View style={styles.authInputWrap}>
                 <View style={styles.authInputIcon} pointerEvents="none">
                   <UiGlyph name="lock" color="#976e8b" size={18} />
@@ -378,7 +439,9 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
                   placeholder={
                     mode === 'login'
                       ? 'Nhập mật khẩu của bạn'
-                      : 'Tạo mật khẩu từ 6 ký tự'
+                      : mode === 'forgot'
+                        ? 'Mật khẩu mới từ 8 ký tự'
+                        : 'Tạo mật khẩu từ 6 ký tự'
                   }
                   placeholderTextColor="#aa8fa6"
                   returnKeyType={mode === 'login' ? 'done' : 'next'}
@@ -401,9 +464,19 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
                   </Text>
                 </Pressable>
               </View>
+              {mode === 'login' && (
+                <Pressable
+                  disabled={busy}
+                  onPress={() => reset('forgot')}
+                  style={styles.authLinkButton}
+                >
+                  <Text style={styles.authLinkButtonText}>Quên mật khẩu?</Text>
+                </Pressable>
+              )}
             </>
           )}
-          {mode === 'register' && step === 3 && (
+          {((mode === 'register' && step === 3) ||
+            (mode === 'forgot' && step === 2)) && (
             <>
               <Text style={styles.authFieldLabel}>Xác nhận mật khẩu</Text>
               <TextInput
@@ -440,11 +513,15 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
                 <Text style={styles.authPrimaryButtonText}>
                   {mode === 'login'
                     ? 'Đăng nhập'
-                    : step === 1
-                      ? 'Gửi mã xác minh'
-                      : step === 2
-                        ? 'Xác minh email'
-                        : 'Tạo tài khoản'}
+                    : mode === 'forgot'
+                      ? step === 1
+                        ? 'Gửi mã khôi phục'
+                        : 'Đặt lại mật khẩu'
+                      : step === 1
+                        ? 'Gửi mã xác minh'
+                        : step === 2
+                          ? 'Xác minh email'
+                          : 'Tạo tài khoản'}
                 </Text>
                 <Text style={styles.authPrimaryButtonArrow}>→</Text>
               </View>
@@ -452,7 +529,11 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
           </Pressable>
           <View style={styles.authSwitch}>
             <Text style={styles.authSwitchText}>
-              {mode === 'login' ? 'Chưa có tài khoản?' : 'Bạn đã có tài khoản?'}
+              {mode === 'login'
+                ? 'Chưa có tài khoản?'
+                : mode === 'forgot'
+                  ? 'Nhớ mật khẩu rồi?'
+                  : 'Bạn đã có tài khoản?'}
             </Text>
             <Pressable
               disabled={busy}

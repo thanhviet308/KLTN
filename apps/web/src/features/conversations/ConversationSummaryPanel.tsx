@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Bell, BellOff, Pin, Search, Trash2 } from 'lucide-react';
 import * as api from '../../lib/api';
 import { Avatar } from '../../components/Avatar';
-import { BusinessBadge } from '../../components/BusinessBadge';
 import { UiIcon } from '../../components/UiIcon';
 import { presenceLabel, type Presence } from '../../hooks/usePresence';
 import {
@@ -131,7 +130,6 @@ export function ConversationSummaryPanel({
         </span>
         <h2 className="summary-profile-name">
           <span>{heading}</span>
-          {peer?.isBusiness && <BusinessBadge />}
         </h2>
         <p>
           {peer
