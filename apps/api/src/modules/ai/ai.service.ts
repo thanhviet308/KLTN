@@ -413,48 +413,18 @@ export class AiService {
         if (bytes.length > MAX_VOICE_AI_BYTES)
           aiError(413, 'AI_INPUT_TOO_LARGE');
 
-        const canCombine =
-          (!!input.translateTo || !!input.includeReplies) &&
-          typeof this.provider.transcribeAndAssistAudio === 'function';
         this.consumeQuota(actorId);
-        if (canCombine) {
-          const combined = await this.provider.transcribeAndAssistAudio(
-            bytes.toString('base64'),
-            mimeType,
-            {
-              translateTo: input.translateTo,
-              includeReplies: input.includeReplies,
-              tone,
-              recentContext: source.recentContext,
-              sender: source.sender,
-              createdAt: source.createdAt,
-            },
-          );
-          translation = combined.translation;
-          replies = combined.replies;
-          entry = {
-            transcript: combined.transcript,
-            language: combined.language,
-            translations:
-              input.translateTo && translation
-                ? { [input.translateTo]: translation }
-                : {},
-            repliesByTone: replies.length ? { [replyCacheKey]: replies } : {},
-          };
-          this.rememberTranscript(cacheKey, entry);
-        } else {
-          const transcribed = await this.provider.transcribeAudio(
-            bytes.toString('base64'),
-            mimeType,
-          );
-          entry = {
-            transcript: transcribed.transcript,
-            language: transcribed.language,
-            translations: {},
-            repliesByTone: {},
-          };
-          this.rememberTranscript(cacheKey, entry);
-        }
+        const transcribed = await this.provider.transcribeAudio(
+          bytes.toString('base64'),
+          mimeType,
+        );
+        entry = {
+          transcript: transcribed.transcript,
+          language: transcribed.language,
+          translations: {},
+          repliesByTone: {},
+        };
+        this.rememberTranscript(cacheKey, entry);
       }
 
       if (entry.transcript) {
@@ -465,10 +435,8 @@ export class AiService {
           ? entry.repliesByTone[replyCacheKey]
           : undefined;
 
-        const needTranslate =
-          !!input.translateTo && !cachedTranslation && !translation;
-        const needReplies =
-          !!input.includeReplies && !cachedReplies && !replies.length;
+        const needTranslate = !!input.translateTo && !cachedTranslation;
+        const needReplies = !!input.includeReplies && !cachedReplies;
 
         if (cachedTranslation) translation = cachedTranslation;
         if (cachedReplies) replies = cachedReplies;
