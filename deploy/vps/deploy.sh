@@ -89,9 +89,9 @@ docker exec "$active_container" node -e "process.exit(new URL(process.env.DATABA
   echo 'Active API still uses another database engine. Complete the SQL Server cutover in a maintenance window before a rolling deploy.' >&2
   exit 1
 }
-# Avoid starting a build with no memory headroom on the small VPS.
+# Require baseline memory headroom before starting candidate containers.
 available_kb=$(awk '/MemAvailable:/ {print $2}' /proc/meminfo)
-[[ "$available_kb" -ge 524288 ]] || { echo 'Less than 512 MiB RAM available; deployment stopped' >&2; exit 1; }
+[[ "$available_kb" -ge 196608 ]] || { echo 'Less than 192 MiB RAM available; deployment stopped' >&2; exit 1; }
 export BACKEND_IMAGE="pingpong-api:release-$expected_commit"
 export DEPLOYMENT_REVISION="$expected_commit"
 "${compose[@]}" config --quiet
@@ -143,7 +143,10 @@ if [[ -n "${DEPLOY_IMAGE_REPO:-}" ]]; then
     echo "Could not pull $registry_image; building locally" >&2
   fi
 fi
-[[ "$build_locally" == false ]] || "${compose[@]}" build "$candidate"
+if [[ "$build_locally" == true ]]; then
+  [[ "$available_kb" -ge 524288 ]] || { echo 'Less than 512 MiB RAM available for local build; deployment stopped' >&2; exit 1; }
+  "${compose[@]}" build "$candidate"
+fi
 # Pin the artifact used by all following candidate and migration commands.
 BACKEND_IMAGE=$(docker image inspect --format '{{.Id}}' "$BACKEND_IMAGE")
 export BACKEND_IMAGE
