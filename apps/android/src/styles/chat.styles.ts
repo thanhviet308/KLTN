@@ -517,9 +517,9 @@ export const chatStyles = {
   },
   dangerWideText: { color: '#a13d34', fontSize: 14, fontWeight: '700' },
   activeFriendsStrip: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
     paddingVertical: 8,
-    gap: 12,
+    gap: 6,
   },
   activeFriendItem: {
     width: 62,

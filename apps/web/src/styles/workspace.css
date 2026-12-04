@@ -1,6 +1,6 @@
 /* Workspace visual system. Authentication keeps its existing presentation. */
 .active-friends {
-  margin: 8px 0 0;
+  margin: 4px 0 0;
 }
 .active-friends-list {
   display: flex;
@@ -9,6 +9,7 @@
   margin: 0;
   padding: 2px 2px 4px;
   overflow-x: auto;
+  overflow-y: hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
   scrollbar-color: #d4e2de transparent;
@@ -18,25 +19,27 @@
   min-width: 0;
 }
 .notes-list {
-  gap: 10px;
-  padding: 34px 6px 6px;
+  gap: 4px;
+  padding: 58px 4px 6px;
 }
 .notes-list .note-person {
   position: relative;
-  flex: 0 0 72px;
+  flex: 0 0 62px;
 }
 .notes-list .note-person > button:first-child {
-  width: 72px;
+  width: 62px;
+  padding: 4px 2px;
 }
 .note-bubble {
+  box-sizing: border-box;
   position: absolute;
-  z-index: 2;
-  bottom: 61px;
+  z-index: 4;
+  bottom: 66px;
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
-  min-width: 46px;
-  max-width: 84px;
+  min-width: 48px;
+  max-width: 82px;
   padding: 4px 8px;
   border: 1px solid #e6d7c8;
   border-radius: 13px;
@@ -594,8 +597,8 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
   background: #e0eee9;
   color: #367261;
