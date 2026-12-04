@@ -85,9 +85,9 @@ export class AiService {
         { actorId },
       )
       .andWhere(
-        `EXISTS (SELECT 1 FROM conversation_members member
-          WHERE member.conversation_id = message.conversation_id AND member.user_id = :actorId
-          AND message.sequence > member.cleared_after_sequence)`,
+        `EXISTS (SELECT 1 FROM conversation_members viewer_member
+          WHERE viewer_member.conversation_id = message.conversation_id AND viewer_member.user_id = :actorId
+          AND message.sequence > viewer_member.cleared_after_sequence)`,
         { actorId },
       );
   }
@@ -109,22 +109,27 @@ export class AiService {
       .orderBy('message.sequence', 'ASC')
       .getMany();
     if (rows.length !== ids.length) aiError(404, 'AI_SOURCE_UNAVAILABLE');
-    return rows.map((row) => ({
-      id: row.id,
-      sender:
-        row.senderId === actorId ? 'Bạn' : row.senderMember.user.displayName,
-      body: row.editedBody ?? row.body ?? '',
-      createdAt: row.createdAt.toISOString(),
-      revision: createHash('sha256')
-        .update(
-          JSON.stringify([
-            row.id,
-            row.editedAt?.toISOString() ?? null,
-            row.editedBody ?? row.body ?? '',
-          ]),
-        )
-        .digest('hex'),
-    }));
+    return rows.map((row) => {
+      const normalizedId = row.id.toLowerCase();
+      return {
+        id: normalizedId,
+        sender:
+          row.senderId.toLowerCase() === actorId.toLowerCase()
+            ? 'Bạn'
+            : (row.senderMember?.user?.displayName ?? 'Thành viên'),
+        body: row.editedBody ?? row.body ?? '',
+        createdAt: row.createdAt.toISOString(),
+        revision: createHash('sha256')
+          .update(
+            JSON.stringify([
+              normalizedId,
+              row.editedAt?.toISOString() ?? null,
+              row.editedBody ?? row.body ?? '',
+            ]),
+          )
+          .digest('hex'),
+      };
+    });
   }
 
   private async sources(
@@ -164,17 +169,19 @@ export class AiService {
         conversationId,
         input.messageIds,
       );
+      const requestedIds = input.messageIds.map((id) => id.toLowerCase());
       if (
         messages.some(
           (item) =>
             item.revision !==
-            input.sourceRevisions[input.messageIds.indexOf(item.id)],
+            input.sourceRevisions[requestedIds.indexOf(item.id.toLowerCase())],
         )
       )
         aiError(409, 'AI_SOURCE_CHANGED');
       if (
         input.kind === 'replies' &&
-        messages.at(-1)?.id !== input.targetMessageId
+        messages.at(-1)?.id.toLowerCase() !==
+          input.targetMessageId?.toLowerCase()
       )
         aiError(400, 'AI_INPUT_INVALID');
       if (!messages.some((item) => item.body.trim()))
@@ -310,9 +317,9 @@ export class AiService {
           const text = (row.editedBody ?? row.body ?? '').trim();
           if (!text) continue;
           recentContext.push({
-            id: row.id,
+            id: row.id.toLowerCase(),
             sender:
-              row.senderId === actorId
+              row.senderId.toLowerCase() === actorId.toLowerCase()
                 ? 'Bạn'
                 : (row.senderMember?.user?.displayName ?? 'Thành viên'),
             body: text,
@@ -323,7 +330,7 @@ export class AiService {
       return {
         attachment,
         sender:
-          voiceMessage.senderId === actorId
+          voiceMessage.senderId.toLowerCase() === actorId.toLowerCase()
             ? 'Bạn'
             : (voiceMessage.senderMember?.user?.displayName ?? 'Thành viên'),
         createdAt: voiceMessage.createdAt.toISOString(),
@@ -399,7 +406,7 @@ export class AiService {
               'code' in error &&
               error.code === 'ENOENT')
           )
-            aiError(404, 'AI_SOURCE_UNAVAILABLE');
+            aiError(404, 'ATTACHMENT_NOT_FOUND');
           throw error;
         }
         if (!bytes.length) aiError(400, 'AI_INPUT_EMPTY');

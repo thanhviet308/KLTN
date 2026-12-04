@@ -163,6 +163,9 @@ describe('Android voice transcription UI and AI error handling', () => {
     expect(
       api.errorMessage(new api.ApiError(404, 'AI_SOURCE_UNAVAILABLE')),
     ).toContain('thu hồi');
+    expect(
+      api.errorMessage(new api.ApiError(404, 'ATTACHMENT_NOT_FOUND')),
+    ).toContain('không còn khả dụng');
     expect(api.errorMessage(new api.ApiError(504, 'AI_TIMEOUT'))).toContain(
       'quá lâu',
     );

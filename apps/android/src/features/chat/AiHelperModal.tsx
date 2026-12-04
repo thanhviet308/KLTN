@@ -223,7 +223,13 @@ export function AiHelperModal({
     setResult(undefined);
     try {
       const sourceRevisions = sources.map(m =>
-        sha256Hex(JSON.stringify([m.id, m.editedAt ?? null, m.body ?? ''])),
+        sha256Hex(
+          JSON.stringify([
+            m.id.toLowerCase(),
+            m.editedAt ?? null,
+            m.body ?? '',
+          ]),
+        ),
       );
       const targetId =
         targetMessage?.id ?? sources[sources.length - 1]?.id ?? undefined;
@@ -240,6 +246,7 @@ export function AiHelperModal({
             : {}),
         },
         'POST',
+        35000,
       );
       setResult(res.result);
     } catch (e) {
@@ -262,22 +269,25 @@ export function AiHelperModal({
     setError('');
     try {
       const res = await api.authenticated<{
-        reply: string;
-        suggestions: string[];
+        result: {
+          reply: string;
+          suggestions: string[];
+        };
       }>(
         '/ai/chat',
         {
           messages: nextTurns.map(t => ({ role: t.role, text: t.text })),
         },
         'POST',
+        35000,
       );
       setTurns([
         ...nextTurns,
         {
           id: `${Date.now()}-m`,
           role: 'model',
-          text: res.reply,
-          suggestions: res.suggestions,
+          text: res.result.reply,
+          suggestions: res.result.suggestions,
         },
       ]);
     } catch (e) {

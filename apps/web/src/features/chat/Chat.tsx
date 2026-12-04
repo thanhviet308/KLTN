@@ -264,7 +264,7 @@ export function Chat({
       const response = await api.authenticated<{
         callId: string;
         result: { summary: string; decisions: string[]; tasks: string[] };
-      }>(`/calls/${callId}/summary`, {}, 'POST');
+      }>(`/calls/${callId}/summary`, {}, 'POST', 50000);
       if (!alive.current || voiceConversation.current !== activeConversation)
         return;
       setCallSummaries((previous) => ({
@@ -319,6 +319,7 @@ export function Chat({
         `/conversations/${activeConversation}/messages/${target.id}/transcribe`,
         buildVoiceTranscribePayload(options),
         'POST',
+        45000,
       );
       if (!alive.current || voiceConversation.current !== activeConversation) {
         return;

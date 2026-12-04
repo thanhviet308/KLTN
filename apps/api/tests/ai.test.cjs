@@ -108,7 +108,9 @@ function fixture() {
         getMany: async () =>
           rows.filter(
             (item) =>
-              selected.includes(item.id) &&
+              selected.some(
+                (id) => id.toLowerCase() === item.id.toLowerCase(),
+              ) &&
               !item.deletedAt &&
               item.type === 'text',
           ),
@@ -153,6 +155,7 @@ test('AI reads canonical authorized messages and SQL restricts membership period
   const sql = f.queries.map((item) => item.sql).join(' ');
   assert.match(sql, /conversation_member_periods/);
   assert.match(sql, /left_after_sequence/);
+  assert.match(sql, /conversation_members viewer_member/);
   assert.match(sql, /deletedAt IS NULL/);
   assert.match(sql, /type = 'text'/);
   assert.ok(f.queries.some((item) => item.values?.actorId === 'me'));
@@ -735,6 +738,54 @@ test('voice transcription reads authorized audio, caches results, extends into t
         ),
       code('AI_INVALID_OUTPUT'),
     );
+
+    // Missing audio binary on disk/R2 surfaces ATTACHMENT_NOT_FOUND instead of misleading recall error
+    const missingService = new AiService(
+      { transaction: (work) => work(manager) },
+      { requireAccess: async () => {} },
+      fastProvider,
+      {
+        readBuffer: async () => {
+          const { HttpException } = require('@nestjs/common');
+          throw new HttpException(
+            { code: 'ATTACHMENT_NOT_FOUND', message: 'ATTACHMENT_NOT_FOUND' },
+            404,
+          );
+        },
+      },
+    );
+    await assert.rejects(
+      missingService.transcribeVoice('me', 'conversation', voiceMessage.id),
+      code('ATTACHMENT_NOT_FOUND'),
+    );
+
+    // Uppercase SQL Server GUIDs on rows match lowercase DTO messageIds and revisions
+    const upperFirst = {
+      ...first,
+      id: 'ABCDEF12-3456-FABC-1234-ABCDEF123456',
+      senderId: 'ME',
+    };
+    const upperF = fixture();
+    upperF.setRows([upperFirst]);
+    const lowerId = upperFirst.id.toLowerCase();
+    const upperReq = {
+      kind: 'replies',
+      messageIds: [lowerId],
+      sourceRevisions: [
+        version({
+          ...upperFirst,
+          id: lowerId,
+        }),
+      ],
+      targetMessageId: lowerId,
+    };
+    const upperRes = await upperF.service.generate(
+      'me',
+      'conversation',
+      upperReq,
+    );
+    assert.equal(upperRes.result, result);
+    assert.equal(upperF.calls[0][1][0].sender, 'Bạn');
   } finally {
     if (prevKeys === undefined) delete process.env.MESSAGE_ENCRYPTION_KEYS;
     else process.env.MESSAGE_ENCRYPTION_KEYS = prevKeys;

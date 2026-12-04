@@ -393,6 +393,108 @@ test(
         scope: 'both',
       });
       assert.equal(retention.days, 3650);
+
+      // Verify AiService.transcribeVoice against real SQL Server schema, attachments & encryption
+      const { mkdtemp, rm, writeFile } = require('node:fs/promises');
+      const { tmpdir } = require('node:os');
+      const { join } = require('node:path');
+      const { AiService } = require('../dist/modules/ai/ai.service');
+      const {
+        ChatFilesService,
+      } = require('../dist/modules/messages/chat-files.service');
+      const {
+        encryptMessageBytes,
+      } = require('../dist/modules/database/message-encryption');
+      const prevChatDir = process.env.CHAT_FILES_DIR;
+      const chatDir = await mkdtemp(join(tmpdir(), 'pingpong-ws-voice-'));
+      process.env.CHAT_FILES_DIR = chatDir;
+      try {
+        const chatFiles = new ChatFilesService();
+        const mediaId = randomUUID();
+        const rawVoice = Buffer.from('OggS-opus-voice-fixture');
+        await writeFile(join(chatDir, mediaId), encryptMessageBytes(rawVoice));
+        const { message: voiceMsg } = await messages.send(
+          owner.id,
+          conversationId,
+          { clientMessageId: randomUUID(), type: 'text' },
+          {
+            id: mediaId,
+            objectKey: mediaId,
+            fileName: 'voice-note.ogg',
+            mimeType: 'audio/ogg',
+            size: rawVoice.length,
+            sha256: 'ab'.repeat(32),
+            type: 'voice',
+            durationSeconds: 4,
+          },
+        );
+        const ai = new AiService(
+          db,
+          conversations,
+          {
+            available: () => true,
+            transcribeAudio: async (b64, mime) => {
+              assert.equal(b64, rawVoice.toString('base64'));
+              assert.equal(mime, 'audio/ogg');
+              return { transcript: 'Xin chào từ SQL Server', language: 'vi' };
+            },
+            generate: async () => ({
+              summary: '',
+              decisions: [],
+              tasks: [],
+              replies: ['Đã rõ nhé', 'Cảm ơn bạn'],
+              translation: 'Hello from SQL Server',
+            }),
+          },
+          chatFiles,
+        );
+        const transcribed = await ai.transcribeVoice(
+          peer.id,
+          conversationId,
+          voiceMsg.id,
+          { translateTo: 'en', includeReplies: true },
+        );
+        assert.equal(transcribed.result.transcript, 'Xin chào từ SQL Server');
+        assert.equal(transcribed.result.translation, 'Hello from SQL Server');
+        assert.deepEqual(transcribed.result.replies, [
+          'Đã rõ nhé',
+          'Cảm ơn bạn',
+        ]);
+
+        // Missing file on disk surfaces ATTACHMENT_NOT_FOUND
+        const missingMediaId = randomUUID();
+        const { message: missingVoiceMsg } = await messages.send(
+          owner.id,
+          conversationId,
+          { clientMessageId: randomUUID(), type: 'text' },
+          {
+            id: missingMediaId,
+            objectKey: missingMediaId,
+            fileName: 'missing.ogg',
+            mimeType: 'audio/ogg',
+            size: 16,
+            sha256: 'cd'.repeat(32),
+            type: 'voice',
+            durationSeconds: 2,
+          },
+        );
+        await assert.rejects(
+          ai.transcribeVoice(peer.id, conversationId, missingVoiceMsg.id),
+          code('ATTACHMENT_NOT_FOUND'),
+        );
+
+        // Recalled voice message surfaces AI_SOURCE_UNAVAILABLE
+        await messages.remove(owner.id, conversationId, voiceMsg.id);
+        await assert.rejects(
+          ai.transcribeVoice(peer.id, conversationId, voiceMsg.id),
+          code('AI_SOURCE_UNAVAILABLE'),
+        );
+      } finally {
+        if (prevChatDir === undefined) delete process.env.CHAT_FILES_DIR;
+        else process.env.CHAT_FILES_DIR = prevChatDir;
+        await rm(chatDir, { recursive: true, force: true });
+      }
+
       await messages.remove(owner.id, conversationId, message.id);
       assert.equal(
         (await workspace.pins(peer.id, conversationId)).items.length,

@@ -158,9 +158,10 @@ async function request<T>(
   path: string,
   options: RequestInit = {},
   bearer?: string,
+  timeoutMs = 15000,
 ): Promise<T> {
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), 15000);
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
   let response: Response;
   try {
     response = await fetch(`${API}${path}`, {
@@ -303,6 +304,7 @@ export async function authenticated<T>(
   path: string,
   body?: unknown,
   method?: string,
+  timeoutMs = 15000,
 ) {
   const attempted = await accessToken();
   try {
@@ -313,6 +315,7 @@ export async function authenticated<T>(
         body: body === undefined ? undefined : JSON.stringify(body),
       },
       attempted,
+      timeoutMs,
     );
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 401) throw error;
@@ -324,6 +327,7 @@ export async function authenticated<T>(
         body: body === undefined ? undefined : JSON.stringify(body),
       },
       access,
+      timeoutMs,
     );
   }
 }
@@ -488,6 +492,7 @@ export async function transcribeVoiceMessage(
     `/conversations/${conversationId}/messages/${messageId}/transcribe`,
     payload,
     'POST',
+    45000,
   );
 }
 
@@ -495,7 +500,7 @@ export function summarizeCall(callId: string) {
   return authenticated<{
     callId: string;
     result: { summary: string; decisions: string[]; tasks: string[] };
-  }>(`/calls/${callId}/summary`, {}, 'POST');
+  }>(`/calls/${callId}/summary`, {}, 'POST', 50000);
 }
 
 export function user() {
@@ -511,6 +516,7 @@ export function errorMessage(error: unknown) {
   const messages: Record<string, string> = {
     FILE_TOO_LARGE:
       'Tệp vượt quá giới hạn dung lượng của gói hiện tại (nâng cấp Business để gửi tới 50 MB).',
+    ATTACHMENT_NOT_FOUND: 'Tệp không còn khả dụng hoặc bạn không có quyền tải.',
     ORDER_RATE_LIMITED:
       'Bạn thao tác đổi mã thanh toán quá nhanh. Vui lòng đợi 1 phút rồi thử lại.',
     REPORT_TARGET_UNAVAILABLE:
