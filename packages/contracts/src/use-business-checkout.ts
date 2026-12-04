@@ -49,6 +49,14 @@ export interface Order {
   account: string;
   bank: string;
   qrUrl: string;
+  expiresAt?: string;
+}
+
+export function formatOrderCountdown(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 export function useBusinessCheckout(
@@ -61,6 +69,37 @@ export function useBusinessCheckout(
   const [error, setError] = useState('');
   const [paid, setPaid] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!order?.expiresAt) {
+      setRemainingSeconds(null);
+      return;
+    }
+    const expiryMs = Date.parse(order.expiresAt);
+    if (!Number.isFinite(expiryMs)) {
+      setRemainingSeconds(null);
+      return;
+    }
+    const updateRemaining = () => {
+      const left = Math.ceil((expiryMs - Date.now()) / 1000);
+      if (left <= 0) {
+        setRemainingSeconds(0);
+        setOrder(undefined);
+        setError(
+          'Mã QR thanh toán đã hết hạn sau 15 phút. Vui lòng chọn lại gói để lấy mã mới.',
+        );
+        return false;
+      }
+      setRemainingSeconds(left);
+      return true;
+    };
+    if (!updateRemaining()) return;
+    const interval = setInterval(() => {
+      if (!updateRemaining()) clearInterval(interval);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [order]);
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -107,6 +146,7 @@ export function useBusinessCheckout(
   return {
     status,
     order,
+    remainingSeconds,
     busy,
     error,
     paid,

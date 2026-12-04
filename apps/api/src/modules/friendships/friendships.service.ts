@@ -8,6 +8,7 @@ import { MessageRequest } from '../database/entities/message-request.entity';
 import { User } from '../database/entities/user.entity';
 import { RealtimeEvents } from '../realtime/realtime-events.module';
 import { publicUserView } from '../users/user-view';
+import { activeBusinessTiers } from '../business/business-access';
 import { pageResult } from '../../common/page.dto';
 import type { PageDto } from '../../common/page.dto';
 import type {
@@ -279,11 +280,22 @@ export class FriendshipsService {
     if (input.cursor)
       query.andWhere('friendship.id > :cursor', { cursor: input.cursor });
     const rows = await query.getMany();
+    const peers = rows.map((row) => (incoming ? row.requester : row.recipient));
+    const businessTiers = await activeBusinessTiers(
+      this.db,
+      peers.map((peer) => peer.id),
+    );
     return pageResult(
-      rows.map((row) => ({
-        ...this.view(row),
-        user: publicUserView(incoming ? row.requester : row.recipient),
-      })),
+      rows.map((row) => {
+        const peer = incoming ? row.requester : row.recipient;
+        return {
+          ...this.view(row),
+          user: publicUserView(
+            peer,
+            businessTiers.get(peer.id.toLowerCase()) ?? null,
+          ),
+        };
+      }),
       input.limit,
     );
   }
@@ -311,14 +323,27 @@ export class FriendshipsService {
       .take(input.limit + 1);
     if (input.cursor)
       query.andWhere('friendship.id > :cursor', { cursor: input.cursor });
+    const rows = await query.getMany();
+    const peers = rows.map((row) =>
+      row.requesterId === actorId ? row.recipient : row.requester,
+    );
+    const businessTiers = await activeBusinessTiers(
+      this.db,
+      peers.map((peer) => peer.id),
+    );
     return pageResult(
-      (await query.getMany()).map((row) => ({
-        id: row.id,
-        user: publicUserView(
-          row.requesterId === actorId ? row.recipient : row.requester,
-        ),
-        acceptedAt: row.updatedAt,
-      })),
+      rows.map((row) => {
+        const peer =
+          row.requesterId === actorId ? row.recipient : row.requester;
+        return {
+          id: row.id,
+          user: publicUserView(
+            peer,
+            businessTiers.get(peer.id.toLowerCase()) ?? null,
+          ),
+          acceptedAt: row.updatedAt,
+        };
+      }),
       input.limit,
     );
   }

@@ -1,4 +1,5 @@
 import { Avatar } from '../../components/Avatar';
+import { BusinessBadge } from '../../components/BusinessBadge';
 import { messageSummary } from '../../lib/chat-model';
 import {
   presenceBadge,
@@ -60,7 +61,12 @@ export function ThreadListItem({
           )}
         </span>
         <span className="thread-summary">
-          <strong title={title}>{title}</strong>
+          <strong title={title} className="thread-title-row">
+            <span className="thread-title-text">{title}</span>
+            {item.type === 'direct' && item.peer?.isBusiness && (
+              <BusinessBadge compact />
+            )}
+          </strong>
           <div className="thread-preview-row">
             <small>
               {item.lastMessage

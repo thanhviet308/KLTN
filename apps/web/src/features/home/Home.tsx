@@ -22,6 +22,7 @@ import { NotificationCenter } from '../notifications/NotificationCenter';
 import type { NotificationDestination } from '../notifications/notification-model';
 import { ReportButton } from '../reports/ReportDialog';
 import { Avatar } from '../../components/Avatar';
+import { BusinessBadge } from '../../components/BusinessBadge';
 import { UiIcon } from '../../components/UiIcon';
 import { presenceLabel, usePresence } from '../../hooks/usePresence';
 import { installAudioUnlock } from '../../lib/notification-sounds';
@@ -458,7 +459,10 @@ export function Home({
           </button>
           {accountOpen && (
             <div className="account-menu" role="menu" aria-label="Tài khoản">
-              <div className="account-menu-name">{user.displayName}</div>
+              <div className="account-menu-name">
+                <span>{user.displayName}</span>
+                {user.isBusiness && <BusinessBadge compact />}
+              </div>
               {isProBusiness && (
                 <button
                   type="button"
@@ -1024,7 +1028,10 @@ export function Home({
                       )}
                     </span>
                     <div>
-                      <strong>{row.user.displayName}</strong>
+                      <strong className="peer-name-row">
+                        <span>{row.user.displayName}</span>
+                        {row.user.isBusiness && <BusinessBadge compact />}
+                      </strong>
                       {tab === 'messageRequests' && row.body && (
                         <>
                           <p className="hint">

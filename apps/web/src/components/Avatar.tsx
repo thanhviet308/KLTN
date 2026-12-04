@@ -20,9 +20,9 @@ export function Avatar({
   );
   if (!peer.isBusiness) return content;
   return (
-    <>
+    <span className="avatar-business-wrap">
       {content}
       <span className="avatar-business-ring" aria-hidden="true" />
-    </>
+    </span>
   );
 }

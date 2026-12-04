@@ -14,6 +14,7 @@ import type {
 } from './admin.dto';
 import { RealtimeEvents } from '../realtime/realtime-events.module';
 import { ChatFilesService } from '../messages/chat-files.service';
+import { cleanupExpiredPendingOrders } from '../business/business.controller';
 
 @Injectable()
 export class AccountsService {
@@ -1072,6 +1073,7 @@ export class AccountsService {
 
   async businessOrders(actor: User, input: AdminBusinessOrdersDto) {
     this.admin(actor);
+    await cleanupExpiredPendingOrders(this.db);
     const limit = Math.min(Math.max(Number(input.limit || 100), 1), 200);
     const where: string[] = [];
     const params: unknown[] = [];

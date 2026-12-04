@@ -16,6 +16,7 @@ import {
 import * as api from '../../lib/api';
 import { BusinessBadge } from '../../components/BusinessBadge';
 import {
+  formatOrderCountdown,
   formatVnd,
   planLabel,
   tierLabel,
@@ -534,7 +535,9 @@ export function BusinessPanel({
               </p>
               <div className="business-waiting-pill" role="status">
                 <span className="business-waiting-dot" aria-hidden="true" />
-                Đang chờ xác nhận từ ngân hàng…
+                {checkout.remainingSeconds !== null
+                  ? `Đang chờ xác nhận · Hết hạn sau ${formatOrderCountdown(checkout.remainingSeconds)}`
+                  : 'Đang chờ xác nhận từ ngân hàng…'}
               </div>
             </div>
 

@@ -3055,23 +3055,17 @@
 }
 
 /* PingPong Business avatar frame & badge */
-.home-shell .peer-avatar {
+.home-shell .peer-avatar,
+.home-shell .chat-header-avatar,
+.home-shell .summary-avatar,
+.home-shell .account-avatar {
   position: relative;
-}
-
-.home-shell .avatar-business-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow:
-    inset 0 0 0 2.5px #d9822b,
-    inset 0 0 0 4px rgba(255, 248, 232, 0.9);
-  pointer-events: none;
 }
 
 .home-shell .business-badge {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
@@ -3083,11 +3077,42 @@
   letter-spacing: 0.02em;
   line-height: 1.3;
   vertical-align: middle;
+  white-space: nowrap;
 }
 
 .home-shell .business-badge.is-compact {
   padding: 1px 6px;
   font-size: 10px;
+}
+
+.home-shell .chat-header-name-row,
+.home-shell .thread-title-row,
+.home-shell .peer-name-row,
+.home-shell .account-menu-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.home-shell .thread-title-row {
+  display: flex;
+}
+
+.home-shell .thread-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-shell .summary-profile-name {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .home-shell .message-autoreply-tag {

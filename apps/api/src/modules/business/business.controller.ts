@@ -4,11 +4,14 @@ import {
   Controller,
   Get,
   Headers,
-  Query,
   HttpCode,
+  HttpException,
   Inject,
+  type OnModuleDestroy,
+  type OnModuleInit,
   Post,
   Put,
+  Query,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -44,12 +47,64 @@ function toIso(value: Date | string | null | undefined): string | null {
   return String(value);
 }
 
+export const PENDING_ORDER_TTL_MINUTES = 15;
+export const ORDER_RATE_LIMIT_PER_MINUTE = 5;
+const ORDER_RATE_WINDOW_MS = 60_000;
+const CLEANUP_INTERVAL_MS = 2 * 60_000;
+
+export async function cleanupExpiredPendingOrders(db: {
+  query?: (sql: string, params?: unknown[]) => Promise<unknown>;
+}) {
+  if (!db || typeof db.query !== 'function') return;
+  await db.query(
+    `DELETE FROM business_orders
+     WHERE transaction_id IS NULL
+       AND created_at <= DATEADD(minute, -@0, SYSUTCDATETIME())`,
+    [PENDING_ORDER_TTL_MINUTES],
+  );
+}
+
 @Controller('business')
-export class BusinessController {
+export class BusinessController implements OnModuleInit, OnModuleDestroy {
+  private cleanupTimer?: ReturnType<typeof setInterval>;
+  private readonly orderAttempts = new Map<string, number[]>();
+
   constructor(
     @Inject(DataSource) private readonly db: DataSource,
     @Inject(ConfigService) private readonly config: ConfigService,
   ) {}
+
+  onModuleInit() {
+    void cleanupExpiredPendingOrders(this.db).catch(() => {});
+    this.cleanupTimer = setInterval(() => {
+      void cleanupExpiredPendingOrders(this.db).catch(() => {});
+    }, CLEANUP_INTERVAL_MS);
+    this.cleanupTimer.unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.cleanupTimer) clearInterval(this.cleanupTimer);
+  }
+
+  private checkOrderRateLimit(userId: string, now = Date.now()) {
+    const key = userId.toLowerCase();
+    const recent = (this.orderAttempts.get(key) ?? []).filter(
+      (ts) => now - ts < ORDER_RATE_WINDOW_MS,
+    );
+    if (recent.length >= ORDER_RATE_LIMIT_PER_MINUTE) {
+      this.orderAttempts.set(key, recent);
+      throw new HttpException(
+        {
+          code: 'ORDER_RATE_LIMITED',
+          message:
+            'Bạn thao tác đổi mã thanh toán quá nhanh. Vui lòng đợi 1 phút rồi thử lại.',
+        },
+        429,
+      );
+    }
+    recent.push(now);
+    this.orderAttempts.set(key, recent);
+  }
 
   @Get()
   async status(@CurrentUser() user: User, @Query('order') order?: string) {
@@ -145,22 +200,52 @@ export class BusinessController {
         code: 'PAYMENT_UNAVAILABLE',
         message: 'Payments are not configured',
       });
-    const code = await this.db.transaction(async (manager) => {
+    const { code, expiresAt } = await this.db.transaction(async (manager) => {
       await manager.query(
         'SELECT id FROM users WITH (UPDLOCK,HOLDLOCK) WHERE id=@0',
         [user.id],
       );
-      const [existing] = await manager.query(
-        'SELECT TOP 1 code FROM business_orders WHERE user_id=@0 AND plan_id=@1 AND transaction_id IS NULL AND created_at>DATEADD(day,-1,SYSUTCDATETIME()) ORDER BY created_at DESC',
-        [user.id, plan.id],
+      await cleanupExpiredPendingOrders(manager);
+      const [existing] = await manager.query<
+        { code: string; planId: string; createdAt: Date | string }[]
+      >(
+        `SELECT TOP 1 code, plan_id AS planId, created_at AS createdAt
+         FROM business_orders
+         WHERE user_id=@0
+           AND transaction_id IS NULL
+           AND created_at > DATEADD(minute, -@1, SYSUTCDATETIME())
+         ORDER BY created_at DESC`,
+        [user.id, PENDING_ORDER_TTL_MINUTES],
       );
-      if (existing) return String(existing.code);
+      if (existing && existing.planId === plan.id) {
+        const createdMs =
+          existing.createdAt instanceof Date
+            ? existing.createdAt.getTime()
+            : Date.parse(String(existing.createdAt));
+        const expiryMs = Number.isFinite(createdMs)
+          ? createdMs + PENDING_ORDER_TTL_MINUTES * 60_000
+          : Date.now() + PENDING_ORDER_TTL_MINUTES * 60_000;
+        return {
+          code: String(existing.code),
+          expiresAt: new Date(expiryMs).toISOString(),
+        };
+      }
+      this.checkOrderRateLimit(user.id);
+      await manager.query(
+        'DELETE FROM business_orders WHERE user_id=@0 AND transaction_id IS NULL',
+        [user.id],
+      );
       const newCode = 'PPG' + randomBytes(8).toString('hex').toUpperCase();
       await manager.query(
         'INSERT INTO business_orders(code,user_id,plan_id,amount,days) VALUES (@0,@1,@2,@3,@4)',
         [newCode, user.id, plan.id, plan.amount, plan.days],
       );
-      return newCode;
+      return {
+        code: newCode,
+        expiresAt: new Date(
+          Date.now() + PENDING_ORDER_TTL_MINUTES * 60_000,
+        ).toISOString(),
+      };
     });
     const query = new URLSearchParams({
       bank,
@@ -176,6 +261,7 @@ export class BusinessController {
       bank,
       account,
       qrUrl: 'https://vietqr.app/img?' + query,
+      expiresAt,
     };
   }
 
@@ -237,6 +323,17 @@ export class BusinessController {
           Number.isSafeInteger(body.transferAmount) ? body.transferAmount : -1,
           order.user_id,
         ],
+      );
+      await manager.query(
+        `DELETE FROM business_orders
+         WHERE user_id=@0
+           AND transaction_id IS NULL
+           AND code<>@1
+           AND EXISTS (
+             SELECT 1 FROM business_orders
+             WHERE code=@1 AND transaction_id IS NOT NULL
+           )`,
+        [order.user_id, code],
       );
     });
     return { success: true };

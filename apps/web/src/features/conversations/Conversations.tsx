@@ -1521,7 +1521,12 @@ export function Conversations({
                   className="chat-header-title"
                   title={heading ?? undefined}
                 >
-                  <span className="chat-header-name">{heading}</span>
+                  <span className="chat-header-name-row">
+                    <span className="chat-header-name">{heading}</span>
+                    {selected.type === 'direct' && selectedPeer?.isBusiness && (
+                      <BusinessBadge compact />
+                    )}
+                  </span>
                   <small>
                     {selected.type === 'group' ? (
                       'Trò chuyện nhóm'

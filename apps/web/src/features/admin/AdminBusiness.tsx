@@ -710,7 +710,7 @@ export function AdminBusiness({
   const [queryInput, setQueryInput] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'pending'>(
-    'all',
+    'paid',
   );
   const [planFilter, setPlanFilter] = useState<AdminPlanFilter>('all');
 
@@ -784,9 +784,7 @@ export function AdminBusiness({
     },
   };
   const items = data?.items ?? [];
-  const isFiltered = Boolean(
-    appliedQuery.trim() || statusFilter !== 'all' || planFilter !== 'all',
-  );
+  const isFiltered = Boolean(appliedQuery.trim() || planFilter !== 'all');
   const activeSummary = isFiltered ? filteredSummary : summary;
   const totalOrders = activeSummary.paidOrders + activeSummary.pendingOrders;
   const conversionRate =
@@ -804,7 +802,7 @@ export function AdminBusiness({
   const hasFilters = Boolean(
     queryInput.trim() ||
     appliedQuery.trim() ||
-    statusFilter !== 'all' ||
+    statusFilter !== 'paid' ||
     planFilter !== 'all',
   );
 
@@ -1175,9 +1173,9 @@ export function AdminBusiness({
               void load(appliedQuery, next, planFilter);
             }}
           >
-            <option value="all">Tất cả trạng thái</option>
             <option value="paid">Đã thanh toán</option>
-            <option value="pending">Chờ thanh toán</option>
+            <option value="pending">Chờ thanh toán (15 phút)</option>
+            <option value="all">Tất cả trạng thái</option>
           </select>
           <select
             aria-label="Lọc theo gói dịch vụ"
@@ -1207,9 +1205,9 @@ export function AdminBusiness({
               onClick={() => {
                 setQueryInput('');
                 setAppliedQuery('');
-                setStatusFilter('all');
+                setStatusFilter('paid');
                 setPlanFilter('all');
-                void load('', 'all', 'all');
+                void load('', 'paid', 'all');
               }}
             >
               Đặt lại
@@ -1289,21 +1287,25 @@ export function AdminBusiness({
                   </td>
                   <td>
                     <div className="admin-row-actions">
-                      <button
-                        type="button"
-                        className="admin-mini-btn"
-                        onClick={() => {
-                          const ok = printBusinessInvoice(item, adminName);
-                          if (!ok) {
-                            onNotify(
-                              'Trình duyệt đã chặn cửa sổ in. Hãy cho phép popup rồi thử lại.',
-                            );
-                          }
-                        }}
-                      >
-                        <Printer size={14} aria-hidden="true" />
-                        In hóa đơn
-                      </button>
+                      {item.status === 'paid' ? (
+                        <button
+                          type="button"
+                          className="admin-mini-btn"
+                          onClick={() => {
+                            const ok = printBusinessInvoice(item, adminName);
+                            if (!ok) {
+                              onNotify(
+                                'Trình duyệt đã chặn cửa sổ in. Hãy cho phép popup rồi thử lại.',
+                              );
+                            }
+                          }}
+                        >
+                          <Printer size={14} aria-hidden="true" />
+                          In hóa đơn
+                        </button>
+                      ) : (
+                        <span className="admin-role-pill">Chờ quét QR</span>
+                      )}
                     </div>
                   </td>
                 </tr>

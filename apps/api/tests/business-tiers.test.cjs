@@ -544,3 +544,89 @@ test('ConversationsService.dissolve enforces group owner, soft-deletes, releases
     payload: { conversationId: 'group-1' },
   });
 });
+
+test('BusinessController.order enforces 15m TTL cleanup, single pending order per user, and 5/min rate limit', async () => {
+  const {
+    BusinessController,
+  } = require('../dist/modules/business/business.controller');
+  const pendingRows = [];
+  let cleanupRuns = 0;
+
+  const manager = {
+    query: async (sql, params) => {
+      if (sql.includes('FROM users WITH')) return [{ id: params[0] }];
+      if (
+        sql.includes('DELETE FROM business_orders') &&
+        sql.includes('DATEADD(minute')
+      ) {
+        cleanupRuns += 1;
+        return [];
+      }
+      if (sql.includes('SELECT TOP 1 code')) {
+        return pendingRows.filter((row) => row.userId === params[0]);
+      }
+      if (sql.includes('DELETE FROM business_orders WHERE user_id=@0')) {
+        for (let i = pendingRows.length - 1; i >= 0; i -= 1) {
+          if (pendingRows[i].userId === params[0]) pendingRows.splice(i, 1);
+        }
+        return [];
+      }
+      if (sql.includes('INSERT INTO business_orders')) {
+        pendingRows.push({
+          code: params[0],
+          userId: params[1],
+          planId: params[2],
+          amount: params[3],
+          days: params[4],
+          createdAt: new Date(),
+        });
+        return [];
+      }
+      return [];
+    },
+  };
+
+  const controller = new BusinessController(
+    { transaction: (work) => work(manager) },
+    {
+      get(key) {
+        if (key === 'SEPAY_BANK') return 'VPBank';
+        if (key === 'SEPAY_ACCOUNT') return '0337908394';
+        if (key === 'SEPAY_WEBHOOK_KEY') return 'secret';
+        return undefined;
+      },
+    },
+  );
+
+  const actor = { id: 'user-spam-1' };
+
+  // 1st order creates 1 pending row
+  const first = await controller.order(actor, 'lite_monthly');
+  assert.equal(pendingRows.length, 1);
+  assert.ok(first.expiresAt);
+  assert.ok(cleanupRuns >= 1);
+
+  // Clicking the exact same plan 10 times reuses code & never hits rate limit
+  for (let i = 0; i < 10; i += 1) {
+    const same = await controller.order(actor, 'lite_monthly');
+    assert.equal(same.code, first.code);
+    assert.equal(pendingRows.length, 1);
+  }
+
+  // Switching plans replaces the old pending row (always <= 1 pending row!)
+  const plans = ['pro_monthly', 'lite_yearly', 'pro_yearly', 'lite_monthly'];
+  for (const plan of plans) {
+    const switched = await controller.order(actor, plan);
+    assert.equal(switched.planId, plan);
+    assert.equal(pendingRows.length, 1);
+  }
+
+  // 6th distinct QR creation within 1 minute triggers 429 ORDER_RATE_LIMITED
+  await assert.rejects(
+    controller.order(actor, 'pro_yearly'),
+    (error) =>
+      error.getStatus() === 429 &&
+      error.getResponse().code === 'ORDER_RATE_LIMITED',
+  );
+  assert.equal(pendingRows.length, 1);
+});

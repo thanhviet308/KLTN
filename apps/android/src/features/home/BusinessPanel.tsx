@@ -3,6 +3,7 @@ import { Image, Pressable, Text, View } from 'react-native';
 import * as api from '../../api';
 import { styles } from '../../styles';
 import {
+  formatOrderCountdown,
   formatVnd,
   planLabel,
   tierLabel,
@@ -125,7 +126,11 @@ export function BusinessPanel() {
             {order.bank} · {order.account}
           </Text>
           <Text selectable>Nội dung chuyển khoản: {order.code}</Text>
-          <Text>Đang chờ xác nhận từ ngân hàng…</Text>
+          <Text>
+            {checkout.remainingSeconds !== null
+              ? `Đang chờ xác nhận · Hết hạn sau ${formatOrderCountdown(checkout.remainingSeconds)}`
+              : 'Đang chờ xác nhận từ ngân hàng…'}
+          </Text>
           <Pressable
             accessibilityRole="button"
             onPress={checkout.back}
