@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Clock, Lock, Power } from 'lucide-react';
+import { Check, Lock, Power } from 'lucide-react';
 import * as api from '../../lib/api';
+import './business-panel.css';
 
 type AutoReplyMode = 'always' | 'outside_hours';
 
@@ -118,15 +119,10 @@ export function AutoReplySection({ isEligible }: { isEligible: boolean }) {
     >
       <div className="business-autoreply-head">
         <div>
-          <span className="business-showcase-kicker">
-            <Clock size={13} aria-hidden="true" />
-            Đặc quyền Lite &amp; Pro · Smart Auto-Reply
-          </span>
-          <h3>Phản hồi tự động khi vắng mặt hoặc ngoài giờ làm việc</h3>
+          <h3>Phản hồi tự động (1-1)</h3>
           <p>
-            Khi có người nhắn tin riêng (1-1), hệ thống tự động gửi lời nhắn của
-            bạn ngay cả khi đang offline — có chống lặp thông minh và không làm
-            loãng nhóm chat.
+            Tự động trả lời tin nhắn riêng khi bạn ngoài khung giờ làm việc hoặc
+            đang bận.
           </p>
         </div>
 
@@ -250,13 +246,6 @@ export function AutoReplySection({ isEligible }: { isEligible: boolean }) {
               onChange={(e) => setBody(e.target.value)}
             />
           </label>
-
-          <div className="business-autoreply-preview" aria-label="Xem trước">
-            <span className="business-autoreply-preview-tag">
-              <Clock size={11} aria-hidden="true" /> Phản hồi tự động · Business
-            </span>
-            <p>{body.trim() || 'Nội dung phản hồi sẽ hiển thị tại đây…'}</p>
-          </div>
 
           {error && (
             <p className="business-autoreply-feedback is-error" role="alert">

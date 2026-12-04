@@ -29,9 +29,9 @@ export function BusinessPanel() {
     <View style={styles.accountOptionsStack}>
       <Text style={styles.formTitle}>PingPong Business</Text>
       <Text>
-        Lite: 1 cộng đồng 1.000 người, gửi tệp 25 MB &amp; 15 mẫu tin nhắn
-        nhanh. Pro: đến 5 cộng đồng, tệp 50 MB, 50 mẫu tin nhắn nhanh, huy hiệu
-        &amp; 3 nền chat độc quyền.
+        Lite: 1 cộng đồng 1.000 người, phản hồi tự động, tệp 25 MB &amp; 15 mẫu
+        nhanh. Pro: 5 cộng đồng, tệp 50 MB, 50 mẫu nhanh, huy hiệu &amp; 3 nền
+        độc quyền.
       </Text>
       {status?.expiresAt && (
         <Text>
@@ -100,8 +100,8 @@ export function BusinessPanel() {
                     </Text>
                     <Text>
                       {isPro
-                        ? 'Tối đa 5 cộng đồng · Tệp 50 MB · 50 tin nhắn nhanh · Huy hiệu & 3 nền Pro'
-                        : '1 cộng đồng · Tệp 25 MB · 15 tin nhắn nhanh'}
+                        ? '5 cộng đồng · Tự động trả lời · Tệp 50 MB · 50 mẫu nhanh · Huy hiệu & 3 nền Pro'
+                        : '1 cộng đồng · Tự động trả lời · Tệp 25 MB · 15 mẫu nhanh'}
                     </Text>
                   </View>
                 </Pressable>

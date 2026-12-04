@@ -1,4 +1,5 @@
 import { BusinessPanel } from './BusinessPanel';
+import { AutoReplySection } from './AutoReplySection';
 import { useTransientNotice } from '../../hooks/useTransientNotice';
 import '../../styles/workspace.css';
 import '../../styles/workspace-sand.css';
@@ -90,7 +91,7 @@ export function Home({
   const presence = usePresence(user.id);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileSection, setProfileSection] = useState<
-    'avatar' | 'name' | 'password' | 'details' | 'business' | null
+    'avatar' | 'name' | 'password' | 'details' | 'business' | 'autoreply' | null
   >(null);
   function selectProfileSection(section: typeof profileSection) {
     setProfileSection(section);
@@ -582,7 +583,12 @@ export function Home({
                       [
                         'business',
                         'PingPong Business',
-                        'Gói Lite & Pro — cộng đồng, AI và đặc quyền',
+                        'Gói Lite & Pro — cộng đồng, tệp lớn và đặc quyền',
+                      ],
+                      [
+                        'autoreply',
+                        'Phản hồi tự động',
+                        'Tự động trả lời 1-1 ngoài giờ làm việc (Business)',
                       ],
                       [
                         'avatar',
@@ -635,6 +641,7 @@ export function Home({
                 <BusinessPanel
                   user={user}
                   onBack={() => selectProfileSection(null)}
+                  onOpenAutoReply={() => selectProfileSection('autoreply')}
                   onPaid={(tier) => {
                     const nextPro = tier === 'pro';
                     if (
@@ -649,6 +656,13 @@ export function Home({
                     }
                   }}
                 />
+              )}
+              {profileSection === 'autoreply' && (
+                <div style={{ marginTop: 14 }}>
+                  <AutoReplySection
+                    isEligible={Boolean(user.businessTier || user.isBusiness)}
+                  />
+                </div>
               )}
               {profileSection === 'avatar' && (
                 <>

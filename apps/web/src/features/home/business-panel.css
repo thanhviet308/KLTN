@@ -5,6 +5,12 @@
   width: 100%;
 }
 
+.home-shell .profile-panel:has(.business-autoreply-card) {
+  max-width: 880px;
+  margin-inline: auto;
+  width: 100%;
+}
+
 .business-panel {
   display: flex;
   flex-direction: column;

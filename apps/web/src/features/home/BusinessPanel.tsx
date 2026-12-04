@@ -8,16 +8,13 @@ import {
   Copy,
   Crown,
   MessageCircle,
-  Palette,
   QrCode,
   ShieldCheck,
   Sparkles,
   Zap,
 } from 'lucide-react';
 import * as api from '../../lib/api';
-import { Avatar } from '../../components/Avatar';
 import { BusinessBadge } from '../../components/BusinessBadge';
-import { AutoReplySection } from './AutoReplySection';
 import {
   formatVnd,
   planLabel,
@@ -29,47 +26,41 @@ import {
 import './business-panel.css';
 
 const freeFeatures = [
-  'Nhóm trò chuyện tối đa 100 thành viên',
-  'Gửi tệp & tài liệu tối đa 10 MB / tệp',
-  'Lưu tối đa 3 mẫu tin nhắn nhanh (/phím tắt)',
-  '6 chủ đề nền đoạn chat tiêu chuẩn',
+  'Nhóm tối đa 100 thành viên',
+  'Gửi tệp tối đa 10 MB',
+  '3 mẫu tin nhắn nhanh (/)',
+  '6 nền đoạn chat cơ bản',
 ];
 
 const liteFeatures = [
-  'Sở hữu 1 cộng đồng quy mô tới 1.000 thành viên',
-  'Phản hồi tự động thông minh ngoài giờ làm việc (1-1)',
-  'Gửi tệp & tài liệu dung lượng lớn tới 25 MB / tệp',
-  'Lưu tới 15 mẫu tin nhắn nhanh (/phím tắt) trong khung chat',
+  '1 cộng đồng (tối đa 1.000 người)',
+  'Phản hồi tự động ngoài giờ',
+  'Gửi tệp lớn tới 25 MB',
+  '15 mẫu tin nhắn nhanh (/)',
 ];
 
 const proFeatures = [
-  'Mở rộng đến 5 cộng đồng (1.000 thành viên / cộng đồng)',
-  'Phản hồi tự động thông minh ngoài giờ & chế độ Đang bận',
-  'Gửi tệp, báo cáo & tài liệu lớn tới 50 MB / tệp',
-  'Lưu tới 50 mẫu tin nhắn nhanh (/phím tắt) chuẩn kinh doanh',
-  '3 chủ đề nền đoạn chat độc quyền: Hổ phách, Cẩm thạch, Đêm sao',
+  '5 cộng đồng (1.000 người / nhóm)',
+  'Phản hồi tự động ngoài giờ',
+  'Gửi tệp lớn tới 50 MB',
+  '50 mẫu tin nhắn nhanh (/)',
+  '3 nền đoạn chat độc quyền',
 ];
-
-const previewThemes = [
-  { id: 'amber', label: 'Hổ phách' },
-  { id: 'jade', label: 'Cẩm thạch' },
-  { id: 'midnight', label: 'Đêm sao' },
-] as const;
 
 export function BusinessPanel({
   user,
   onBack,
+  onOpenAutoReply,
   onPaid,
 }: {
   user: api.User;
   onBack?: () => void;
+  onOpenAutoReply?: () => void;
   onPaid?: (tier: BusinessTier | null) => void;
 }) {
   const checkout = useBusinessCheckout(api.authenticated, api.errorMessage);
   const { status, order } = checkout;
   const [billing, setBilling] = useState<BusinessBilling>('yearly');
-  const [previewTheme, setPreviewTheme] =
-    useState<(typeof previewThemes)[number]['id']>('amber');
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const expiresMs = status?.expiresAt ? Date.parse(status.expiresAt) : NaN;
@@ -140,9 +131,8 @@ export function BusinessPanel({
         </span>
         <h1>Nâng tầm cộng đồng &amp; hiệu suất trò chuyện</h1>
         <p className="business-hero-subtitle">
-          Chọn gói phù hợp để mở rộng cộng đồng 1.000 thành viên, gửi tệp lớn
-          tới 50 MB, lưu 50 mẫu tin nhắn nhanh và khẳng định dấu ấn riêng với
-          nhận diện Business Pro.
+          Mở rộng cộng đồng 1.000 thành viên, gửi tệp lớn, phản hồi tự động
+          ngoài giờ và nhận diện Business Pro.
         </p>
 
         {!order && (
@@ -202,10 +192,19 @@ export function BusinessPanel({
             </strong>
             <span>
               {isActive
-                ? `Cộng đồng: ${status?.communitiesUsed ?? 0}/${status?.communityLimit ?? 0} · Tệp tối đa: ${status?.maxFileMb ?? 10} MB · Tin nhắn nhanh: ${status?.quickReplyLimit ?? 3} mẫu.${activeTier === 'lite' ? ' Nâng cấp lên Pro bất cứ lúc nào để mở 5 cộng đồng, tệp 50 MB, 50 mẫu câu, huy hiệu và 3 nền độc quyền.' : ' Gia hạn trước hạn sẽ được tự động cộng dồn số ngày.'}`
-                : 'Toàn bộ thành viên hiện có trong cộng đồng vẫn được giữ nguyên. Gia hạn để tiếp tục mời thêm thành viên trên mốc 100 người.'}
+                ? `Cộng đồng: ${status?.communitiesUsed ?? 0}/${status?.communityLimit ?? 0} · Tệp tối đa: ${status?.maxFileMb ?? 10} MB · Tin nhắn nhanh: ${status?.quickReplyLimit ?? 3} mẫu.`
+                : 'Thành viên hiện có vẫn được giữ nguyên. Gia hạn để tiếp tục mời thêm trên 100 người.'}
             </span>
           </div>
+          {isActive && onOpenAutoReply && (
+            <button
+              type="button"
+              className="business-banner-action"
+              onClick={onOpenAutoReply}
+            >
+              Phản hồi tự động
+            </button>
+          )}
         </div>
       )}
 
@@ -278,8 +277,7 @@ export function BusinessPanel({
               <div>
                 <h2 className="business-plan-name">Tiêu chuẩn</h2>
                 <p className="business-plan-desc">
-                  Trải nghiệm nhắn tin, gọi điện và chia sẻ tệp cơ bản cho cá
-                  nhân &amp; nhóm nhỏ.
+                  Nhắn tin, gọi điện và chia sẻ tệp cho cá nhân &amp; nhóm nhỏ.
                 </p>
               </div>
 
@@ -344,8 +342,7 @@ export function BusinessPanel({
                 <div>
                   <h2 className="business-plan-name">Business Lite</h2>
                   <p className="business-plan-desc">
-                    Giải pháp gọn nhẹ cho lớp học, câu lạc bộ cần 1 cộng đồng
-                    lớn, tệp 25 MB và 15 mẫu câu nhanh.
+                    Dành cho lớp học, câu lạc bộ cần mở rộng 1 cộng đồng lớn.
                   </p>
                 </div>
 
@@ -433,8 +430,8 @@ export function BusinessPanel({
                 <div>
                   <h2 className="business-plan-name">Business Pro</h2>
                   <p className="business-plan-desc">
-                    Trọn bộ đặc quyền cho công việc chuyên nghiệp: 5 cộng đồng,
-                    tệp 50 MB, 50 mẫu câu nhanh &amp; nhận diện Pro.
+                    Trọn bộ đặc quyền cho công việc chuyên nghiệp &amp; nhiều
+                    cộng đồng.
                   </p>
                 </div>
 
@@ -488,7 +485,7 @@ export function BusinessPanel({
                       aria-hidden="true"
                     />
                     <span className="business-feature-badge-row">
-                      <span>Khung avatar ánh đồng &amp; huy hiệu</span>
+                      <span>Khung avatar &amp; huy hiệu</span>
                       <BusinessBadge compact />
                     </span>
                   </li>
@@ -505,79 +502,6 @@ export function BusinessPanel({
                 </ul>
               </article>
             )}
-          </div>
-
-          {/* Smart Auto-Reply Configuration */}
-          <AutoReplySection isEligible={isActive} />
-
-          {/* Interactive Live Preview Showcase */}
-          <div
-            className="business-showcase"
-            aria-label="Xem trước đặc quyền Business Pro"
-          >
-            <div className="business-showcase-identity">
-              <span className="business-showcase-kicker">
-                <Crown size={13} aria-hidden="true" />
-                Xem trước hồ sơ của bạn trên Business Pro
-              </span>
-              <div className="business-identity-card">
-                <span className="peer-avatar business-preview-avatar">
-                  <Avatar peer={{ ...user, isBusiness: true }} />
-                </span>
-                <div className="business-identity-meta">
-                  <div className="business-identity-name-row">
-                    <strong>{user.displayName}</strong>
-                    <BusinessBadge />
-                  </div>
-                  <span>Chủ cộng đồng · Tệp 50 MB · 50 mẫu tin nhắn nhanh</span>
-                </div>
-              </div>
-              <p className="business-showcase-note">
-                Viền avatar ánh đồng và huy hiệu Business xuất hiện đồng bộ
-                trong danh sách thành viên nhóm, tìm kiếm và hồ sơ cá nhân.
-              </p>
-            </div>
-
-            <div className="business-showcase-themes">
-              <div className="business-showcase-theme-head">
-                <span className="business-showcase-kicker">
-                  <Palette size={13} aria-hidden="true" />
-                  Thử trực tiếp 3 nền đoạn chat độc quyền Pro
-                </span>
-                <div
-                  className="business-theme-tabs"
-                  role="tablist"
-                  aria-label="Chọn nền xem trước"
-                >
-                  {previewThemes.map((theme) => (
-                    <button
-                      key={theme.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={previewTheme === theme.id}
-                      className={`business-theme-tab ${previewTheme === theme.id ? 'is-active' : ''}`}
-                      onClick={() => setPreviewTheme(theme.id)}
-                    >
-                      <span
-                        className={`business-theme-dot is-${theme.id}`}
-                        aria-hidden="true"
-                      />
-                      <span>{theme.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className={`business-chat-mock is-${previewTheme}`}>
-                <div className="business-mock-bubble is-peer">
-                  Chào mọi người! Nhóm mình đã nâng lên cộng đồng 1.000 thành
-                  viên rồi nhé.
-                </div>
-                <div className="business-mock-bubble is-mine">
-                  Gửi tài liệu 50 MB và gõ /phimtat trả lời nhanh cực tiện!
-                </div>
-              </div>
-            </div>
           </div>
         </>
       )}
