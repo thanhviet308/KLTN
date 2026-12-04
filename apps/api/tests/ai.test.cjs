@@ -20,6 +20,7 @@ const {
   AiProviderService,
   normalizeAudioMime,
   validateAiChatResult,
+  validateAiCombinedVoiceResult,
   validateAiResult,
   validateAiTranscriptResult,
 } = require('../dist/modules/ai/ai-provider.service');
@@ -653,23 +654,27 @@ test('voice transcription reads authorized audio, caches results, extends into t
       code('AI_SOURCE_UNAVAILABLE'),
     );
 
-    // Even when assistance is requested first, transcribe only the audio.
-    let audioCalls = 0;
-    let translationCalls = 0;
+    // Uncached voice with translation + replies combines into a single provider call and warms caches
+    let combinedCalls = 0;
     let replyGenerateCalls = 0;
     const fastProvider = {
       available: () => true,
-      transcribeAudio: async (...args) => {
-        audioCalls++;
-        assert.equal(args.length, 2);
-        return { transcript: 'I do not know.', language: 'en' };
+      transcribeAudio: async () => {
+        throw new Error('should use combined call');
       },
-      generate: async (input, sources) => {
-        assert.equal(sources.at(-1).body, 'I do not know.');
-        if (input.kind === 'translate') {
-          translationCalls++;
-          return { translation: 'Tôi không biết.' };
-        }
+      transcribeAndAssistAudio: async (_b64, _mime, options) => {
+        combinedCalls++;
+        assert.equal(options.translateTo, 'vi');
+        assert.equal(options.includeReplies, true);
+        assert.equal(options.tone, 'concise');
+        return {
+          transcript: 'I do not know.',
+          language: 'en',
+          translation: 'Tôi không biết.',
+          replies: ['Sao thế?', 'Là sao nhỉ?'],
+        };
+      },
+      generate: async () => {
         replyGenerateCalls++;
         return {
           summary: '',
@@ -693,14 +698,13 @@ test('voice transcription reads authorized audio, caches results, extends into t
       voiceMessage.id,
       { translateTo: 'vi', includeReplies: true },
     );
-    assert.equal(audioCalls, 1);
-    assert.equal(translationCalls, 1);
-    assert.equal(replyGenerateCalls, 1);
+    assert.equal(combinedCalls, 1);
+    assert.equal(replyGenerateCalls, 0);
     assert.deepEqual(firstFast.result, {
       transcript: 'I do not know.',
       language: 'en',
       translation: 'Tôi không biết.',
-      replies: ['Để mình giải thích thêm nhé.', 'Bạn cần hỏi phần nào?'],
+      replies: ['Sao thế?', 'Là sao nhỉ?'],
     });
     const secondFast = await fastService.transcribeVoice(
       'me',
@@ -708,9 +712,8 @@ test('voice transcription reads authorized audio, caches results, extends into t
       voiceMessage.id,
       { translateTo: 'vi', includeReplies: true },
     );
-    assert.equal(audioCalls, 1);
-    assert.equal(translationCalls, 1);
-    assert.equal(replyGenerateCalls, 1);
+    assert.equal(combinedCalls, 1);
+    assert.equal(replyGenerateCalls, 0);
     assert.deepEqual(secondFast.result, firstFast.result);
 
     // Another member shares immutable transcript/translation cache, never actor-specific replies
@@ -720,13 +723,21 @@ test('voice transcription reads authorized audio, caches results, extends into t
       voiceMessage.id,
       { translateTo: 'vi', includeReplies: true },
     );
-    assert.equal(audioCalls, 1);
-    assert.equal(translationCalls, 1);
-    assert.equal(replyGenerateCalls, 2);
+    assert.equal(combinedCalls, 1);
+    assert.equal(replyGenerateCalls, 1);
     assert.deepEqual(otherMemberFast.result.replies, [
       'Để mình giải thích thêm nhé.',
       'Bạn cần hỏi phần nào?',
     ]);
+
+    assert.throws(
+      () =>
+        validateAiCombinedVoiceResult(
+          { transcript: 'Hi', language: 'en', translation: '', replies: [] },
+          { translateTo: 'vi' },
+        ),
+      code('AI_INVALID_OUTPUT'),
+    );
 
     // Missing audio binary on disk/R2 surfaces ATTACHMENT_NOT_FOUND instead of misleading recall error
     const missingService = new AiService(
