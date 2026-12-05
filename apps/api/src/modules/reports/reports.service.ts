@@ -1,4 +1,4 @@
-import { HttpException, Inject, Injectable } from '@nestjs/common';
+import { HttpException, Inject, Injectable, Optional } from '@nestjs/common';
 import { DataSource, In, MoreThan } from 'typeorm';
 import type { EntityManager } from 'typeorm';
 import { Report } from '../database/entities/report.entity';
@@ -8,8 +8,15 @@ import { Call } from '../database/entities/call.entity';
 import { CallParticipant } from '../database/entities/call-participant.entity';
 import { Attachment } from '../database/entities/attachment.entity';
 import { ConversationsService } from '../conversations/conversations.service';
+import { AiProviderService } from '../ai/ai-provider.service';
+import { ChatFilesService } from '../messages/chat-files.service';
 import { writeNotification } from '../notifications/notification-writer';
 import { pageResult } from '../../common/page.dto';
+import {
+  computeInstantReportTriage,
+  hydrateStoredAiTriage,
+  type ReportAiTriage,
+} from './report-triage';
 import type {
   AdminReportsDto,
   CreateReportDto,
@@ -91,6 +98,12 @@ export class ReportsService {
     @Inject(DataSource) private readonly db: DataSource,
     @Inject(ConversationsService)
     private readonly conversations: ConversationsService,
+    @Optional()
+    @Inject(AiProviderService)
+    private readonly aiProvider?: AiProviderService,
+    @Optional()
+    @Inject(ChatFilesService)
+    private readonly files?: ChatFilesService,
   ) {}
 
   private admin(user: User) {
@@ -308,7 +321,18 @@ export class ReportsService {
     ]);
     const paged = pageResult(rows, input.limit);
     if (!paged.items.length || typeof this.db.query !== 'function') {
-      return { ...paged, pendingCount };
+      return {
+        ...paged,
+        items: paged.items.map((row) => ({
+          ...row,
+          aiTriage: computeInstantReportTriage({
+            targetType: row.targetType,
+            reason: row.reason,
+            snapshot: row.snapshot,
+          }),
+        })),
+        pendingCount,
+      };
     }
 
     const userIdSet = new Set<string>();
@@ -416,6 +440,12 @@ export class ReportsService {
         reporterProfile,
         reviewerProfile,
         subjectUser,
+        aiTriage: computeInstantReportTriage({
+          targetType: row.targetType,
+          reason: row.reason,
+          snapshot: row.snapshot,
+          subjectStats: subjectUser,
+        }),
       };
     });
 
@@ -424,6 +454,127 @@ export class ReportsService {
       nextCursor: paged.nextCursor,
       pendingCount,
     };
+  }
+
+  async analyzeWithAi(
+    user: User,
+    id: string,
+  ): Promise<{ aiTriage: ReportAiTriage }> {
+    this.admin(user);
+    const repository = this.db.getRepository(Report);
+    const row = await repository
+      .createQueryBuilder('report')
+      .addSelect('report.snapshot')
+      .where('report.id = :id', { id })
+      .getOne();
+    if (!row) fail(404, 'REPORT_NOT_FOUND');
+
+    const subjectId = extractSubjectUserId(row);
+    let subjectStats: {
+      totalReports: number;
+      openReports: number;
+      resolvedReports: number;
+    } | null = null;
+
+    if (subjectId && typeof this.db.query === 'function') {
+      const statRows = await this.db
+        .query<
+          {
+            totalReports: number;
+            openReports: number;
+            resolvedReports: number;
+          }[]
+        >(
+          `WITH resolved_subjects AS (
+             SELECT
+               status,
+               LOWER(COALESCE(
+                 CAST(reported_user_id AS NVARCHAR(36)),
+                 CASE WHEN ISJSON(snapshot) = 1 THEN COALESCE(
+                   JSON_VALUE(snapshot, '$.senderId'),
+                   JSON_VALUE(snapshot, '$.subjectUserId'),
+                   CASE
+                     WHEN LOWER(JSON_VALUE(snapshot, '$.initiatorId')) <> LOWER(CAST(reporter_id AS NVARCHAR(36)))
+                     THEN JSON_VALUE(snapshot, '$.initiatorId')
+                   END
+                 ) END
+               )) AS subject_id
+             FROM reports
+           )
+           SELECT
+             CAST(COUNT(*) AS INT) AS "totalReports",
+             CAST(SUM(CASE WHEN status IN ('open', 'reviewing') THEN 1 ELSE 0 END) AS INT) AS "openReports",
+             CAST(SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END) AS INT) AS "resolvedReports"
+           FROM resolved_subjects
+           WHERE subject_id = @0`,
+          [subjectId.toLowerCase()],
+        )
+        .catch(() => []);
+      subjectStats = statRows[0] ?? null;
+    }
+
+    let evidenceImagePayload: { base64: string; mimeType: string } | null =
+      null;
+    if (this.files) {
+      const imgMeta = await this.image(user, id).catch(() => null);
+      if (
+        imgMeta &&
+        Number(imgMeta.size || 0) <= 5 * 1024 * 1024 &&
+        ['image/png', 'image/jpeg', 'image/webp'].includes(imgMeta.mimeType)
+      ) {
+        const buffer = await this.files
+          .readBuffer(imgMeta.objectKey)
+          .catch(() => null);
+        if (buffer && buffer.length > 0) {
+          evidenceImagePayload = {
+            base64: buffer.toString('base64'),
+            mimeType: imgMeta.mimeType,
+          };
+        }
+      }
+    }
+
+    if (this.aiProvider?.available()) {
+      try {
+        const gemini = await this.aiProvider.analyzeModerationReport({
+          targetType: row.targetType,
+          reason: row.reason,
+          reportedMessageBody:
+            row.targetType === 'message' &&
+            typeof row.snapshot?.body === 'string'
+              ? row.snapshot.body
+              : null,
+          hasEvidenceImage: Boolean(
+            evidenceImagePayload || row.snapshot?.evidenceImage,
+          ),
+          subjectStats,
+          evidenceImage: evidenceImagePayload,
+        });
+        const storedRaw = {
+          ...gemini,
+          source: 'gemini_multimodal' as const,
+          analyzedEvidenceImage: Boolean(evidenceImagePayload),
+          analyzedAt: new Date().toISOString(),
+        };
+        const aiTriage = hydrateStoredAiTriage(storedRaw)!;
+        row.snapshot = {
+          ...(row.snapshot ?? {}),
+          aiAnalysis: storedRaw,
+        };
+        await repository.save(row);
+        return { aiTriage };
+      } catch {
+        // Fall through to deterministic triage if provider quota/network fails.
+      }
+    }
+
+    const fallback = computeInstantReportTriage({
+      targetType: row.targetType,
+      reason: row.reason,
+      snapshot: { ...(row.snapshot ?? {}), aiAnalysis: undefined },
+      subjectStats,
+    });
+    return { aiTriage: fallback };
   }
 
   async assertCanAttachEvidence(actorId: string, reportId: string) {

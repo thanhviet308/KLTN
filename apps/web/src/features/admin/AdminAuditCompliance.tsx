@@ -82,11 +82,11 @@ export function AdminAuditCompliance({
       const curTo = overrides?.to ?? to;
 
       if (curActor && !UUID_RE.test(curActor)) {
-        setError('Actor ID phải có định dạng 8-4-4-4-12 ký tự hex.');
+        setError('Mã người thực hiện không đúng định dạng định danh (UUID).');
         return;
       }
       if (curTarget && !UUID_RE.test(curTarget)) {
-        setError('Target ID phải có định dạng 8-4-4-4-12 ký tự hex.');
+        setError('Mã đối tượng không đúng định dạng định danh (UUID).');
         return;
       }
       if (curFrom && curTo && curFrom > curTo) {
@@ -358,8 +358,8 @@ export function AdminAuditCompliance({
               </label>
             </div>
             <div className="admin-retention-hint">
-              Mọi thao tác dọn dẹp đều được ghi bất biến vào bảng{' '}
-              <code>audit_logs</code> kèm số lượng bản ghi bị thu hồi.
+              Mọi thao tác dọn dẹp đều được lưu bất biến vào nhật ký kiểm toán
+              hệ thống kèm số lượng bản ghi thu hồi.
             </div>
             {!confirmRetention ? (
               <button
@@ -412,14 +412,11 @@ export function AdminAuditCompliance({
         </div>
       )}
 
-      <section
-        className="admin-panel"
-        aria-label="Nhật ký kiểm toán audit_logs"
-      >
+      <section className="admin-panel" aria-label="Nhật ký kiểm toán hệ thống">
         <div className="admin-panel-heading">
           <div>
             <h2>
-              Nhật ký kiểm toán (audit_logs){' '}
+              Nhật ký kiểm toán hệ thống{' '}
               <span className="admin-readonly-badge">
                 <Lock size={11} />
                 Chỉ đọc

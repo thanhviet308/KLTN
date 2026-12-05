@@ -19,6 +19,7 @@ import { ChatFilesService } from '../messages/chat-files.service';
 import { CurrentUser } from '../auth/auth.decorators';
 import type { User } from '../database/entities/user.entity';
 import { ConversationsModule } from '../conversations/conversations.module';
+import { AiProviderModule } from '../ai/ai-provider.module';
 import { ReportsService } from './reports.service';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Validation metadata.
 import {
@@ -76,6 +77,13 @@ export class ReportsController {
   queue(@CurrentUser() user: User, @Query() input: AdminReportsDto) {
     return this.reports.queue(user, input);
   }
+  @Post('admin/reports/:id/ai-analyze')
+  analyzeWithAi(
+    @CurrentUser() user: User,
+    @Param('id', new DatabaseIdPipe()) id: string,
+  ) {
+    return this.reports.analyzeWithAi(user, id);
+  }
   @Patch('admin/reports/:id')
   review(
     @CurrentUser() user: User,
@@ -103,7 +111,7 @@ export class ReportsController {
 }
 
 @Module({
-  imports: [ConversationsModule],
+  imports: [ConversationsModule, AiProviderModule],
   controllers: [ReportsController],
   providers: [ReportsService, ChatFilesService],
 })

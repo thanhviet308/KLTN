@@ -7,6 +7,7 @@ import {
   HttpCode,
   HttpException,
   Inject,
+  Optional,
   type OnModuleDestroy,
   type OnModuleInit,
   Post,
@@ -31,10 +32,13 @@ import {
   type BusinessTier,
 } from './business-access';
 import {
+  composeBusinessReceptionistReply,
   loadAutoReplyConfig,
+  parseTimeMinutes,
   saveAutoReplyConfig,
   toAutoReplyView,
 } from './business-auto-reply';
+import { AiProviderService } from '../ai/ai-provider.service';
 
 const legacyPlanMap: Record<string, BusinessPlanId> = {
   monthly: 'lite_monthly',
@@ -72,6 +76,9 @@ export class BusinessController implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(DataSource) private readonly db: DataSource,
     @Inject(ConfigService) private readonly config: ConfigService,
+    @Optional()
+    @Inject(AiProviderService)
+    private readonly aiProvider?: AiProviderService,
   ) {}
 
   onModuleInit() {
@@ -185,6 +192,65 @@ export class BusinessController implements OnModuleInit, OnModuleDestroy {
   ) {
     const autoReply = await saveAutoReplyConfig(this.db, user.id, body);
     return { autoReply };
+  }
+
+  @Post('auto-reply/preview')
+  @HttpCode(200)
+  async previewAutoReply(
+    @CurrentUser() user: User,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const tier = await activeBusinessTier(this.db, user.id);
+    if (tier !== 'pro') {
+      throw new HttpException(
+        {
+          code: 'BUSINESS_PRO_REQUIRED',
+          message: 'Active Business Pro subscription required',
+        },
+        403,
+      );
+    }
+    const question =
+      typeof body.question === 'string' ? body.question.trim() : '';
+    if (!question || question.length > 500) {
+      throw new BadRequestException(
+        'Vui lòng nhập câu hỏi giả định của khách hàng (1–500 ký tự).',
+      );
+    }
+    const knowledgeBase =
+      typeof body.knowledgeBase === 'string'
+        ? body.knowledgeBase.trim().slice(0, 3000)
+        : '';
+    const fallbackBody =
+      typeof body.body === 'string' && body.body.trim()
+        ? body.body.trim().slice(0, 500)
+        : 'Xin chào! Mình sẽ phản hồi ngay khi quay lại nhé.';
+    const businessName =
+      typeof body.businessName === 'string' && body.businessName.trim()
+        ? body.businessName.trim().slice(0, 120)
+        : user.displayName;
+    const startMin = parseTimeMinutes(body.startTime) ?? 480;
+    const endMin = parseTimeMinutes(body.endTime) ?? 1050;
+    const mode = body.mode === 'always' ? 'always' : 'outside_hours';
+
+    const preview = await composeBusinessReceptionistReply({
+      config: {
+        aiEnabled: true,
+        businessName,
+        knowledgeBase,
+        body: fallbackBody,
+        mode,
+        startMinute: startMin,
+        endMinute: endMin,
+      },
+      customerName: 'Khách hàng thử nghiệm',
+      incomingText: question,
+      aiProvider: this.aiProvider,
+    });
+    return {
+      reply: preview.body,
+      aiGenerated: preview.aiGenerated,
+    };
   }
 
   @Post('orders')

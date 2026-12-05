@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Clock, Power, X } from 'lucide-react';
+import { Check, Clock, Power, Send, Sparkles, X } from 'lucide-react';
 import * as api from '../../lib/api';
 import './business-panel.css';
 
@@ -14,8 +14,17 @@ interface AutoReplyView {
   timezoneOffset: number;
   cooldownHours: number;
   body: string;
+  aiEnabled?: boolean;
+  businessName?: string;
+  knowledgeBase?: string;
   eligible: boolean;
 }
+
+const SAMPLE_KNOWLEDGE = `- Dịch vụ & Bảng giá: Gói Cơ bản 199.000đ, Gói Cao cấp 399.000đ (giảm 10% cho nhóm từ 3 người).
+- Giờ mở cửa: 08:00 - 21:00 tất cả các ngày trong tuần (kể cả Chủ nhật).
+- Địa chỉ: 120 Nguyễn Văn Cừ, Quận 5, TP.HCM.
+- Giao hàng: Miễn phí giao nội thành cho đơn từ 300.000đ, nhận hàng trong 2 giờ.
+- Bảo hành & Đổi trả: Hỗ trợ đổi trả miễn phí trong 7 ngày nếu có lỗi kỹ thuật.`;
 
 function parseMinutes(hhmm: string): number | null {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm);
@@ -54,6 +63,14 @@ export function AutoReplyDialog({
   const [body, setBody] = useState(
     'Xin chào! Hiện mình đang bận hoặc ngoài giờ làm việc, mình đã nhận được tin nhắn và sẽ phản hồi ngay khi quay lại nhé.',
   );
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [businessName, setBusinessName] = useState('');
+  const [knowledgeBase, setKnowledgeBase] = useState('');
+  const [testQuestion, setTestQuestion] = useState(
+    'Shop ơi cho mình hỏi bảng giá và chính sách giao hàng với ạ?',
+  );
+  const [testingAi, setTestingAi] = useState(false);
+  const [previewReply, setPreviewReply] = useState('');
   const [savedNotice, setSavedNotice] = useState('');
   const [error, setError] = useState('');
 
@@ -93,6 +110,9 @@ export function AutoReplyDialog({
       setEndTime(cfg.endTime);
       setCooldownHours(cfg.cooldownHours);
       setBody(cfg.body);
+      setAiEnabled(Boolean(cfg.aiEnabled));
+      setBusinessName(cfg.businessName ?? '');
+      setKnowledgeBase(cfg.knowledgeBase ?? '');
       onStatusChange?.(cfg.enabled);
     } catch (e) {
       setError(api.errorMessage(e));
@@ -108,6 +128,12 @@ export function AutoReplyDialog({
   const outsideNow = checkOutsideNow(startTime, endTime);
 
   async function save(nextEnabled = enabled, closeAfterSave = false) {
+    if (aiEnabled && knowledgeBase.trim().length < 10) {
+      setError(
+        'Vui lòng nhập thông tin dịch vụ, bảng giá hoặc câu hỏi thường gặp (tối thiểu 10 ký tự) khi bật Lễ tân AI.',
+      );
+      return;
+    }
     setSaving(true);
     setError('');
     setSavedNotice('');
@@ -123,6 +149,9 @@ export function AutoReplyDialog({
           timezoneOffset: tzOffset,
           cooldownHours,
           body: body.trim(),
+          aiEnabled,
+          businessName: businessName.trim(),
+          knowledgeBase: knowledgeBase.trim(),
         },
         'PUT',
       );
@@ -132,6 +161,9 @@ export function AutoReplyDialog({
       setEndTime(res.autoReply.endTime);
       setCooldownHours(res.autoReply.cooldownHours);
       setBody(res.autoReply.body);
+      setAiEnabled(Boolean(res.autoReply.aiEnabled));
+      setBusinessName(res.autoReply.businessName ?? '');
+      setKnowledgeBase(res.autoReply.knowledgeBase ?? '');
       onStatusChange?.(res.autoReply.enabled);
       if (closeAfterSave) {
         closeDialog();
@@ -139,7 +171,9 @@ export function AutoReplyDialog({
       }
       setSavedNotice(
         res.autoReply.enabled
-          ? 'Đã bật phản hồi tự động.'
+          ? res.autoReply.aiEnabled
+            ? 'Đã bật Lễ tân AI 24/7 cho tài khoản Business.'
+            : 'Đã bật phản hồi tự động.'
           : 'Đã lưu (trạng thái đang tắt).',
       );
     } catch (e) {
@@ -149,11 +183,42 @@ export function AutoReplyDialog({
     }
   }
 
+  async function runPreview() {
+    if (!testQuestion.trim() || testingAi) return;
+    if (knowledgeBase.trim().length < 10) {
+      setError(
+        'Hãy nhập hoặc bấm "Điền mẫu gợi ý" cho kiến thức cửa hàng trước khi hỏi thử.',
+      );
+      return;
+    }
+    setTestingAi(true);
+    setError('');
+    try {
+      const res = await api.authenticated<{
+        reply: string;
+        aiGenerated: boolean;
+      }>('/business/auto-reply/preview', {
+        question: testQuestion.trim(),
+        businessName: businessName.trim(),
+        knowledgeBase: knowledgeBase.trim(),
+        body: body.trim(),
+        startTime,
+        endTime,
+        mode,
+      });
+      setPreviewReply(res.reply);
+    } catch (e) {
+      setError(api.errorMessage(e));
+    } finally {
+      setTestingAi(false);
+    }
+  }
+
   return createPortal(
     <dialog
       ref={dialogRef}
       className="autoreply-dialog"
-      aria-label="Phản hồi tự động"
+      aria-label="Phản hồi tự động & Lễ tân AI"
       onCancel={(e) => {
         e.preventDefault();
         closeDialog();
@@ -166,11 +231,14 @@ export function AutoReplyDialog({
       <div className="autoreply-dialog-head">
         <div className="autoreply-dialog-title">
           <span className="autoreply-dialog-icon" aria-hidden="true">
-            <Clock size={18} />
+            {aiEnabled ? <Sparkles size={18} /> : <Clock size={18} />}
           </span>
           <div>
-            <h2>Phản hồi tự động</h2>
-            <p>Tự động trả lời tin nhắn riêng (1-1) khi bạn vắng mặt</p>
+            <h2>Phản hồi tự động &amp; Lễ tân AI</h2>
+            <p>
+              Tự động tư vấn tin nhắn riêng (1-1) theo lịch trực và tri thức cửa
+              hàng
+            </p>
           </div>
         </div>
         <button
@@ -207,11 +275,47 @@ export function AutoReplyDialog({
 
       <div className="autoreply-dialog-body">
         <div className="business-autoreply-field">
+          <span className="business-autoreply-label">
+            Phương thức phản hồi khách hàng
+          </span>
+          <div
+            className="business-autoreply-modes"
+            role="radiogroup"
+            aria-label="Phương thức phản hồi"
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={aiEnabled}
+              disabled={loading || saving}
+              className={`business-mode-chip is-ai-chip ${aiEnabled ? 'is-active' : ''}`}
+              onClick={() => setAiEnabled(true)}
+            >
+              <strong>
+                <Sparkles size={14} aria-hidden="true" /> Lễ tân AI 24/7
+              </strong>
+              <small>Tự trả lời đúng câu hỏi theo bảng giá &amp; dịch vụ</small>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!aiEnabled}
+              disabled={loading || saving}
+              className={`business-mode-chip ${!aiEnabled ? 'is-active' : ''}`}
+              onClick={() => setAiEnabled(false)}
+            >
+              <strong>Tin nhắn mẫu cố định</strong>
+              <small>Gửi 1 câu thông báo vắng mặt</small>
+            </button>
+          </div>
+        </div>
+
+        <div className="business-autoreply-field">
           <span className="business-autoreply-label">Khi nào tự phản hồi?</span>
           <div
             className="business-autoreply-modes"
             role="radiogroup"
-            aria-label="Chế độ phản hồi tự động"
+            aria-label="Chế độ thời gian phản hồi"
           >
             <button
               type="button"
@@ -222,7 +326,7 @@ export function AutoReplyDialog({
               onClick={() => setMode('outside_hours')}
             >
               <strong>Ngoài giờ làm việc</strong>
-              <small>Tự bật ngoài khung giờ đặt</small>
+              <small>Tự trực thay bạn ngoài giờ đặt</small>
             </button>
             <button
               type="button"
@@ -232,8 +336,8 @@ export function AutoReplyDialog({
               className={`business-mode-chip ${mode === 'always' ? 'is-active' : ''}`}
               onClick={() => setMode('always')}
             >
-              <strong>Luôn bật (Đang bận)</strong>
-              <small>Phản hồi ngay mọi lúc</small>
+              <strong>Luôn bật (24/7)</strong>
+              <small>Tư vấn tự động ngay mọi lúc</small>
             </button>
           </div>
         </div>
@@ -269,28 +373,122 @@ export function AutoReplyDialog({
           </div>
         )}
 
-        <label className="business-autoreply-field">
-          <span className="business-autoreply-label">
-            Giãn cách chống lặp trên mỗi người nhắn
-          </span>
-          <select
-            value={cooldownHours}
-            disabled={loading || saving}
-            onChange={(e) => setCooldownHours(Number(e.target.value))}
-          >
-            <option value={1}>Tối đa 1 lần mỗi 1 giờ / người</option>
-            <option value={6}>Tối đa 1 lần mỗi 6 giờ / người</option>
-            <option value={12}>Tối đa 1 lần mỗi 12 giờ / người</option>
-            <option value={24}>Tối đa 1 lần mỗi 24 giờ / người</option>
-          </select>
-        </label>
+        {aiEnabled ? (
+          <div className="business-ai-receptionist-box">
+            <label className="business-autoreply-field">
+              <span className="business-autoreply-label">
+                Tên cửa hàng / Thương hiệu ({businessName.length}/120)
+              </span>
+              <input
+                type="text"
+                maxLength={120}
+                disabled={loading || saving}
+                value={businessName}
+                placeholder="Ví dụ: Tiệm Cà Phê Mộc, Studio Bình Minh…"
+                onChange={(e) => setBusinessName(e.target.value)}
+              />
+            </label>
+
+            <div className="business-autoreply-field">
+              <div className="business-kb-label-row">
+                <span className="business-autoreply-label">
+                  Kiến thức cửa hàng ({knowledgeBase.length}/3000)
+                </span>
+                <button
+                  type="button"
+                  className="business-kb-sample-btn"
+                  disabled={loading || saving}
+                  onClick={() => {
+                    if (!businessName.trim()) {
+                      setBusinessName('PingPong Studio');
+                    }
+                    setKnowledgeBase(SAMPLE_KNOWLEDGE);
+                    setError('');
+                  }}
+                >
+                  Điền mẫu gợi ý
+                </button>
+              </div>
+              <textarea
+                rows={5}
+                maxLength={3000}
+                disabled={loading || saving}
+                value={knowledgeBase}
+                placeholder="Nhập dịch vụ, bảng giá, giờ mở cửa, địa chỉ, chính sách giao hàng/đổi trả để AI trả lời khách chính xác…"
+                onChange={(e) => setKnowledgeBase(e.target.value)}
+              />
+              <small className="business-kb-hint">
+                Lễ tân AI chỉ trả lời dựa trên thông tin bạn cung cấp tại đây,
+                tuyệt đối không tự bịa giá hoặc cam kết ngoài danh mục.
+              </small>
+            </div>
+
+            <div className="business-ai-sandbox">
+              <span className="business-autoreply-label">
+                Hỏi thử Lễ tân AI ngay tại đây
+              </span>
+              <div className="business-ai-sandbox-row">
+                <input
+                  type="text"
+                  maxLength={300}
+                  disabled={testingAi || loading}
+                  value={testQuestion}
+                  placeholder="Nhập câu hỏi đóng vai khách hàng…"
+                  onChange={(e) => setTestQuestion(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void runPreview();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="autoreply-save-btn is-compact"
+                  disabled={testingAi || !testQuestion.trim()}
+                  onClick={() => void runPreview()}
+                >
+                  <Send size={13} aria-hidden="true" />
+                  {testingAi ? 'Đang trả lời…' : 'Hỏi thử'}
+                </button>
+              </div>
+              {previewReply && (
+                <div className="business-autoreply-preview">
+                  <span className="business-autoreply-preview-tag">
+                    <Sparkles size={12} aria-hidden="true" /> Phản hồi mẫu từ Lễ
+                    tân AI
+                  </span>
+                  <p>{previewReply}</p>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <label className="business-autoreply-field">
+            <span className="business-autoreply-label">
+              Giãn cách chống lặp trên mỗi người nhắn
+            </span>
+            <select
+              value={cooldownHours}
+              disabled={loading || saving}
+              onChange={(e) => setCooldownHours(Number(e.target.value))}
+            >
+              <option value={1}>Tối đa 1 lần mỗi 1 giờ / người</option>
+              <option value={6}>Tối đa 1 lần mỗi 6 giờ / người</option>
+              <option value={12}>Tối đa 1 lần mỗi 12 giờ / người</option>
+              <option value={24}>Tối đa 1 lần mỗi 24 giờ / người</option>
+            </select>
+          </label>
+        )}
 
         <label className="business-autoreply-field">
           <span className="business-autoreply-label">
-            Lời nhắn tự động ({body.length}/500)
+            {aiEnabled
+              ? `Lời chào / Phản hồi dự phòng khi ngoài danh mục (${body.length}/500)`
+              : `Lời nhắn tự động (${body.length}/500)`}
           </span>
           <textarea
-            rows={3}
+            rows={2}
             maxLength={500}
             disabled={loading || saving}
             value={body}

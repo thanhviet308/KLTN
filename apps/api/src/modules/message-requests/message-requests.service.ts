@@ -11,6 +11,7 @@ import { Message } from '../database/entities/message.entity';
 import { User } from '../database/entities/user.entity';
 import { RealtimeEvents } from '../realtime/realtime-events.module';
 import { publicUserView } from '../users/user-view';
+import { analyzeMessageScamRisk } from '../messages/scam-shield';
 import type {
   CreateMessageRequestDto,
   MessageRequestsQueryDto,
@@ -30,6 +31,7 @@ export class MessageRequestsService {
   ) {}
 
   private messageView(message: Message) {
+    const shield = message.content?.scamShield;
     return {
       id: message.id,
       conversationId: message.conversationId,
@@ -42,6 +44,23 @@ export class MessageRequestsService {
       createdAt: message.createdAt,
       editedAt: message.editedAt,
       deletedAt: message.deletedAt,
+      spam:
+        message.deletedAt || message.spamLabel === null
+          ? null
+          : {
+              suspicious: message.spamLabel,
+              score: message.spamScore!,
+              model: message.spamModel!,
+              ...(shield
+                ? {
+                    severity: shield.severity,
+                    category: shield.category,
+                    categoryLabel: shield.categoryLabel,
+                    reasons: shield.reasons,
+                    safetyTip: shield.safetyTip,
+                  }
+                : {}),
+            },
     };
   }
 
@@ -50,7 +69,10 @@ export class MessageRequestsService {
     actorId: string,
     conversationId: string | null = null,
   ) {
-    const incoming = row.recipientId === actorId;
+    const incoming = row.recipientId.toLowerCase() === actorId.toLowerCase();
+    const assessment = incoming
+      ? analyzeMessageScamRisk(row.body, null, { isStrangerRequest: true })
+      : null;
     return {
       id: row.id,
       conversationId,
@@ -60,6 +82,17 @@ export class MessageRequestsService {
       status: row.status,
       createdAt: row.createdAt,
       respondedAt: row.respondedAt,
+      risk: assessment?.suspicious
+        ? {
+            suspicious: true,
+            score: assessment.score,
+            severity: assessment.severity,
+            category: assessment.category,
+            categoryLabel: assessment.categoryLabel,
+            reasons: assessment.reasons,
+            safetyTip: assessment.safetyTip,
+          }
+        : null,
     };
   }
 
@@ -160,6 +193,9 @@ export class MessageRequestsService {
       const sequence = (
         BigInt(conversation.lastMessageSequence) + 1n
       ).toString();
+      const openingRisk = analyzeMessageScamRisk(input.body, null, {
+        isStrangerRequest: !friendship,
+      });
       const message = await manager.getRepository(Message).save({
         conversationId: conversation.id,
         senderId: actorId,
@@ -167,7 +203,20 @@ export class MessageRequestsService {
         sequence,
         type: 'text',
         body: input.body,
-        content: null,
+        content: openingRisk.suspicious
+          ? {
+              scamShield: {
+                severity: openingRisk.severity,
+                category: openingRisk.category,
+                categoryLabel: openingRisk.categoryLabel,
+                reasons: openingRisk.reasons,
+                safetyTip: openingRisk.safetyTip,
+              },
+            }
+          : null,
+        spamLabel: openingRisk.suspicious ? true : null,
+        spamScore: openingRisk.suspicious ? openingRisk.score : null,
+        spamModel: openingRisk.suspicious ? openingRisk.model : null,
       });
       await manager
         .getRepository(Conversation)

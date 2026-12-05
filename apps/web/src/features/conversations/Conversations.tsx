@@ -20,6 +20,7 @@ import {
   messageSummary,
   type History,
   type Message,
+  type ScamRiskInfo,
 } from '../../lib/chat-model';
 import { CallExperience, type StartCall } from '../calls/CallExperience';
 import { playMessageSound } from '../../lib/notification-sounds';
@@ -122,6 +123,7 @@ export function Conversations({
       body?: string;
       createdAt?: string;
       direction?: 'incoming' | 'outgoing';
+      risk?: ScamRiskInfo | null;
     }[]
   >([]);
   const [friendsLoading, setFriendsLoading] = useState(true);
@@ -1345,7 +1347,22 @@ export function Conversations({
                       <Avatar peer={req.user} />
                     </span>
                     <span className="thread-summary">
-                      <strong>{req.user.displayName}</strong>
+                      <strong className="thread-title-row">
+                        <span className="thread-title-text">
+                          {req.user.displayName}
+                        </span>
+                        {req.risk?.suspicious && (
+                          <span
+                            className="thread-risk-pill"
+                            title={
+                              req.risk.categoryLabel ??
+                              'Tin nhắn chờ có dấu hiệu rủi ro'
+                            }
+                          >
+                            Cảnh báo AI
+                          </span>
+                        )}
+                      </strong>
                       <div className="thread-preview-row">
                         <small>{req.body ?? 'Tin nhắn chờ mới'}</small>
                       </div>

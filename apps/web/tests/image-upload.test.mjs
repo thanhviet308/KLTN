@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildOptimizedImageName,
+  centerSquareCrop,
   classifyChatUpload,
   extractPastedFiles,
   fitImageDimensions,
+  MAX_AVATAR_SOURCE_BYTES,
+  prepareAvatarDataUrl,
   prepareChatUploadFile,
 } from '../src/features/chat/image-upload.ts';
 
@@ -116,5 +119,70 @@ test('extractPastedFiles reads clipboard items, renames generic screenshots, and
   assert.equal(
     classifyChatUpload({ name: 'clip.bmp', type: 'image/bmp' }),
     'image',
+  );
+});
+
+test('centerSquareCrop computes centered square source bounds and caps output edge at 512px', () => {
+  assert.deepEqual(centerSquareCrop(4032, 3024), {
+    sx: 504,
+    sy: 0,
+    sWidth: 3024,
+    sHeight: 3024,
+    outEdge: 512,
+  });
+  assert.deepEqual(centerSquareCrop(1080, 1920), {
+    sx: 0,
+    sy: 420,
+    sWidth: 1080,
+    sHeight: 1080,
+    outEdge: 512,
+  });
+  assert.deepEqual(centerSquareCrop(200, 200), {
+    sx: 0,
+    sy: 0,
+    sWidth: 200,
+    sHeight: 200,
+    outEdge: 200,
+  });
+  assert.deepEqual(centerSquareCrop(0, 400), {
+    sx: 0,
+    sy: 0,
+    sWidth: 0,
+    sHeight: 0,
+    outEdge: 0,
+  });
+});
+
+test('prepareAvatarDataUrl normalizes jpg MIME, enforces 15MB source limit, and rejects non-images', async () => {
+  const smallJpg = new File([new Uint8Array([255, 216, 255, 224])], 'me.jpg', {
+    type: 'image/jpg',
+  });
+  const dataUrl = await prepareAvatarDataUrl(smallJpg);
+  assert.match(
+    dataUrl,
+    /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/,
+  );
+
+  await assert.rejects(
+    prepareAvatarDataUrl(new File([new Uint8Array(0)], 'empty.png')),
+    /AVATAR_EMPTY/,
+  );
+  await assert.rejects(
+    prepareAvatarDataUrl(
+      new File([new Uint8Array([1, 2, 3])], 'doc.pdf', {
+        type: 'application/pdf',
+      }),
+    ),
+    /AVATAR_UNSUPPORTED_FORMAT/,
+  );
+
+  const oversized = {
+    name: 'huge.jpg',
+    type: 'image/jpeg',
+    size: MAX_AVATAR_SOURCE_BYTES + 1,
+  };
+  await assert.rejects(
+    prepareAvatarDataUrl(oversized),
+    /AVATAR_SOURCE_TOO_LARGE/,
   );
 });

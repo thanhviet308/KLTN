@@ -39,6 +39,7 @@ type MessageRequestRow = {
   body?: string;
   createdAt?: string;
   direction?: 'incoming' | 'outgoing';
+  risk?: api.ScamRiskInfo | null;
 };
 
 type SearchMessageHit = Pick<
@@ -1340,6 +1341,39 @@ export function ConversationList({
               {!!item.body && (
                 <Text style={styles.requestPreview}>{item.body}</Text>
               )}
+              {item.direction !== 'outgoing' && item.risk?.suspicious && (
+                <View
+                  style={{
+                    marginTop: 6,
+                    marginBottom: 4,
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                    borderRadius: 10,
+                    backgroundColor: '#fff1ee',
+                    borderWidth: 1,
+                    borderColor: '#ebb9ae',
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '700',
+                      color: '#9c2216',
+                    }}
+                  >
+                    ⚠ Lá chắn AI:{' '}
+                    {item.risk.categoryLabel ?? 'Có dấu hiệu đáng ngờ'} (
+                    {Math.round(item.risk.score * 100)}%)
+                  </Text>
+                  {!!item.risk.reasons?.[0] && (
+                    <Text
+                      style={{ fontSize: 11.5, color: '#7a2f26', marginTop: 2 }}
+                    >
+                      {item.risk.reasons[0]}
+                    </Text>
+                  )}
+                </View>
+              )}
               <View style={styles.requestActions}>
                 <Pressable
                   disabled={!!requestBusyId}
@@ -1584,15 +1618,48 @@ export function ConversationList({
                   ) : null}
                 </View>
                 <View style={[styles.conversationBody, styles.threadRowBody]}>
-                  <Text
-                    numberOfLines={2}
-                    style={[
-                      styles.conversationName,
-                      !!item.unreadCount && styles.threadNameUnread,
-                    ]}
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                      flexWrap: 'wrap',
+                    }}
                   >
-                    {title}
-                  </Text>
+                    <Text
+                      numberOfLines={2}
+                      style={[
+                        styles.conversationName,
+                        !!item.unreadCount && styles.threadNameUnread,
+                        { flexShrink: 1 },
+                      ]}
+                    >
+                      {title}
+                    </Text>
+                    {item.messageRequest?.direction === 'incoming' &&
+                      item.messageRequest.risk?.suspicious && (
+                        <View
+                          style={{
+                            paddingHorizontal: 6,
+                            paddingVertical: 1.5,
+                            borderRadius: 999,
+                            backgroundColor: '#fdebe7',
+                            borderWidth: 1,
+                            borderColor: '#ebb8ae',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 10,
+                              fontWeight: '800',
+                              color: '#a8281c',
+                            }}
+                          >
+                            Cảnh báo AI
+                          </Text>
+                        </View>
+                      )}
+                  </View>
                   <Text
                     numberOfLines={1}
                     style={[

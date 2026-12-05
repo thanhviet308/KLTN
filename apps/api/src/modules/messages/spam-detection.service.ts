@@ -1,11 +1,22 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Environment } from '../../config/environment';
+import {
+  analyzeMessageScamRisk,
+  type ScamCategory,
+  type ScamSeverity,
+} from './scam-shield';
+import { predictEmbeddedLinearSvm } from './linear-svm-classifier';
 
 export interface SpamPrediction {
   label: boolean;
   score: number;
   model: string;
+  severity: ScamSeverity;
+  category: ScamCategory;
+  categoryLabel: string;
+  reasons: string[];
+  safetyTip: string;
 }
 
 @Injectable()
@@ -17,7 +28,11 @@ export class SpamDetectionService {
     private readonly config: ConfigService<Environment, true>,
   ) {}
 
-  async predict(message: string): Promise<SpamPrediction | null> {
+  private async fetchExternalMl(message: string): Promise<{
+    label: boolean;
+    score: number;
+    model: string;
+  } | null> {
     const origin = this.config.get('SPAM_DETECTION_URL', { infer: true });
     if (!origin) return null;
     try {
@@ -40,18 +55,39 @@ export class SpamDetectionService {
         typeof result.model !== 'string' ||
         !result.model.trim() ||
         result.model.length > 100
-      )
+      ) {
         throw new Error('INVALID_RESULT');
+      }
       return {
         label: result.label === 1,
         score: result.risk_score,
-        model: result.model,
+        model: result.model.trim().slice(0, 80),
       };
     } catch (error) {
       this.logger.warn(
-        `Spam detection unavailable: ${error instanceof Error ? error.message : 'unknown error'}`,
+        `Spam detection ML fallback active: ${error instanceof Error ? error.message : 'unknown error'}`,
       );
       return null;
     }
+  }
+
+  async predict(
+    message: string,
+    options?: { isStrangerRequest?: boolean },
+  ): Promise<SpamPrediction | null> {
+    if (!message.trim()) return null;
+    const remoteMl = await this.fetchExternalMl(message);
+    const mlPrediction = remoteMl ?? predictEmbeddedLinearSvm(message);
+    const assessment = analyzeMessageScamRisk(message, mlPrediction, options);
+    return {
+      label: assessment.suspicious,
+      score: assessment.score,
+      model: assessment.model.slice(0, 100),
+      severity: assessment.severity,
+      category: assessment.category,
+      categoryLabel: assessment.categoryLabel,
+      reasons: assessment.reasons,
+      safetyTip: assessment.safetyTip,
+    };
   }
 }

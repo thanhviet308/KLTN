@@ -1,4 +1,4 @@
-import type { Message } from '../../lib/chat-model';
+import type { Message, ScamRiskInfo } from '../../lib/chat-model';
 import type { Peer } from '../../lib/types';
 
 export type Role = 'owner' | 'admin' | 'member';
@@ -13,6 +13,7 @@ export interface ConversationMessageRequest {
   id: string | null;
   direction: 'incoming' | 'outgoing';
   status: 'pending';
+  risk?: ScamRiskInfo | null;
 }
 
 export interface Conversation {

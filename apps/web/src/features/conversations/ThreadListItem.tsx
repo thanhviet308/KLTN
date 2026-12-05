@@ -63,6 +63,18 @@ export function ThreadListItem({
         <span className="thread-summary">
           <strong title={title} className="thread-title-row">
             <span className="thread-title-text">{title}</span>
+            {item.messageRequest?.direction === 'incoming' &&
+              item.messageRequest.risk?.suspicious && (
+                <span
+                  className="thread-risk-pill"
+                  title={
+                    item.messageRequest.risk.categoryLabel ??
+                    'Tin nhắn chờ có dấu hiệu rủi ro'
+                  }
+                >
+                  Cảnh báo AI
+                </span>
+              )}
           </strong>
           <div className="thread-preview-row">
             <small>

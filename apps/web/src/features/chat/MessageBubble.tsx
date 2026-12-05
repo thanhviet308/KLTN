@@ -606,10 +606,19 @@ export function MessageBubble({
                 </div>
               </div>
             ) : (
-              renderBodyWithMentions(
-                displayBody,
-                (message.content?.mentions ?? []).map((id) => names(id)),
-              )
+              <>
+                {message.content?.autoReply && (
+                  <span className="message-auto-reply-tag">
+                    {message.content.aiGenerated
+                      ? '✨ Lễ tân AI · Phản hồi tự động'
+                      : '⏱ Phản hồi tự động'}
+                  </span>
+                )}
+                {renderBodyWithMentions(
+                  displayBody,
+                  (message.content?.mentions ?? []).map((id) => names(id)),
+                )}
+              </>
             )}
           </div>
           {!isCall && (
@@ -637,7 +646,9 @@ export function MessageBubble({
       {!mine &&
         !message.deletedAt &&
         message.type !== 'call' &&
-        message.spam?.suspicious && <SpamWarning score={message.spam.score} />}
+        message.spam?.suspicious && (
+          <SpamWarning score={message.spam.score} spam={message.spam} />
+        )}
       {!message.deletedAt &&
         translation?.version === sourceVersion(message) && (
           <TranslationNote

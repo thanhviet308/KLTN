@@ -69,8 +69,8 @@ export function AccountScreen({
         mediaType: 'photo',
         selectionLimit: 1,
         includeBase64: true,
-        maxWidth: 640,
-        maxHeight: 640,
+        maxWidth: 512,
+        maxHeight: 512,
         quality: 0.8,
       });
       if (result.didCancel) return;
@@ -83,10 +83,12 @@ export function AccountScreen({
         setError('Không thể đọc ảnh đã chọn.');
         return;
       }
+      const normalizedType =
+        image.type.toLowerCase() === 'image/jpg' ? 'image/jpeg' : image.type;
       await run(async () => {
         const updated = await api.authenticated<{ user: api.User }>(
           '/users/me/avatar',
-          { image: `data:${image.type};base64,${image.base64}` },
+          { image: `data:${normalizedType};base64,${image.base64}` },
           'PATCH',
         );
         onUser(updated.user);

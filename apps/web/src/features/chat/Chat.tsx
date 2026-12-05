@@ -62,6 +62,8 @@ import {
 } from '../../lib/chat-model';
 import type { Peer } from '../../lib/types';
 import type { ConversationMessageRequest } from '../conversations/types';
+import { ReportButton } from '../reports/ReportDialog';
+import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { GAME_INFO, type CaroSession } from '../games/game-rules';
 
 const CaroGame = lazy(() =>
@@ -1096,8 +1098,26 @@ export function Chat({
     !isGroup &&
     messageRequest?.direction === 'outgoing' &&
     messageRequest.status === 'pending';
-  const directPeerName =
-    peers.find((peer) => peer.id !== user.id)?.displayName ?? 'người dùng này';
+  const directPeer = peers.find((peer) => peer.id !== user.id);
+  const directPeerName = directPeer?.displayName ?? 'người dùng này';
+  const incomingStrangerRisk = (() => {
+    if (!incomingRequestPending) return null;
+    const msgRisks = messages
+      .filter(
+        (m) => m.senderId !== user.id && !m.deletedAt && m.spam?.suspicious,
+      )
+      .map((m) => m.spam!)
+      .sort((a, b) => b.score - a.score);
+    if (msgRisks.length > 0 && messageRequest?.risk?.suspicious) {
+      return msgRisks[0]!.score >= messageRequest.risk.score
+        ? msgRisks[0]!
+        : messageRequest.risk;
+    }
+    return (
+      msgRisks[0] ??
+      (messageRequest?.risk?.suspicious ? messageRequest.risk : null)
+    );
+  })();
 
   useEffect(() => {
     const container = list.current;
@@ -1776,7 +1796,7 @@ export function Chat({
       )}
       {incomingRequestPending && (
         <div
-          className="chat-request-banner"
+          className={`chat-request-banner${incomingStrangerRisk ? ' is-risky' : ''}`}
           role="region"
           aria-label="Tùy chọn tin nhắn chờ"
         >
@@ -1787,6 +1807,42 @@ export function Chat({
               tiếp bên dưới để chuyển đoạn chat về mục <strong>Tất cả</strong>.
               Họ sẽ không biết bạn đã xem cho đến khi bạn phản hồi.
             </p>
+            {incomingStrangerRisk ? (
+              <div className="chat-request-ai-shield is-risky" role="alert">
+                <ShieldAlert size={18} aria-hidden="true" />
+                <div>
+                  <strong>
+                    Lá chắn AI cảnh báo:{' '}
+                    {incomingStrangerRisk.categoryLabel ??
+                      'Tin nhắn từ người lạ có dấu hiệu rủi ro'}{' '}
+                    <span>
+                      ({Math.round(incomingStrangerRisk.score * 100)}% rủi ro)
+                    </span>
+                  </strong>
+                  {incomingStrangerRisk.reasons &&
+                    incomingStrangerRisk.reasons.length > 0 && (
+                      <ul>
+                        {incomingStrangerRisk.reasons.map((reason) => (
+                          <li key={reason}>{reason}</li>
+                        ))}
+                      </ul>
+                    )}
+                  <small>
+                    {incomingStrangerRisk.safetyTip ??
+                      'Không cung cấp mã OTP, mật khẩu hoặc chuyển khoản khi chưa xác minh trực tiếp.'}
+                  </small>
+                </div>
+              </div>
+            ) : (
+              <div className="chat-request-ai-shield is-safe" role="status">
+                <ShieldCheck size={16} aria-hidden="true" />
+                <span>
+                  <strong>Lá chắn AI:</strong> Chưa phát hiện liên kết giả mạo
+                  hay mẫu lừa đảo phổ biến. Vẫn lưu ý xác minh trước khi giao
+                  dịch tài chính với người lạ.
+                </span>
+              </div>
+            )}
           </div>
           <div className="chat-request-banner-actions">
             {onAcceptMessageRequest && (
@@ -1808,6 +1864,15 @@ export function Chat({
               >
                 Xóa tin nhắn chờ
               </button>
+            )}
+            {directPeer && (
+              <ReportButton
+                target={{
+                  targetType: 'user',
+                  targetId: directPeer.id,
+                  label: `Báo cáo tài khoản ${directPeerName}`,
+                }}
+              />
             )}
           </div>
         </div>

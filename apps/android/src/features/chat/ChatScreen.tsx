@@ -1990,7 +1990,9 @@ export function Chat({
                                 { color: mine ? '#fde8d7' : '#a44116' },
                               ]}
                             >
-                              ⏱ Phản hồi tự động · Business
+                              {item.content.aiGenerated
+                                ? '✨ Lễ tân AI · Phản hồi tự động'
+                                : '⏱ Phản hồi tự động · Business'}
                             </Text>
                           )}
                           {!item.deletedAt && isPinned && (
@@ -2144,6 +2146,59 @@ export function Chat({
                       </Text>
                     </Pressable>
                   )}
+                  {!mine &&
+                    !item.deletedAt &&
+                    item.type !== 'call' &&
+                    item.spam?.suspicious && (
+                      <View
+                        style={{
+                          marginTop: 5,
+                          marginBottom: 4,
+                          maxWidth: '88%',
+                          paddingHorizontal: 11,
+                          paddingVertical: 8,
+                          borderRadius: 12,
+                          backgroundColor: '#fff2ef',
+                          borderWidth: 1,
+                          borderColor: '#ecc0b6',
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '800',
+                            color: '#8f1d14',
+                          }}
+                        >
+                          🛡 Lá chắn AI ·{' '}
+                          {item.spam.categoryLabel ??
+                            'Tin nhắn có dấu hiệu đáng ngờ'}{' '}
+                          ({Math.round(item.spam.score * 100)}%)
+                        </Text>
+                        {!!item.spam.reasons?.[0] && (
+                          <Text
+                            style={{
+                              fontSize: 11.5,
+                              fontWeight: '600',
+                              color: '#6e1f18',
+                              marginTop: 2,
+                            }}
+                          >
+                            {item.spam.reasons[0]}
+                          </Text>
+                        )}
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            color: '#7d362e',
+                            marginTop: 2,
+                          }}
+                        >
+                          {item.spam.safetyTip ??
+                            'Không cung cấp mã OTP, mật khẩu hoặc chuyển khoản khi chưa xác minh.'}
+                        </Text>
+                      </View>
+                    )}
                   {!item.deletedAt &&
                     item.type === 'voice' &&
                     !!voiceTranscripts[item.id] && (
@@ -2286,33 +2341,111 @@ export function Chat({
         </View>
       )}
       {pendingRequest?.direction === 'incoming' &&
-        pendingRequest.status === 'pending' && (
-          <View style={styles.chatRequestBanner}>
-            <Text style={styles.chatRequestBannerTitle}>
-              {title} muốn gửi tin nhắn cho bạn
-            </Text>
-            <Text style={styles.chatRequestBannerCopy}>
-              Hai bạn chưa kết bạn trên PingPong. Chấp nhận hoặc trả lời trực
-              tiếp bên dưới để chuyển đoạn chat về mục Tất cả.
-            </Text>
-            <View style={styles.chatRequestBannerActions}>
-              <Pressable
-                disabled={requestBusy}
-                onPress={() => void handleMessageRequestDecision('accept')}
-                style={styles.smallPrimary}
-              >
-                <Text style={styles.smallPrimaryText}>Chấp nhận</Text>
-              </Pressable>
-              <Pressable
-                disabled={requestBusy}
-                onPress={() => void handleMessageRequestDecision('reject')}
-                style={styles.smallSecondary}
-              >
-                <Text style={styles.smallSecondaryText}>Xóa tin nhắn chờ</Text>
-              </Pressable>
+        pendingRequest.status === 'pending' &&
+        (() => {
+          const msgRisk = messages
+            .filter(
+              m => m.senderId !== user.id && !m.deletedAt && m.spam?.suspicious,
+            )
+            .map(m => m.spam!)
+            .sort((a, b) => b.score - a.score)[0];
+          const activeRisk =
+            msgRisk && pendingRequest.risk?.suspicious
+              ? msgRisk.score >= pendingRequest.risk.score
+                ? msgRisk
+                : pendingRequest.risk
+              : (msgRisk ??
+                (pendingRequest.risk?.suspicious ? pendingRequest.risk : null));
+          return (
+            <View style={styles.chatRequestBanner}>
+              <Text style={styles.chatRequestBannerTitle}>
+                {title} muốn gửi tin nhắn cho bạn
+              </Text>
+              <Text style={styles.chatRequestBannerCopy}>
+                Hai bạn chưa kết bạn trên PingPong. Chấp nhận hoặc trả lời trực
+                tiếp bên dưới để chuyển đoạn chat về mục Tất cả.
+              </Text>
+              {activeRisk ? (
+                <View
+                  style={{
+                    marginTop: 8,
+                    paddingHorizontal: 11,
+                    paddingVertical: 8,
+                    borderRadius: 11,
+                    backgroundColor: '#fff2ef',
+                    borderWidth: 1,
+                    borderColor: '#ecc0b6',
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '800',
+                      color: '#8f1d14',
+                    }}
+                  >
+                    🛡 Lá chắn AI cảnh báo:{' '}
+                    {activeRisk.categoryLabel ??
+                      'Tin nhắn từ người lạ có dấu hiệu rủi ro'}{' '}
+                    ({Math.round(activeRisk.score * 100)}%)
+                  </Text>
+                  {!!activeRisk.reasons?.[0] && (
+                    <Text
+                      style={{
+                        fontSize: 11.5,
+                        color: '#6e1f18',
+                        marginTop: 2,
+                      }}
+                    >
+                      • {activeRisk.reasons[0]}
+                    </Text>
+                  )}
+                  <Text
+                    style={{ fontSize: 11, color: '#7d362e', marginTop: 2 }}
+                  >
+                    {activeRisk.safetyTip ??
+                      'Không cung cấp mã OTP, mật khẩu hoặc chuyển khoản khi chưa xác minh.'}
+                  </Text>
+                </View>
+              ) : (
+                <View
+                  style={{
+                    marginTop: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 10,
+                    backgroundColor: '#f1f8f4',
+                    borderWidth: 1,
+                    borderColor: '#cde5d6',
+                  }}
+                >
+                  <Text style={{ fontSize: 11.5, color: '#1f6340' }}>
+                    🛡 Lá chắn AI: Chưa phát hiện liên kết giả mạo hay mẫu lừa
+                    đảo phổ biến.
+                  </Text>
+                </View>
+              )}
+              <View style={styles.chatRequestBannerActions}>
+                <Pressable
+                  disabled={requestBusy}
+                  onPress={() => void handleMessageRequestDecision('accept')}
+                  style={styles.smallPrimary}
+                >
+                  <Text style={styles.smallPrimaryText}>Chấp nhận</Text>
+                </Pressable>
+                <Pressable
+                  disabled={requestBusy}
+                  onPress={() => void handleMessageRequestDecision('reject')}
+                  style={styles.smallSecondary}
+                >
+                  <Text style={styles.smallSecondaryText}>
+                    Xóa tin nhắn chờ
+                  </Text>
+                </Pressable>
+              </View>
             </View>
-          </View>
-        )}
+          );
+        })()}
       <ChatComposer
         ref={composerRef}
         sending={sending}

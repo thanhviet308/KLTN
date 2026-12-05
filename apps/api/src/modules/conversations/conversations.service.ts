@@ -16,6 +16,7 @@ import {
 import { pageResult } from '../../common/page.dto';
 import type { PageDto } from '../../common/page.dto';
 import { publicUserView } from '../users/user-view';
+import { analyzeMessageScamRisk } from '../messages/scam-shield';
 import {
   activeBusinessTier,
   activeBusinessTiers,
@@ -116,6 +117,15 @@ export class ConversationsService {
     id: string | null;
     direction: 'incoming' | 'outgoing';
     status: 'pending';
+    risk?: {
+      suspicious: boolean;
+      score: number;
+      severity: 'low' | 'medium' | 'high';
+      category: string;
+      categoryLabel: string;
+      reasons: string[];
+      safetyTip: string;
+    } | null;
   } | null> {
     if (
       conversation.type !== 'direct' ||
@@ -138,10 +148,30 @@ export class ConversationsService {
     });
     if (request?.status === 'accepted') return null;
     if (request?.status === 'pending') {
+      const incoming =
+        request.recipientId.toLowerCase() === actorId.toLowerCase();
+      const assessment = incoming
+        ? analyzeMessageScamRisk(request.body, null, {
+            isStrangerRequest: true,
+          })
+        : null;
       return {
         id: request.id,
-        direction: request.recipientId === actorId ? 'incoming' : 'outgoing',
-        status: 'pending',
+        direction: incoming ? ('incoming' as const) : ('outgoing' as const),
+        status: 'pending' as const,
+        ...(assessment?.suspicious
+          ? {
+              risk: {
+                suspicious: true,
+                score: assessment.score,
+                severity: assessment.severity,
+                category: assessment.category,
+                categoryLabel: assessment.categoryLabel,
+                reasons: assessment.reasons,
+                safetyTip: assessment.safetyTip,
+              },
+            }
+          : {}),
       };
     }
     return {
@@ -646,10 +676,11 @@ export class ConversationsService {
               id: string;
               requesterId: string;
               recipientId: string;
+              body: string | null;
               status: 'pending' | 'accepted' | 'rejected' | 'cancelled';
             }[]
           >(
-            `SELECT id, requester_id AS "requesterId", recipient_id AS "recipientId", status
+            `SELECT id, requester_id AS "requesterId", recipient_id AS "recipientId", body, status
              FROM message_requests
              WHERE (requester_id = @0 AND recipient_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@1)))
                 OR (recipient_id = @0 AND requester_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@1)))`,
@@ -709,21 +740,55 @@ export class ConversationsService {
                 : member.conversation.directUserLowId!
               ).toLowerCase()
             : null;
+        const convKey = member.conversationId.toLowerCase();
+        const latestPreview = previewById.get(convKey) ?? null;
         let messageRequest: {
           id: string | null;
           direction: 'incoming' | 'outgoing';
           status: 'pending';
+          risk?: {
+            suspicious: boolean;
+            score: number;
+            severity: 'low' | 'medium' | 'high';
+            category: string;
+            categoryLabel: string;
+            reasons: string[];
+            safetyTip: string;
+          } | null;
         } | null = null;
         if (peerId && !friendSet.has(peerId)) {
           const req = requestByPeerId.get(peerId);
           if (req?.status === 'pending') {
+            const incoming =
+              req.recipientId.toLowerCase() === actorId.toLowerCase();
+            const decryptedReqBody = req.body
+              ? decryptMessageText(req.body)
+              : null;
+            const textToCheck = [decryptedReqBody, latestPreview?.body]
+              .filter(Boolean)
+              .join('\n');
+            const assessment = incoming
+              ? analyzeMessageScamRisk(textToCheck, null, {
+                  isStrangerRequest: true,
+                })
+              : null;
             messageRequest = {
               id: req.id,
-              direction:
-                req.recipientId.toLowerCase() === actorId.toLowerCase()
-                  ? 'incoming'
-                  : 'outgoing',
+              direction: incoming ? 'incoming' : 'outgoing',
               status: 'pending',
+              ...(assessment?.suspicious
+                ? {
+                    risk: {
+                      suspicious: true,
+                      score: assessment.score,
+                      severity: assessment.severity,
+                      category: assessment.category,
+                      categoryLabel: assessment.categoryLabel,
+                      reasons: assessment.reasons,
+                      safetyTip: assessment.safetyTip,
+                    },
+                  }
+                : {}),
             };
           } else if (req?.status !== 'accepted') {
             messageRequest = {
@@ -733,10 +798,9 @@ export class ConversationsService {
             };
           }
         }
-        const convKey = member.conversationId.toLowerCase();
         return {
           ...this.view(member.conversation, member),
-          lastMessage: previewById.get(convKey) ?? null,
+          lastMessage: latestPreview,
           unreadCount: unreadById.get(convKey) ?? 0,
           peer: peerId ? (peerById.get(peerId) ?? null) : null,
           messageRequest,

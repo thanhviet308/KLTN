@@ -22,8 +22,16 @@ interface AutoReplyView {
   timezoneOffset: number;
   cooldownHours: number;
   body: string;
+  aiEnabled?: boolean;
+  businessName?: string;
+  knowledgeBase?: string;
   eligible: boolean;
 }
+
+const SAMPLE_KNOWLEDGE = `- Dịch vụ & Bảng giá: Gói Cơ bản 199.000đ, Gói Cao cấp 399.000đ.
+- Giờ mở cửa: 08:00 - 21:00 tất cả các ngày trong tuần.
+- Địa chỉ: 120 Nguyễn Văn Cừ, Quận 5, TP.HCM.
+- Giao hàng: Miễn phí nội thành đơn từ 300.000đ.`;
 
 function parseMinutes(hhmm: string): number | null {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
@@ -59,6 +67,14 @@ export function AutoReplyModal({
   const [body, setBody] = useState(
     'Xin chào! Hiện mình đang bận hoặc ngoài giờ làm việc, mình đã nhận được tin nhắn và sẽ phản hồi ngay khi quay lại nhé.',
   );
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [businessName, setBusinessName] = useState('');
+  const [knowledgeBase, setKnowledgeBase] = useState('');
+  const [testQuestion, setTestQuestion] = useState(
+    'Shop ơi báo giá và chính sách giao hàng giúp mình nhé?',
+  );
+  const [testingAi, setTestingAi] = useState(false);
+  const [previewReply, setPreviewReply] = useState('');
   const [error, setError] = useState('');
   const [savedNotice, setSavedNotice] = useState('');
 
@@ -77,6 +93,9 @@ export function AutoReplyModal({
       setEndTime(cfg.endTime);
       setCooldownHours(cfg.cooldownHours);
       setBody(cfg.body);
+      setAiEnabled(Boolean(cfg.aiEnabled));
+      setBusinessName(cfg.businessName ?? '');
+      setKnowledgeBase(cfg.knowledgeBase ?? '');
       onStatusChange?.(cfg.enabled);
     } catch (e) {
       setError(api.errorMessage(e));
@@ -100,6 +119,12 @@ export function AutoReplyModal({
       setError('Vui lòng nhập lời nhắn phản hồi tự động.');
       return;
     }
+    if (aiEnabled && knowledgeBase.trim().length < 10) {
+      setError(
+        'Vui lòng nhập tri thức cửa hàng (tối thiểu 10 ký tự) khi bật Lễ tân AI.',
+      );
+      return;
+    }
     setSaving(true);
     setError('');
     setSavedNotice('');
@@ -115,6 +140,9 @@ export function AutoReplyModal({
           timezoneOffset: tzOffset,
           cooldownHours,
           body: body.trim(),
+          aiEnabled,
+          businessName: businessName.trim(),
+          knowledgeBase: knowledgeBase.trim(),
         },
         'PUT',
       );
@@ -124,6 +152,9 @@ export function AutoReplyModal({
       setEndTime(res.autoReply.endTime);
       setCooldownHours(res.autoReply.cooldownHours);
       setBody(res.autoReply.body);
+      setAiEnabled(Boolean(res.autoReply.aiEnabled));
+      setBusinessName(res.autoReply.businessName ?? '');
+      setKnowledgeBase(res.autoReply.knowledgeBase ?? '');
       onStatusChange?.(res.autoReply.enabled);
       if (closeAfter) {
         onClose();
@@ -131,13 +162,44 @@ export function AutoReplyModal({
       }
       setSavedNotice(
         res.autoReply.enabled
-          ? 'Đã bật phản hồi tự động.'
+          ? res.autoReply.aiEnabled
+            ? 'Đã bật Lễ tân AI 24/7.'
+            : 'Đã bật phản hồi tự động.'
           : 'Đã lưu (trạng thái đang tắt).',
       );
     } catch (e) {
       setError(api.errorMessage(e));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function runPreview() {
+    if (!testQuestion.trim() || testingAi) return;
+    if (knowledgeBase.trim().length < 10) {
+      setError('Hãy nhập kiến thức cửa hàng trước khi hỏi thử Lễ tân AI.');
+      return;
+    }
+    setTestingAi(true);
+    setError('');
+    try {
+      const res = await api.authenticated<{ reply: string }>(
+        '/business/auto-reply/preview',
+        {
+          question: testQuestion.trim(),
+          businessName: businessName.trim(),
+          knowledgeBase: knowledgeBase.trim(),
+          body: body.trim(),
+          startTime: startTime.trim(),
+          endTime: endTime.trim(),
+          mode,
+        },
+      );
+      setPreviewReply(res.reply);
+    } catch (e) {
+      setError(api.errorMessage(e));
+    } finally {
+      setTestingAi(false);
     }
   }
 
@@ -152,9 +214,12 @@ export function AutoReplyModal({
         <Pressable style={modalStyles.card} onPress={() => {}}>
           <View style={modalStyles.header}>
             <View style={{ flex: 1 }}>
-              <Text style={modalStyles.title}>Phản hồi tự động</Text>
+              <Text style={modalStyles.title}>
+                Phản hồi tự động &amp; Lễ tân AI
+              </Text>
               <Text style={modalStyles.subtitle}>
-                Tự động trả lời tin nhắn riêng (1-1) khi vắng mặt
+                Tự động tư vấn tin nhắn riêng (1-1) theo lịch &amp; tri thức cửa
+                hàng
               </Text>
             </View>
             <Pressable
@@ -211,6 +276,34 @@ export function AutoReplyModal({
               />
             ) : (
               <>
+                <Text style={modalStyles.label}>Phương thức phản hồi</Text>
+                <View style={modalStyles.row}>
+                  <Pressable
+                    onPress={() => setAiEnabled(true)}
+                    style={[
+                      modalStyles.modeChip,
+                      aiEnabled && modalStyles.modeChipActive,
+                    ]}
+                  >
+                    <Text style={modalStyles.modeTitle}>✨ Lễ tân AI 24/7</Text>
+                    <Text style={modalStyles.modeSub}>
+                      Tự trả lời theo bảng giá &amp; dịch vụ
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setAiEnabled(false)}
+                    style={[
+                      modalStyles.modeChip,
+                      !aiEnabled && modalStyles.modeChipActive,
+                    ]}
+                  >
+                    <Text style={modalStyles.modeTitle}>Tin nhắn cố định</Text>
+                    <Text style={modalStyles.modeSub}>
+                      Gửi 1 câu báo bận mặc định
+                    </Text>
+                  </Pressable>
+                </View>
+
                 <Text style={modalStyles.label}>Khi nào tự phản hồi?</Text>
                 <View style={modalStyles.row}>
                   <Pressable
@@ -286,26 +379,156 @@ export function AutoReplyModal({
                   </View>
                 )}
 
-                <Text style={modalStyles.label}>
-                  Giãn cách chống lặp mỗi người nhắn
-                </Text>
-                <View style={modalStyles.row}>
-                  {([1, 6, 12, 24] as const).map(hrs => (
-                    <Pressable
-                      key={hrs}
-                      onPress={() => setCooldownHours(hrs)}
-                      style={[
-                        modalStyles.cooldownChip,
-                        cooldownHours === hrs && modalStyles.modeChipActive,
-                      ]}
+                {aiEnabled ? (
+                  <View style={modalStyles.hoursBox}>
+                    <Text style={modalStyles.smallLabel}>
+                      Tên cửa hàng / Thương hiệu ({businessName.length}/120)
+                    </Text>
+                    <TextInput
+                      editable={!saving}
+                      maxLength={120}
+                      onChangeText={setBusinessName}
+                      placeholder="Ví dụ: Tiệm Cà Phê Mộc, Studio Bình Minh…"
+                      placeholderTextColor="#8c7662"
+                      style={modalStyles.input}
+                      value={businessName}
+                    />
+
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        marginTop: 4,
+                      }}
                     >
-                      <Text style={modalStyles.cooldownText}>{hrs} giờ</Text>
-                    </Pressable>
-                  ))}
-                </View>
+                      <Text style={modalStyles.smallLabel}>
+                        Kiến thức cửa hàng ({knowledgeBase.length}/3000)
+                      </Text>
+                      <Pressable
+                        onPress={() => {
+                          if (!businessName.trim()) {
+                            setBusinessName('PingPong Studio');
+                          }
+                          setKnowledgeBase(SAMPLE_KNOWLEDGE);
+                          setError('');
+                        }}
+                        style={{
+                          paddingHorizontal: 9,
+                          paddingVertical: 3,
+                          borderRadius: 999,
+                          backgroundColor: '#fff5e8',
+                          borderWidth: 1,
+                          borderColor: '#dfc5aa',
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: '#9c4118',
+                          }}
+                        >
+                          Điền mẫu gợi ý
+                        </Text>
+                      </Pressable>
+                    </View>
+                    <TextInput
+                      editable={!saving}
+                      maxLength={3000}
+                      multiline
+                      onChangeText={setKnowledgeBase}
+                      placeholder="Nhập dịch vụ, bảng giá, giờ mở cửa, địa chỉ, chính sách giao hàng…"
+                      placeholderTextColor="#8c7662"
+                      style={[modalStyles.input, { minHeight: 96 }]}
+                      textAlignVertical="top"
+                      value={knowledgeBase}
+                    />
+
+                    <Text style={[modalStyles.smallLabel, { marginTop: 4 }]}>
+                      Hỏi thử Lễ tân AI
+                    </Text>
+                    <View style={modalStyles.row}>
+                      <TextInput
+                        editable={!testingAi}
+                        maxLength={300}
+                        onChangeText={setTestQuestion}
+                        placeholder="Nhập câu hỏi đóng vai khách…"
+                        placeholderTextColor="#8c7662"
+                        style={[modalStyles.input, { flex: 1 }]}
+                        value={testQuestion}
+                      />
+                      <Pressable
+                        disabled={testingAi || !testQuestion.trim()}
+                        onPress={() => void runPreview()}
+                        style={[
+                          modalStyles.primaryBtn,
+                          { paddingHorizontal: 13, minHeight: 40 },
+                          (testingAi || !testQuestion.trim()) && {
+                            opacity: 0.55,
+                          },
+                        ]}
+                      >
+                        <Text style={modalStyles.primaryBtnText}>
+                          {testingAi ? '…' : 'Hỏi thử'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                    {!!previewReply && (
+                      <View
+                        style={{
+                          marginTop: 4,
+                          padding: 10,
+                          borderRadius: 11,
+                          backgroundColor: '#f5ebe0',
+                          borderWidth: 1,
+                          borderColor: '#e4d3c0',
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: '#a44116',
+                            marginBottom: 3,
+                          }}
+                        >
+                          ✨ Phản hồi mẫu từ Lễ tân AI
+                        </Text>
+                        <Text style={{ fontSize: 12.5, color: '#2d1d11' }}>
+                          {previewReply}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                ) : (
+                  <>
+                    <Text style={modalStyles.label}>
+                      Giãn cách chống lặp mỗi người nhắn
+                    </Text>
+                    <View style={modalStyles.row}>
+                      {([1, 6, 12, 24] as const).map(hrs => (
+                        <Pressable
+                          key={hrs}
+                          onPress={() => setCooldownHours(hrs)}
+                          style={[
+                            modalStyles.cooldownChip,
+                            cooldownHours === hrs && modalStyles.modeChipActive,
+                          ]}
+                        >
+                          <Text style={modalStyles.cooldownText}>
+                            {hrs} giờ
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </>
+                )}
 
                 <Text style={modalStyles.label}>
-                  Lời nhắn tự động ({body.length}/500)
+                  {aiEnabled
+                    ? `Lời chào / Phản hồi dự phòng (${body.length}/500)`
+                    : `Lời nhắn tự động (${body.length}/500)`}
                 </Text>
                 <TextInput
                   editable={!saving}

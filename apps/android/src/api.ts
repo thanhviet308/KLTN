@@ -25,6 +25,17 @@ export interface Session {
   user: User;
 }
 
+export interface ScamRiskInfo {
+  suspicious: boolean;
+  score: number;
+  model?: string;
+  severity?: 'low' | 'medium' | 'high';
+  category?: string;
+  categoryLabel?: string;
+  reasons?: string[];
+  safetyTip?: string;
+}
+
 export interface Conversation {
   memberLimit?: number;
   id: string;
@@ -50,6 +61,7 @@ export interface Conversation {
     id: string | null;
     direction: 'incoming' | 'outgoing';
     status: 'pending';
+    risk?: ScamRiskInfo | null;
   } | null;
   lastMessage: {
     id: string;
@@ -78,6 +90,14 @@ export interface Message {
     mentions?: string[];
     forwarded?: boolean;
     autoReply?: boolean;
+    aiGenerated?: boolean;
+    scamShield?: {
+      severity: 'low' | 'medium' | 'high';
+      category: string;
+      categoryLabel: string;
+      reasons: string[];
+      safetyTip: string;
+    };
     attachmentId?: string;
     fileName?: string;
     mimeType?: string;
@@ -97,11 +117,7 @@ export interface Message {
       excerpt: string;
     };
   } | null;
-  spam?: {
-    suspicious: boolean;
-    score: number;
-    model: string;
-  } | null;
+  spam?: ScamRiskInfo | null;
   createdAt: string;
   editedAt: string | null;
   deletedAt: string | null;

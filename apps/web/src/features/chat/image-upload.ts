@@ -1,7 +1,10 @@
 export const MAX_CHAT_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_AVATAR_SOURCE_BYTES = 15 * 1024 * 1024;
 const MAX_IMAGE_SOURCE_BYTES = 30 * 1024 * 1024;
 const MAX_IMAGE_EDGE = 2048;
+const AVATAR_OUTPUT_EDGE = 512;
 const TARGET_IMAGE_UPLOAD_BYTES = 850 * 1024;
+const TARGET_AVATAR_UPLOAD_BYTES = 380 * 1024;
 const DECODE_TIMEOUT_MS = 10_000;
 
 export type ChatUploadType = 'image' | 'file';
@@ -334,4 +337,154 @@ export async function prepareChatUploadFile(
     ),
     type,
   };
+}
+
+/**
+ * Computes a centered square crop region and target output edge for avatar thumbnails.
+ */
+export function centerSquareCrop(
+  width: number,
+  height: number,
+  maxEdge = AVATAR_OUTPUT_EDGE,
+): {
+  sx: number;
+  sy: number;
+  sWidth: number;
+  sHeight: number;
+  outEdge: number;
+} {
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0 ||
+    maxEdge <= 0
+  ) {
+    return { sx: 0, sy: 0, sWidth: 0, sHeight: 0, outEdge: 0 };
+  }
+  const side = Math.min(width, height);
+  const sx = Math.max(0, Math.floor((width - side) / 2));
+  const sy = Math.max(0, Math.floor((height - side) / 2));
+  const outEdge = Math.max(1, Math.min(Math.round(side), Math.round(maxEdge)));
+  return { sx, sy, sWidth: side, sHeight: side, outEdge };
+}
+
+async function blobToDataUrl(blob: Blob): Promise<string> {
+  if (typeof FileReader !== 'undefined') {
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('FILE_READ_FAILED'));
+      reader.readAsDataURL(blob);
+    });
+  }
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  const mime =
+    blob.type === 'image/jpg'
+      ? 'image/jpeg'
+      : blob.type || 'application/octet-stream';
+  return `data:${mime};base64,${btoa(binary)}`;
+}
+
+/**
+ * Validates, center-crops to a crisp square, and compresses a user-selected photo
+ * (up to 15 MB) into a base64 Data URL guaranteed to fit the API's avatar DTO & Sharp pipeline.
+ */
+export async function prepareAvatarDataUrl(file: File): Promise<string> {
+  if (!file || file.size === 0) {
+    throw new Error('AVATAR_EMPTY');
+  }
+  if (file.size > MAX_AVATAR_SOURCE_BYTES) {
+    throw new Error('AVATAR_SOURCE_TOO_LARGE');
+  }
+  if (classifyChatUpload(file) !== 'image') {
+    throw new Error('AVATAR_UNSUPPORTED_FORMAT');
+  }
+
+  const normalizedMime = (() => {
+    const raw = file.type.trim().toLowerCase().split(';')[0] ?? '';
+    if (raw === 'image/jpg') return 'image/jpeg';
+    if (raw === 'image/png' || raw === 'image/jpeg' || raw === 'image/webp') {
+      return raw;
+    }
+    if (/\.png$/i.test(file.name)) return 'image/png';
+    if (/\.webp$/i.test(file.name)) return 'image/webp';
+    if (/\.jpe?g$/i.test(file.name)) return 'image/jpeg';
+    return '';
+  })();
+
+  if (typeof document !== 'undefined') {
+    const decoded = await decodeImage(file);
+    if (decoded) {
+      try {
+        const crop = centerSquareCrop(
+          decoded.width,
+          decoded.height,
+          AVATAR_OUTPUT_EDGE,
+        );
+        if (crop.outEdge > 0) {
+          const canvas = document.createElement('canvas');
+          canvas.width = crop.outEdge;
+          canvas.height = crop.outEdge;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(
+              decoded.source,
+              crop.sx,
+              crop.sy,
+              crop.sWidth,
+              crop.sHeight,
+              0,
+              0,
+              crop.outEdge,
+              crop.outEdge,
+            );
+            for (const quality of [0.88, 0.76, 0.62, 0.48] as const) {
+              const webpBlob = await encodeCanvas(
+                canvas,
+                'image/webp',
+                quality,
+              );
+              if (!webpBlob) break;
+              if (webpBlob.size <= TARGET_AVATAR_UPLOAD_BYTES) {
+                return blobToDataUrl(webpBlob);
+              }
+            }
+            // Fallback to JPEG on warm white surface if WebP encoding is unsupported.
+            ctx.globalCompositeOperation = 'destination-over';
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, crop.outEdge, crop.outEdge);
+            ctx.globalCompositeOperation = 'source-over';
+            for (const quality of [0.86, 0.74, 0.6, 0.45] as const) {
+              const jpegBlob = await encodeCanvas(
+                canvas,
+                'image/jpeg',
+                quality,
+              );
+              if (!jpegBlob) break;
+              if (jpegBlob.size <= TARGET_AVATAR_UPLOAD_BYTES) {
+                return blobToDataUrl(jpegBlob);
+              }
+            }
+          }
+        }
+      } finally {
+        decoded.release();
+      }
+    }
+  }
+
+  if (file.size <= TARGET_AVATAR_UPLOAD_BYTES && normalizedMime) {
+    const fallbackBlob =
+      file.type === normalizedMime
+        ? file
+        : new Blob([file], { type: normalizedMime });
+    return blobToDataUrl(fallbackBlob);
+  }
+
+  throw new Error('AVATAR_DECODE_FAILED');
 }

@@ -1,4 +1,4 @@
-import { HttpException, Inject, Injectable } from '@nestjs/common';
+import { HttpException, Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import type { EntityManager, SelectQueryBuilder } from 'typeorm';
@@ -21,13 +21,17 @@ import { pageResult } from '../../common/page.dto';
 import { RealtimeEvents } from '../realtime/realtime-events.module';
 import { MessageRateLimit } from './message-rate-limit';
 import { SpamDetectionService } from './spam-detection.service';
+import { analyzeMessageScamRisk } from './scam-shield';
+import { AiProviderService } from '../ai/ai-provider.service';
 import { writeNotification } from '../notifications/notification-writer';
 import {
   activeBusinessTier,
   maxFileBytesForTier,
 } from '../business/business-access';
 import {
+  claimAiReceptionistSlot,
   claimAutoReplyCooldown,
+  composeBusinessReceptionistReply,
   loadAutoReplyConfig,
   shouldTriggerAutoReply,
 } from '../business/business-auto-reply';
@@ -163,9 +167,24 @@ export class MessagesService {
     @Inject(MessageRateLimit) private readonly rateLimit: MessageRateLimit,
     @Inject(SpamDetectionService)
     private readonly spamDetection: SpamDetectionService,
+    @Optional()
+    @Inject(AiProviderService)
+    private readonly aiProvider?: AiProviderService,
   ) {}
 
   private view(message: Message) {
+    const activeBody = message.deletedAt
+      ? null
+      : (message.editedBody ?? message.body);
+    const storedShield = message.content?.scamShield;
+    const computedShield =
+      !message.deletedAt &&
+      message.spamLabel === true &&
+      !storedShield &&
+      activeBody
+        ? analyzeMessageScamRisk(activeBody)
+        : null;
+    const shieldMeta = storedShield ?? computedShield;
     return {
       id: message.id,
       conversationId: message.conversationId,
@@ -173,7 +192,7 @@ export class MessagesService {
       clientMessageId: message.clientMessageId,
       sequence: message.sequence,
       type: message.type,
-      body: message.deletedAt ? null : (message.editedBody ?? message.body),
+      body: activeBody,
       content: message.deletedAt ? null : message.content,
       createdAt: message.createdAt,
       editedAt: message.editedAt,
@@ -185,6 +204,15 @@ export class MessagesService {
               suspicious: message.spamLabel,
               score: message.spamScore!,
               model: message.spamModel!,
+              ...(shieldMeta
+                ? {
+                    severity: shieldMeta.severity,
+                    category: shieldMeta.category,
+                    categoryLabel: shieldMeta.categoryLabel,
+                    reasons: shieldMeta.reasons,
+                    safetyTip: shieldMeta.safetyTip,
+                  }
+                : {}),
             },
     };
   }
@@ -524,6 +552,30 @@ export class MessagesService {
             'Attachment storage limit reached',
           );
       }
+      let effectiveSpam = spamPrediction;
+      if (
+        !effectiveSpam?.label &&
+        conversation.type === 'direct' &&
+        !directAutoReplyEligible &&
+        type === 'text' &&
+        body
+      ) {
+        const strangerCheck = analyzeMessageScamRisk(body, null, {
+          isStrangerRequest: true,
+        });
+        if (strangerCheck.suspicious) {
+          effectiveSpam = {
+            label: true,
+            score: strangerCheck.score,
+            model: strangerCheck.model,
+            severity: strangerCheck.severity,
+            category: strangerCheck.category,
+            categoryLabel: strangerCheck.categoryLabel,
+            reasons: strangerCheck.reasons,
+            safetyTip: strangerCheck.safetyTip,
+          };
+        }
+      }
       let finalContent = content;
       if (input.replyToMessageId) {
         const replied = await this.findVisible(
@@ -536,6 +588,18 @@ export class MessagesService {
         finalContent = {
           ...(content ?? {}),
           replyTo: buildReplyExcerpt(replied),
+        };
+      }
+      if (effectiveSpam?.label && effectiveSpam.reasons?.length) {
+        finalContent = {
+          ...(finalContent ?? {}),
+          scamShield: {
+            severity: effectiveSpam.severity,
+            category: effectiveSpam.category,
+            categoryLabel: effectiveSpam.categoryLabel,
+            reasons: effectiveSpam.reasons,
+            safetyTip: effectiveSpam.safetyTip,
+          },
         };
       }
       const sequence = BigInt(conversation.lastMessageSequence) + 1n;
@@ -553,9 +617,9 @@ export class MessagesService {
         body,
         content: finalContent,
         sequence: sequence.toString(),
-        spamLabel: spamPrediction?.label ?? null,
-        spamScore: spamPrediction?.score ?? null,
-        spamModel: spamPrediction?.model ?? null,
+        spamLabel: effectiveSpam?.label ?? null,
+        spamScore: effectiveSpam?.score ?? null,
+        spamModel: effectiveSpam?.model ?? null,
       });
       if (media)
         await manager.getRepository(Attachment).insert({
@@ -613,11 +677,16 @@ export class MessagesService {
           result.requestSync.kind,
         );
       }
-      if (result.directPeerId && result.directAutoReplyEligible) {
+      if (
+        result.directPeerId &&
+        result.directAutoReplyEligible &&
+        !result.message.content?.autoReply
+      ) {
         await this.trySendBusinessAutoReply(
           conversationId,
           actorId,
           result.directPeerId,
+          type === 'text' ? (body ?? '') : '',
         );
       }
     }
@@ -628,6 +697,7 @@ export class MessagesService {
     conversationId: string,
     senderId: string,
     recipientId: string,
+    incomingText: string,
   ) {
     if (
       senderId.toLowerCase() === recipientId.toLowerCase() ||
@@ -642,16 +712,79 @@ export class MessagesService {
       ]);
       if (tier !== 'pro' || !shouldTriggerAutoReply(config)) return;
 
+      const useAiReceptionist = Boolean(
+        config.aiEnabled && config.knowledgeBase.trim() && incomingText.trim(),
+      );
+
+      // Claim cooldown / anti-flood slot BEFORE invoking external AI so blocked turns cost 0 quota.
+      const claimed = useAiReceptionist
+        ? await claimAiReceptionistSlot(this.db, recipientId, senderId, 6)
+        : await claimAutoReplyCooldown(
+            this.db,
+            recipientId,
+            senderId,
+            config.cooldownHours,
+          );
+      if (!claimed) return;
+
+      let replyBody = config.body;
+      let aiGenerated = false;
+
+      if (useAiReceptionist) {
+        let customerName = 'Khách hàng';
+        let recentMessages: {
+          sender: 'customer' | 'business';
+          text: string;
+        }[] = [{ sender: 'customer', text: incomingText }];
+        try {
+          const [senderUser, recentRows] = await Promise.all([
+            this.db
+              .getRepository(User)
+              .findOneBy({ id: senderId })
+              .catch(() => null),
+            this.db
+              .getRepository(Message)
+              .createQueryBuilder('m')
+              .where(
+                "m.conversationId = :conversationId AND m.deletedAt IS NULL AND m.type = 'text'",
+                { conversationId },
+              )
+              .orderBy('m.sequence', 'DESC')
+              .take(6)
+              .getMany()
+              .catch(() => []),
+          ]);
+          if (senderUser?.displayName) customerName = senderUser.displayName;
+          if (recentRows.length > 0) {
+            recentMessages = recentRows
+              .reverse()
+              .map((row) => ({
+                sender:
+                  row.senderId.toLowerCase() === recipientId.toLowerCase()
+                    ? ('business' as const)
+                    : ('customer' as const),
+                text: (row.editedBody ?? row.body ?? '').trim(),
+              }))
+              .filter((turn) => Boolean(turn.text));
+          }
+        } catch {
+          // Proceed with single-turn incoming text if history lookup fails.
+        }
+
+        const generated = await composeBusinessReceptionistReply({
+          config,
+          customerName,
+          incomingText,
+          recentMessages,
+          aiProvider: this.aiProvider,
+        });
+        replyBody = generated.body;
+        aiGenerated = generated.aiGenerated;
+      }
+
       const autoMessage = await this.db.transaction(async (manager) => {
         const activeTier = await activeBusinessTier(manager, recipientId);
         if (activeTier !== 'pro') return null;
-        const claimed = await claimAutoReplyCooldown(
-          manager,
-          recipientId,
-          senderId,
-          config.cooldownHours,
-        );
-        if (!claimed) return null;
         const convRepo = manager.getRepository(Conversation);
         const conv = await convRepo.findOne({
           where: { id: conversationId },
@@ -665,8 +798,11 @@ export class MessagesService {
           senderId: recipientId,
           clientMessageId: randomUUID(),
           type: 'text',
-          body: config.body,
-          content: { autoReply: true },
+          body: replyBody,
+          content: {
+            autoReply: true,
+            ...(aiGenerated ? { aiGenerated: true } : {}),
+          },
           sequence: nextSeq.toString(),
           spamLabel: null,
           spamScore: null,

@@ -3047,3 +3047,132 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* ---- AI Moderation Copilot & Priority Badges in ReportQueue ---- */
+.admin-report-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.report-ai-priority-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  border: 1px solid transparent;
+}
+
+.report-ai-priority-pill.priority-urgent {
+  background: #fdeae6;
+  border-color: #eab3a8;
+  color: #a12015;
+}
+
+.report-ai-priority-pill.priority-high {
+  background: #fef2df;
+  border-color: #ebcb96;
+  color: #965508;
+}
+
+.report-ai-priority-pill.priority-medium {
+  background: #f5efe6;
+  border-color: #dfd1be;
+  color: #654e38;
+}
+
+.report-ai-priority-pill.priority-low {
+  background: #eef5f0;
+  border-color: #c8dfd0;
+  color: #266341;
+}
+
+.report-ai-copilot {
+  margin-bottom: 14px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  border: 1px solid #e6d6c3;
+  background: linear-gradient(135deg, #fffdf9 0%, #faf2e6 100%);
+  display: grid;
+  gap: 8px;
+}
+
+.report-ai-copilot.priority-urgent {
+  border-color: #ecc0b6;
+  background: linear-gradient(135deg, #fffaf9 0%, #fef0ec 100%);
+}
+
+.report-ai-copilot.priority-high {
+  border-color: #ead0a6;
+  background: linear-gradient(135deg, #fffdf8 0%, #fdf4e3 100%);
+}
+
+.report-ai-copilot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.report-ai-copilot-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 13.5px;
+  color: #2d2016;
+}
+
+.report-ai-copilot-title svg {
+  color: #b75020;
+  flex-shrink: 0;
+}
+
+.report-ai-source-tag {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #7d6754;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 78%);
+  border: 1px solid #e5d8c8;
+}
+
+.report-ai-reasons {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 3px;
+  font-size: 12.5px;
+  color: #4f3c2d;
+  line-height: 1.45;
+}
+
+.report-ai-copilot-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px dashed #e6d7c5;
+}
+
+.report-ai-recommendation {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #8c3d19;
+}
+
+.report-ai-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}

@@ -12,6 +12,7 @@ import {
   RotateCw,
   Search,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserX,
 } from 'lucide-react';
@@ -36,6 +37,21 @@ interface HydratedSubjectUser extends HydratedReportUser {
   resolvedReports: number;
 }
 
+interface ReportAiTriage {
+  priority: 'urgent' | 'high' | 'medium' | 'low';
+  priorityLabel: string;
+  score: number;
+  categoryLabel: string;
+  reasons: string[];
+  recommendedAction:
+    'block_user' | 'delete_and_warn' | 'warn_user' | 'dismiss_insufficient';
+  recommendedActionLabel: string;
+  suggestedResolution: string;
+  source: 'instant' | 'gemini_multimodal';
+  analyzedEvidenceImage?: boolean;
+  analyzedAt?: string;
+}
+
 interface Report {
   id: string;
   reporterId: string;
@@ -50,6 +66,7 @@ interface Report {
   reporterProfile?: HydratedReportUser | null;
   reviewerProfile?: HydratedReportUser | null;
   subjectUser?: HydratedSubjectUser | null;
+  aiTriage?: ReportAiTriage;
 }
 
 const statuses: Record<Report['status'], string> = {
@@ -435,12 +452,14 @@ function ReportReview({
   onDone,
   onNotice,
   onAuditChanged,
+  onTriageUpdated,
 }: {
   row: Report;
   userId: string;
   onDone: () => Promise<void>;
   onNotice: (message: string) => void;
   onAuditChanged?: () => void;
+  onTriageUpdated?: (reportId: string, triage: ReportAiTriage) => void;
 }) {
   const offender = resolveFallbackOffender(row);
   const canDeleteContent =
@@ -466,8 +485,51 @@ function ReportReview({
   );
   const [alsoDeleteContent, setAlsoDeleteContent] = useState(canDeleteContent);
   const [busy, setBusy] = useState(false);
+  const [aiAnalyzing, setAiAnalyzing] = useState(false);
+  const [localTriage, setLocalTriage] = useState<ReportAiTriage | undefined>(
+    row.aiTriage,
+  );
   const [error, setError] = useState('');
   const lock = useRef(false);
+
+  useEffect(() => {
+    setLocalTriage(row.aiTriage);
+  }, [row.aiTriage]);
+
+  const activeTriage = localTriage ?? row.aiTriage;
+  const hasVisualEvidence = Boolean(
+    (row.snapshot.evidenceImage &&
+      typeof row.snapshot.evidenceImage === 'object') ||
+    row.targetType === 'attachment',
+  );
+
+  async function runDeepAiTriage() {
+    if (aiAnalyzing || busy) return;
+    setAiAnalyzing(true);
+    setError('');
+    try {
+      const res = await api.authenticated<{ aiTriage: ReportAiTriage }>(
+        `/admin/reports/${row.id}/ai-analyze`,
+        {},
+      );
+      setLocalTriage(res.aiTriage);
+      onTriageUpdated?.(row.id, res.aiTriage);
+      if (!resolution.trim() && res.aiTriage.suggestedResolution) {
+        setResolution(res.aiTriage.suggestedResolution);
+      }
+      onNotice(
+        res.aiTriage.source === 'gemini_multimodal'
+          ? res.aiTriage.analyzedEvidenceImage
+            ? 'AI đã phân tích sâu mô tả tố cáo và ảnh chụp bằng chứng.'
+            : 'AI đã phân tích sâu hồ sơ báo cáo và gợi ý kết luận xử lý.'
+          : 'Đã cập nhật đánh giá mức độ ưu tiên và gợi ý xử lý.',
+      );
+    } catch (cause) {
+      setError(reportError(cause));
+    } finally {
+      setAiAnalyzing(false);
+    }
+  }
 
   async function review(status: 'reviewing' | 'resolved' | 'dismissed') {
     if (lock.current) return;
@@ -678,6 +740,76 @@ function ReportReview({
 
   return (
     <div className="report-review-form">
+      {activeTriage && (
+        <div
+          className={`report-ai-copilot priority-${activeTriage.priority}`}
+          role="region"
+          aria-label="Trợ lý AI đánh giá mức độ ưu tiên"
+        >
+          <div className="report-ai-copilot-head">
+            <div className="report-ai-copilot-title">
+              <Sparkles size={15} aria-hidden="true" />
+              <strong>
+                Trợ lý AI Kiểm duyệt · {activeTriage.categoryLabel}
+              </strong>
+              <span
+                className={`report-ai-priority-pill priority-${activeTriage.priority}`}
+              >
+                {activeTriage.priorityLabel} · {activeTriage.score}/100
+              </span>
+            </div>
+            <span className="report-ai-source-tag">
+              {activeTriage.source === 'gemini_multimodal'
+                ? activeTriage.analyzedEvidenceImage
+                  ? 'Gemini AI · Đã đọc ảnh bằng chứng'
+                  : 'Gemini AI · Phân tích chuyên sâu'
+                : 'Phân loại tự động · Bảo mật riêng tư'}
+            </span>
+          </div>
+
+          {activeTriage.reasons.length > 0 && (
+            <ul className="report-ai-reasons">
+              {activeTriage.reasons.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          )}
+
+          <div className="report-ai-copilot-foot">
+            <span className="report-ai-recommendation">
+              {activeTriage.recommendedActionLabel}
+            </span>
+            <div className="report-ai-actions">
+              <button
+                type="button"
+                className="admin-mini-btn"
+                disabled={busy || aiAnalyzing}
+                onClick={() => {
+                  setResolution(activeTriage.suggestedResolution);
+                  setError('');
+                }}
+              >
+                <Check size={13} />
+                Áp dụng kết luận gợi ý
+              </button>
+              <button
+                type="button"
+                className="admin-mini-btn is-positive"
+                disabled={busy || aiAnalyzing}
+                onClick={() => void runDeepAiTriage()}
+              >
+                <Sparkles size={13} />
+                {aiAnalyzing
+                  ? 'Đang phân tích AI…'
+                  : hasVisualEvidence
+                    ? 'Phân tích sâu AI (Đọc cả ảnh)'
+                    : 'Phân tích sâu bằng Gemini AI'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="report-review-head">
         <label htmlFor={`resolution-${row.id}`}>
           Kết luận &amp; hướng xử lý
@@ -935,6 +1067,9 @@ export function ReportQueue({
   const [pending, setPending] = useState(0);
   const [statusFilter, setStatusFilter] = useState<'' | Report['status']>('');
   const [targetFilter, setTargetFilter] = useState('');
+  const [sortMode, setSortMode] = useState<'ai_priority' | 'newest'>(
+    'ai_priority',
+  );
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -995,21 +1130,34 @@ export function ReportQueue({
 
   const filteredItems = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((row) => {
-      const offender = resolveFallbackOffender(row);
-      return (
-        row.id.toLowerCase().includes(q) ||
-        row.targetId.toLowerCase().includes(q) ||
-        row.reporterId.toLowerCase().includes(q) ||
-        row.reason.toLowerCase().includes(q) ||
-        (row.reporterProfile?.displayName.toLowerCase().includes(q) ?? false) ||
-        (row.reporterProfile?.email.toLowerCase().includes(q) ?? false) ||
-        (offender?.displayName.toLowerCase().includes(q) ?? false) ||
-        (offender?.email.toLowerCase().includes(q) ?? false)
-      );
+    const base = !q
+      ? items
+      : items.filter((row) => {
+          const offender = resolveFallbackOffender(row);
+          return (
+            row.id.toLowerCase().includes(q) ||
+            row.targetId.toLowerCase().includes(q) ||
+            row.reporterId.toLowerCase().includes(q) ||
+            row.reason.toLowerCase().includes(q) ||
+            (row.reporterProfile?.displayName.toLowerCase().includes(q) ??
+              false) ||
+            (row.reporterProfile?.email.toLowerCase().includes(q) ?? false) ||
+            (offender?.displayName.toLowerCase().includes(q) ?? false) ||
+            (offender?.email.toLowerCase().includes(q) ?? false) ||
+            (row.aiTriage?.categoryLabel.toLowerCase().includes(q) ?? false)
+          );
+        });
+    if (sortMode !== 'ai_priority') return base;
+    return [...base].sort((a, b) => {
+      const aOpen = a.status === 'open' || a.status === 'reviewing' ? 1 : 0;
+      const bOpen = b.status === 'open' || b.status === 'reviewing' ? 1 : 0;
+      if (aOpen !== bOpen) return bOpen - aOpen;
+      const aScore = a.aiTriage?.score ?? 0;
+      const bScore = b.aiTriage?.score ?? 0;
+      if (bScore !== aScore) return bScore - aScore;
+      return Date.parse(b.createdAt) - Date.parse(a.createdAt);
     });
-  }, [items, searchTerm]);
+  }, [items, searchTerm, sortMode]);
 
   return (
     <section className="admin-panel" aria-label="Hàng đợi kiểm duyệt báo cáo">
@@ -1088,6 +1236,16 @@ export function ReportQueue({
               <option value="attachment">Ảnh đính kèm</option>
               <option value="call">Cuộc gọi</option>
             </select>
+            <select
+              aria-label="Thứ tự ưu tiên hiển thị"
+              value={sortMode}
+              onChange={(e) =>
+                setSortMode(e.target.value as 'ai_priority' | 'newest')
+              }
+            >
+              <option value="ai_priority">Sắp xếp: Ưu tiên AI cao nhất</option>
+              <option value="newest">Sắp xếp: Mới gửi gần nhất</option>
+            </select>
           </div>
         </div>
       )}
@@ -1143,10 +1301,21 @@ export function ReportQueue({
                     </span>{' '}
                     · {new Date(row.createdAt).toLocaleString('vi-VN')}
                   </small>
-                  <span className={`admin-status ${row.status}`}>
-                    <i />
-                    {statuses[row.status]}
-                  </span>
+                  <div className="admin-report-badges">
+                    {row.aiTriage && (
+                      <span
+                        className={`report-ai-priority-pill priority-${row.aiTriage.priority}`}
+                        title={`AI chấm điểm ưu tiên: ${row.aiTriage.score}/100 (${row.aiTriage.categoryLabel})`}
+                      >
+                        <Sparkles size={11} aria-hidden="true" />
+                        AI: {row.aiTriage.priorityLabel}
+                      </span>
+                    )}
+                    <span className={`admin-status ${row.status}`}>
+                      <i />
+                      {statuses[row.status]}
+                    </span>
+                  </div>
                 </div>
                 <h3>{row.reason}</h3>
 
@@ -1203,6 +1372,13 @@ export function ReportQueue({
                   userId={user.id}
                   onNotice={setNotice}
                   onAuditChanged={onAuditChanged}
+                  onTriageUpdated={(reportId, triage) => {
+                    setItems((prev) =>
+                      prev.map((it) =>
+                        it.id === reportId ? { ...it, aiTriage: triage } : it,
+                      ),
+                    );
+                  }}
                   onDone={() => load(undefined, statusFilter, targetFilter)}
                 />
               </div>

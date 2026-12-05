@@ -714,7 +714,8 @@ export function errorMessage(error: unknown) {
       STORAGE_QUOTA_EXCEEDED: 'Tài khoản đã đạt giới hạn lưu trữ tệp 512 MB.',
       ATTACHMENT_NOT_FOUND:
         'Tệp không còn khả dụng hoặc bạn không có quyền tải.',
-      AVATAR_INVALID: 'Chọn ảnh PNG, JPEG hoặc WebP tĩnh, tối đa 512 KB.',
+      AVATAR_INVALID:
+        'Ảnh đại diện không hợp lệ. Vui lòng chọn ảnh tĩnh PNG, JPEG hoặc WebP (tối đa 15 MB).',
       CURRENT_PASSWORD_INVALID: 'Mật khẩu hiện tại chưa đúng.',
       EMAIL_ALREADY_REGISTERED:
         'Email này đã có tài khoản. Hãy đăng nhập hoặc dùng Quên mật khẩu.',

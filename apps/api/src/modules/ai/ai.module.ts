@@ -3,11 +3,11 @@ import { ConversationsModule } from '../conversations/conversations.module';
 import { MessagesModule } from '../messages/messages.module';
 import { AiController } from './ai.controller';
 import { AiService } from './ai.service';
-import { AiProviderService } from './ai-provider.service';
+import { AiProviderModule } from './ai-provider.module';
 
 @Module({
-  imports: [ConversationsModule, MessagesModule],
+  imports: [ConversationsModule, MessagesModule, AiProviderModule],
   controllers: [AiController],
-  providers: [AiService, AiProviderService],
+  providers: [AiService],
 })
 export class AiModule {}

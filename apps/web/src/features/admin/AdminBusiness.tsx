@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowDownToLine,
+  Calendar,
   CheckCircle2,
   Clock,
   Crown,
@@ -694,7 +695,7 @@ function printBusinessRevenueReport(
       </tbody>
     </table>
       <div class="foot">
-        <span>Nguồn dữ liệu: Bảng đối soát business_orders (VietQR SePay)</span>
+        <span>Nguồn dữ liệu: Hệ thống đối soát thanh toán PingPong (VietQR SePay)</span>
         <span>Tổng số dòng kết xuất: ${items.length}</span>
       </div>
     </div>
@@ -811,6 +812,11 @@ export function AdminBusiness({
     summary.totalRevenue > 0
       ? Math.round((activeSummary.totalRevenue / summary.totalRevenue) * 100)
       : 0;
+  const paidItemsInView = items.filter((item) => item.status === 'paid');
+  const reconciledInView = paidItemsInView.filter((item) =>
+    Boolean(item.transactionId?.trim()),
+  ).length;
+  const latestPaidOrder = paidItemsInView[0];
   const hasFilters = Boolean(
     queryInput.trim() ||
     appliedQuery.trim() ||
@@ -1033,14 +1039,14 @@ export function AdminBusiness({
 
         <section
           className="admin-panel"
-          aria-label="Chỉ số đối soát thanh toán"
+          aria-label="Chỉ số thanh toán và đối soát"
         >
           <div className="admin-panel-heading">
             <div>
-              <h2>Hiệu suất &amp; Đối soát SePay</h2>
+              <h2>Chỉ số thanh toán &amp; Đối soát</h2>
               <p>
-                Theo dõi giá trị đơn hàng trung bình và cơ chế xác thực giao
-                dịch tự động.
+                Theo dõi giá trị đơn trung bình, tỷ lệ hoàn tất QR, chu kỳ đăng
+                ký và trạng thái khớp mã ngân hàng.
               </p>
             </div>
           </div>
@@ -1050,17 +1056,20 @@ export function AdminBusiness({
                 <TrendingUp size={15} aria-hidden="true" />
                 <span>Giá trị đơn TB (AOV)</span>
               </div>
-              <strong>{formatVnd(avgOrderValue)}</strong>
+              <strong>
+                {loading && !data ? '…' : formatVnd(avgOrderValue)}
+              </strong>
               <small>
-                Trung bình trên mỗi đơn đã nhận tiền thành công qua ngân hàng.
+                Trung bình trên mỗi giao dịch thanh toán thành công qua ngân
+                hàng.
               </small>
             </div>
             <div className="admin-ops-card">
               <div className="admin-ops-head">
                 <QrCode size={15} aria-hidden="true" />
-                <span>Tỷ lệ chuyển đổi QR</span>
+                <span>Tỷ lệ hoàn tất QR</span>
               </div>
-              <strong>{conversionRate}%</strong>
+              <strong>{loading && !data ? '…' : `${conversionRate}%`}</strong>
               <small>
                 {activeSummary.paidOrders}/{totalOrders} mã đơn PPG khởi tạo đã
                 hoàn tất chuyển khoản.
@@ -1068,22 +1077,37 @@ export function AdminBusiness({
             </div>
             <div className="admin-ops-card">
               <div className="admin-ops-head">
-                <ShieldCheck size={15} aria-hidden="true" />
-                <span>Chống ghi trùng GD</span>
+                <Calendar size={15} aria-hidden="true" />
+                <span>Chu kỳ đăng ký</span>
               </div>
-              <strong>Idempotent</strong>
+              <strong>
+                {loading && !data
+                  ? '…'
+                  : `${summary.monthlyPaid} Tháng · ${summary.yearlyPaid} Năm`}
+              </strong>
               <small>
-                Khóa dòng UPDLOCK + ràng buộc duy nhất theo mã transaction_id.
+                Gói tháng: {formatVnd(summary.monthlyRevenue)} · Gói năm:{' '}
+                {formatVnd(summary.yearlyRevenue)}.
               </small>
             </div>
             <div className="admin-ops-card">
               <div className="admin-ops-head">
-                <ReceiptText size={15} aria-hidden="true" />
-                <span>Chứng từ &amp; Báo cáo</span>
+                <ShieldCheck size={15} aria-hidden="true" />
+                <span>Đối soát ngân hàng</span>
               </div>
-              <strong>CSV · A4 PDF</strong>
+              <strong>
+                {loading && !data
+                  ? '…'
+                  : activeSummary.paidOrders > 0
+                    ? `${paidItemsInView.length > 0 ? `${reconciledInView}/${paidItemsInView.length}` : activeSummary.paidOrders} đơn khớp mã`
+                    : 'Chưa phát sinh'}
+              </strong>
               <small>
-                Hỗ trợ kết xuất bảng kê Excel và in chứng từ cho từng đơn lẻ.
+                {latestPaidOrder?.transactionId
+                  ? `GD gần nhất: mã NH #${latestPaidOrder.transactionId} (${formatCompactDateTime(latestPaidOrder.createdAt)}).`
+                  : activeSummary.paidOrders > 0
+                    ? `Tất cả ${activeSummary.paidOrders} đơn thành công đều khớp mã tham chiếu ngân hàng.`
+                    : 'Tự động đối chiếu mã tham chiếu chuyển khoản thực tế từ ngân hàng.'}
               </small>
             </div>
           </div>

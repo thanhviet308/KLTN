@@ -9,6 +9,17 @@ export interface ReplySummary {
   excerpt: string;
 }
 
+export interface ScamRiskInfo {
+  suspicious: boolean;
+  score: number;
+  model?: string;
+  severity?: 'low' | 'medium' | 'high';
+  category?: string;
+  categoryLabel?: string;
+  reasons?: string[];
+  safetyTip?: string;
+}
+
 export interface Message {
   id: string;
   conversationId: string;
@@ -21,6 +32,14 @@ export interface Message {
     mentions?: string[];
     forwarded?: boolean;
     autoReply?: boolean;
+    aiGenerated?: boolean;
+    scamShield?: {
+      severity: 'low' | 'medium' | 'high';
+      category: string;
+      categoryLabel: string;
+      reasons: string[];
+      safetyTip: string;
+    };
     attachmentId?: string;
     fileName?: string;
     mimeType?: string;
@@ -41,11 +60,7 @@ export interface Message {
   } | null;
   editedAt?: string | null;
   deletedAt?: string | null;
-  spam?: {
-    suspicious: boolean;
-    score: number;
-    model: string;
-  } | null;
+  spam?: ScamRiskInfo | null;
   createdAt: string;
 }
 export interface Receipt {

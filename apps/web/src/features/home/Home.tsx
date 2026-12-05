@@ -33,6 +33,10 @@ import {
 } from 'lucide-react';
 import * as api from '../../lib/api';
 import { Conversations } from '../conversations/Conversations';
+import {
+  MAX_AVATAR_SOURCE_BYTES,
+  prepareAvatarDataUrl,
+} from '../chat/image-upload';
 import { AiChatbox } from '../ai/AiChatbox';
 import { NotificationCenter } from '../notifications/NotificationCenter';
 import type { NotificationDestination } from '../notifications/notification-model';
@@ -597,6 +601,20 @@ export function Home({
                 <UserCog size={18} strokeWidth={1.8} aria-hidden="true" />
                 Tài khoản của tôi
               </button>
+              {!runningInDesktop && (
+                <a
+                  className="account-menu-link account-desktop-item"
+                  role="menuitem"
+                  href={api.DESKTOP_DOWNLOAD_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setAccountOpen(false)}
+                >
+                  <Download size={18} strokeWidth={1.8} aria-hidden="true" />
+                  <span>Tải cho Windows</span>
+                  <span className="account-menu-pill is-warm">.exe</span>
+                </a>
+              )}
               <button
                 type="button"
                 role="menuitem"
@@ -900,7 +918,7 @@ export function Home({
                           </span>
                           <span className="account-tile-copy">
                             <strong>
-                              Phản hồi tự động
+                              Phản hồi tự động &amp; Lễ tân AI
                               <span
                                 className={`account-inline-status ${autoReplyEnabled ? 'is-on' : ''}`}
                               >
@@ -908,7 +926,8 @@ export function Home({
                               </span>
                             </strong>
                             <small>
-                              Lịch trực và lời nhắn tự động ngoài giờ làm việc
+                              Lịch trực 24/7 và tư vấn tự động theo tri thức cửa
+                              hàng
                             </small>
                           </span>
                           <ChevronRight
@@ -1087,35 +1106,48 @@ export function Home({
                     <div className="account-avatar-stage-info">
                       <strong>{user.displayName}</strong>
                       <small>
-                        Hỗ trợ định dạng PNG, JPEG hoặc WebP · Dung lượng tối đa
-                        512 KB.
+                        Hỗ trợ PNG, JPEG, WebP hoặc BMP (tối đa 15 MB) · Tự động
+                        căn vuông &amp; tối ưu độ nét.
                       </small>
                       <input
                         ref={avatarInputRef}
                         type="file"
-                        accept="image/png,image/jpeg,image/webp"
+                        accept="image/png,image/jpeg,image/webp,image/bmp"
                         hidden
                         disabled={busy}
                         onChange={(event) => {
                           const file = event.target.files?.[0];
                           event.target.value = '';
                           if (!file) return;
-                          if (file.size > 512 * 1024) {
-                            setError('Ảnh cần nhỏ hơn 512 KB.');
+                          if (file.size > MAX_AVATAR_SOURCE_BYTES) {
+                            setError('Ảnh quá lớn (hỗ trợ tối đa 15 MB).');
                             return;
                           }
                           void action(
                             async () => {
-                              const image = await new Promise<string>(
-                                (resolve, reject) => {
-                                  const reader = new FileReader();
-                                  reader.onload = () =>
-                                    resolve(String(reader.result));
-                                  reader.onerror = () =>
-                                    reject(new Error('FILE_READ_FAILED'));
-                                  reader.readAsDataURL(file);
-                                },
-                              );
+                              let image: string;
+                              try {
+                                image = await prepareAvatarDataUrl(file);
+                              } catch (err) {
+                                const code =
+                                  err instanceof Error ? err.message : '';
+                                if (code === 'AVATAR_SOURCE_TOO_LARGE') {
+                                  throw new Error(
+                                    'Ảnh quá lớn (hỗ trợ tối đa 15 MB).',
+                                    { cause: err },
+                                  );
+                                }
+                                if (code === 'AVATAR_UNSUPPORTED_FORMAT') {
+                                  throw new Error(
+                                    'Vui lòng chọn tệp ảnh hợp lệ (PNG, JPEG, WebP hoặc BMP).',
+                                    { cause: err },
+                                  );
+                                }
+                                throw new Error(
+                                  'Không thể xử lý ảnh này. Hãy thử một ảnh PNG, JPEG hoặc WebP khác.',
+                                  { cause: err },
+                                );
+                              }
                               const result = await api.authenticated<{
                                 user: api.User;
                               }>('/users/me/avatar', { image }, 'PATCH');

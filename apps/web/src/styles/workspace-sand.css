@@ -967,6 +967,8 @@
 .home-shell .account-hero-avatar {
   width: 78px;
   height: 78px;
+  border-radius: 50%;
+  border: 3px solid #fffdf9;
   font-size: 28px;
   box-shadow: 0 6px 18px rgb(58 42 29 / 10%);
 }
@@ -1384,16 +1386,18 @@
   align-items: center;
   gap: 22px;
   flex-wrap: wrap;
-  padding: 18px 20px;
+  padding: 20px 22px;
   border-radius: 16px;
   border: 1px solid #efe4d7;
   background: #fcf8f2;
 }
 
 .home-shell .account-stage-photo {
-  width: 92px;
-  height: 92px;
+  width: 96px;
+  height: 96px;
   margin: 0;
+  border-radius: 50%;
+  border: 3px solid #fffdf9;
   font-size: 32px;
   flex-shrink: 0;
   box-shadow: 0 8px 22px rgb(58 42 29 / 12%);
@@ -1407,7 +1411,7 @@
 }
 
 .home-shell .account-avatar-stage-info strong {
-  font-size: 16px;
+  font-size: 16.5px;
   font-weight: 800;
   color: #2c2018;
 }
@@ -1418,19 +1422,39 @@
   line-height: 1.45;
 }
 
+.home-shell .account-detail-card button.primary,
+.home-shell .account-detail-card button.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: auto;
+  min-height: 42px;
+  margin: 0;
+  padding: 10px 18px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    transform 140ms ease;
+}
+
+.home-shell .account-detail-card button.primary:hover:not(:disabled),
+.home-shell .account-detail-card button.secondary:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
 .home-shell .account-avatar-buttons {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: 8px;
-}
-
-.home-shell .account-avatar-buttons button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 42px;
+  margin-top: 10px;
 }
 
 .home-shell .account-danger-soft {
@@ -1575,15 +1599,11 @@
   overflow-wrap: anywhere;
 }
 
-.home-shell .account-copy-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.home-shell .account-detail-card button.account-copy-btn {
   min-height: 34px;
   padding: 6px 12px;
   border-radius: 9px;
   font-size: 12.5px;
-  font-weight: 700;
 }
 
 .home-shell .account-logout-bar {
@@ -2221,11 +2241,13 @@
   box-shadow: 0 16px 45px #38241720;
 }
 
-.home-shell .account-menu button {
+.home-shell .account-menu button,
+.home-shell .account-menu .account-menu-link {
   color: #5e4130;
 }
 
-.home-shell .account-menu button:hover {
+.home-shell .account-menu button:hover,
+.home-shell .account-menu .account-menu-link:hover {
   background: #fae9da;
 }
 
@@ -3904,6 +3926,19 @@
   font-weight: 700;
 }
 
+.home-shell .account-menu-pill.is-warm {
+  background: #fbeee3;
+  border-color: #ecc8ac;
+  color: #a9471b;
+}
+
+@media (max-width: 768px) {
+  .home-shell .account-desktop-item,
+  .home-shell .account-desktop-banner:not(.is-active) {
+    display: none;
+  }
+}
+
 /* Clipboard / Drag-and-drop attachment preview tray */
 .pasted-attachments-bar {
   display: flex;
@@ -4065,4 +4100,130 @@
     justify-content: center;
     margin-top: 4px;
   }
+}
+
+/* ---- AI Scam & Phishing Shield (Message Requests + Bubbles) & AI Receptionist Tag ---- */
+.home-shell .thread-risk-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fdebe7;
+  border: 1px solid #ebb8ae;
+  color: #a8281c;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.home-shell .chat-request-banner.is-risky {
+  border-top-color: #eab9ae;
+  background: #fff9f7;
+}
+
+.home-shell .chat-request-ai-shield {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.home-shell .chat-request-ai-shield svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.home-shell .chat-request-ai-shield.is-safe {
+  align-items: center;
+  background: #f1f8f4;
+  border: 1px solid #cde5d6;
+  color: #1f6340;
+}
+
+.home-shell .chat-request-ai-shield.is-safe svg {
+  margin-top: 0;
+  color: #1c7c4c;
+}
+
+.home-shell .chat-request-ai-shield.is-risky {
+  background: #fff2ef;
+  border: 1px solid #ecc0b6;
+  color: #6e1f18;
+}
+
+.home-shell .chat-request-ai-shield.is-risky svg {
+  color: #c23022;
+}
+
+.home-shell .chat-request-ai-shield.is-risky strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  color: #8f1d14;
+}
+
+.home-shell .chat-request-ai-shield.is-risky strong span {
+  font-weight: 700;
+  color: #b53427;
+}
+
+.home-shell .chat-request-ai-shield.is-risky ul {
+  margin: 4px 0 5px;
+  padding-left: 18px;
+}
+
+.home-shell .chat-request-ai-shield.is-risky li {
+  margin: 2px 0;
+  font-weight: 600;
+}
+
+.home-shell .chat-request-ai-shield.is-risky small {
+  display: block;
+  color: #7d362e;
+  font-size: 12px;
+}
+
+.home-shell .spam-warning.is-high {
+  border-color: #eab4a8;
+  background: #fff1ee;
+}
+
+.home-shell .spam-warning strong em {
+  font-style: normal;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.home-shell .spam-warning .spam-reason {
+  display: block;
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.home-shell .message-auto-reply-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(183 80 32 / 11%);
+  border: 1px solid rgb(183 80 32 / 22%);
+  color: #963c14;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.home-shell .message-bubble.mine .message-auto-reply-tag {
+  background: rgb(255 255 255 / 20%);
+  border-color: rgb(255 255 255 / 32%);
+  color: #fffdf9;
 }

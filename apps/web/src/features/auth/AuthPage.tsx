@@ -257,15 +257,39 @@ export function AuthPage({
     <div
       className={`page ${mode === 'login' ? 'auth-login' : 'auth-register'}`}
     >
-      <a className="brand" href="/" aria-label="PingPong — trang chủ">
-        <span className="social-brand-icon" aria-hidden="true">
-          <i>•••</i>
-          <i>•••</i>
-        </span>
-        <span>
-          Ping<span className="brand-coral">Pong</span>
-        </span>
-      </a>
+      <header className="auth-topbar">
+        <a className="brand" href="/" aria-label="PingPong — trang chủ">
+          <span className="social-brand-icon" aria-hidden="true">
+            <i>•••</i>
+            <i>•••</i>
+          </span>
+          <span>
+            Ping<span className="brand-coral">Pong</span>
+          </span>
+        </a>
+        {!api.isDesktopApp() && (
+          <a
+            className="auth-desktop-download"
+            href={api.DESKTOP_DOWNLOAD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Tải bộ cài đặt PingPong Desktop cho Windows (.exe)"
+          >
+            <span className="auth-desktop-icon" aria-hidden="true">
+              <Monitor size={15} />
+            </span>
+            <span className="auth-desktop-copy">
+              <strong>Tải cho Windows</strong>
+              <small>Ứng dụng PC · .exe</small>
+            </span>
+            <Download
+              size={14}
+              className="auth-desktop-arrow"
+              aria-hidden="true"
+            />
+          </a>
+        )}
+      </header>
       <aside className="story">
         <div className="story-content">
           <h1>
@@ -660,20 +684,6 @@ export function AuthPage({
             </>
           )}
         </motion.section>
-        {!api.isDesktopApp() && (
-          <a
-            className="auth-desktop-download"
-            href={api.DESKTOP_DOWNLOAD_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Monitor size={16} aria-hidden="true" />
-            <span>
-              Dùng máy tính? <strong>Tải PingPong cho Windows (.exe)</strong>
-            </span>
-            <Download size={15} aria-hidden="true" />
-          </a>
-        )}
         <footer className="main-footer">
           Một lời chào nhỏ. Một kết nối mới.
         </footer>

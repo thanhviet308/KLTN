@@ -1,0 +1,276 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+require('reflect-metadata');
+process.env.MESSAGE_ENCRYPTION_KEYS =
+  process.env.MESSAGE_ENCRYPTION_KEYS || `1:${'18'.repeat(32)}`;
+
+const {
+  analyzeMessageScamRisk,
+} = require('../dist/modules/messages/scam-shield');
+const {
+  predictEmbeddedLinearSvm,
+} = require('../dist/modules/messages/linear-svm-classifier');
+const {
+  SpamDetectionService,
+} = require('../dist/modules/messages/spam-detection.service');
+const {
+  computeInstantReportTriage,
+} = require('../dist/modules/reports/report-triage');
+const { ReportsService } = require('../dist/modules/reports/reports.service');
+const {
+  composeBusinessReceptionistReply,
+  decodeStoredAutoReplyBody,
+  encodeStoredAutoReplyBody,
+  loadAutoReplyConfig,
+  saveAutoReplyConfig,
+} = require('../dist/modules/business/business-auto-reply');
+
+test('Hybrid Scam Shield classifies OTP phishing, CTV job scams, urgent transfers, stranger links, and clean greetings', async () => {
+  const otp = analyzeMessageScamRisk(
+    'Tài khoản của bạn sắp bị khóa, gửi ngay mã OTP 6 số để xác minh!',
+  );
+  assert.equal(otp.suspicious, true);
+  assert.equal(otp.category, 'otp_credential');
+  assert.equal(otp.severity, 'high');
+  assert.ok(otp.reasons.length >= 1);
+
+  const job = analyzeMessageScamRisk(
+    'Tuyển CTV làm nhiệm vụ thả tim nhận hoa hồng 500k/ngày qua Telegram, rút tiền ngay!',
+  );
+  assert.equal(job.suspicious, true);
+  assert.equal(job.category, 'job_scam');
+
+  const money = analyzeMessageScamRisk(
+    'Mình đang cấp cứu kẹt tiền gấp, chuyển khoản giúp mình 3 triệu vào số tài khoản này tối mình hoàn lại ngay.',
+  );
+  assert.equal(money.suspicious, true);
+  assert.equal(money.category, 'financial_scam');
+
+  const strangerLink = analyzeMessageScamRisk(
+    'Xem hồ sơ ở đây nhé https://example-promo.com/invite',
+    null,
+    { isStrangerRequest: true },
+  );
+  assert.equal(strangerLink.suspicious, true);
+  assert.equal(strangerLink.category, 'phishing_link');
+
+  const clean = analyzeMessageScamRisk(
+    'Chào bạn, mình cùng nhóm đồ án môn Lập trình mạng, chiều nay họp lúc 15h nhé!',
+    null,
+    { isStrangerRequest: true },
+  );
+  assert.equal(clean.suspicious, false);
+  assert.equal(clean.category, 'clean');
+
+  // Embedded self-trained Linear SVM runs in-process without Python/SPAM_DETECTION_URL
+  const bankPhishSvm = predictEmbeddedLinearSvm(
+    'Thông báo từ VIETINBANK: vui lòng đăng nhập vào vietinbamk.com ngay để xác thực tránh khóa tài khoản',
+  );
+  assert.equal(bankPhishSvm.label, true);
+  assert.equal(bankPhishSvm.model, 'Linear SVM');
+
+  const casualChatSvm = predictEmbeddedLinearSvm(
+    'Alo tối nay ăn cơm chưa bạn ơi, chiều họp nhóm khóa luận nhé!',
+  );
+  assert.equal(casualChatSvm.label, false);
+
+  const detector = new SpamDetectionService({ get: () => undefined });
+  const livePred = await detector.predict(
+    'Tai khoan ACB cua ban dang giao dich la, vui long dang nhap https://acb.i-pay.vip de huy giao dich',
+  );
+  assert.equal(livePred.label, true);
+  assert.ok(livePred.model.includes('Linear SVM'));
+
+  const cleanPred = await detector.predict('Ok cảm ơn bạn nhiều nha!');
+  assert.equal(cleanPred.label, false);
+});
+
+test('AI Report Triage scores urgent repeat-offender scams, low-evidence complaints, and multimodal Gemini evidence analysis', async () => {
+  const urgent = computeInstantReportTriage({
+    targetType: 'user',
+    reason: 'Giả mạo lừa đảo yêu cầu chuyển khoản và lấy mã OTP của mình',
+    snapshot: { evidenceImage: { fileName: 'proof.webp' } },
+    subjectStats: { totalReports: 4, openReports: 2, resolvedReports: 1 },
+  });
+  assert.equal(urgent.priority, 'urgent');
+  assert.equal(urgent.recommendedAction, 'block_user');
+  assert.ok(urgent.score >= 85);
+
+  const vague = computeInstantReportTriage({
+    targetType: 'user',
+    reason: 'Không thích',
+    snapshot: {},
+    subjectStats: { totalReports: 1, openReports: 1, resolvedReports: 0 },
+  });
+  assert.equal(vague.priority, 'low');
+  assert.equal(vague.recommendedAction, 'dismiss_insufficient');
+
+  // Unsubstantiated preset category ("Đe dọa hoặc bạo lực: Tôi sợ hãi quá") with ZERO screenshot and 0 prior violations must NOT get urgent/high or block_user!
+  const unverifiedPreset = computeInstantReportTriage({
+    targetType: 'user',
+    reason: 'Đe dọa hoặc bạo lực: Tôi sợ hãi quá',
+    snapshot: { displayName: 'Thịnh Nguyễn' },
+    subjectStats: { totalReports: 1, openReports: 1, resolvedReports: 0 },
+  });
+  assert.equal(unverifiedPreset.priority, 'low');
+  assert.ok(unverifiedPreset.score <= 35);
+  assert.equal(unverifiedPreset.recommendedAction, 'dismiss_insufficient');
+
+  // Deep Multimodal AI analysis reads attached evidence screenshot without querying private chats
+  const reportRow = {
+    id: '10000000-0000-4000-8000-000000000055',
+    reporterId: '10000000-0000-4000-8000-000000000010',
+    targetType: 'user',
+    targetId: '10000000-0000-4000-8000-000000000020',
+    reportedUserId: '10000000-0000-4000-8000-000000000020',
+    reason: 'Dụ bấm link giả mạo ngân hàng trong ảnh chụp màn hình',
+    status: 'open',
+    snapshot: {
+      evidenceImage: {
+        objectKey: 'ev-key-1',
+        fileName: 'evidence.png',
+        mimeType: 'image/png',
+        size: '1024',
+      },
+    },
+  };
+  let savedRow = null;
+  let capturedAiInput = null;
+  const builder = {
+    addSelect: () => builder,
+    where: () => builder,
+    getOne: async () => reportRow,
+  };
+  const repo = {
+    findOneBy: async () => reportRow,
+    createQueryBuilder: () => builder,
+    save: async (r) => {
+      savedRow = r;
+      return r;
+    },
+  };
+  const service = new ReportsService(
+    {
+      getRepository: () => repo,
+      query: async () => [
+        { totalReports: 2, openReports: 2, resolvedReports: 0 },
+      ],
+    },
+    {},
+    {
+      available: () => true,
+      analyzeModerationReport: async (input) => {
+        capturedAiInput = input;
+        return {
+          priority: 'urgent',
+          score: 94,
+          categoryLabel: 'Giả mạo ngân hàng qua ảnh bằng chứng',
+          reasons: [
+            'Ảnh chụp bằng chứng hiển thị đường dẫn giả mạo trang đăng nhập ngân hàng.',
+            'Tài khoản đang có 2 báo cáo chờ xử lý.',
+          ],
+          recommendedAction: 'block_user',
+          suggestedResolution:
+            'Xác nhận hành vi phát tán link giả mạo ngân hàng qua bằng chứng hình ảnh — Đã khóa tài khoản.',
+        };
+      },
+    },
+    {
+      readBuffer: async () => Buffer.from('fake-png-bytes'),
+    },
+  );
+
+  const analyzed = await service.analyzeWithAi(
+    { id: 'admin-1', role: 'admin' },
+    reportRow.id,
+  );
+  assert.equal(analyzed.aiTriage.source, 'gemini_multimodal');
+  assert.equal(analyzed.aiTriage.analyzedEvidenceImage, true);
+  assert.equal(analyzed.aiTriage.priority, 'urgent');
+  assert.ok(capturedAiInput.evidenceImage.base64.length > 0);
+  assert.ok(savedRow.snapshot.aiAnalysis);
+});
+
+test('Business Pro 24/7 AI Receptionist persists encrypted knowledge base and answers customer inquiries', async () => {
+  // Plain legacy string remains plain when AI fields are empty
+  const plainEncoded = encodeStoredAutoReplyBody({
+    body: 'Hiện shop đang nghỉ.',
+    aiEnabled: false,
+    businessName: '',
+    knowledgeBase: '',
+  });
+  assert.equal(plainEncoded, 'Hiện shop đang nghỉ.');
+  assert.equal(decodeStoredAutoReplyBody(plainEncoded).aiEnabled, false);
+
+  // V2 structured envelope round-trips through encrypted DB column
+  let storedRow = null;
+  const mockDb = {
+    query: async (sql, params) => {
+      if (sql.includes('FROM business_orders')) return [{ rank: 2 }];
+      if (sql.includes('MERGE INTO business_auto_replies')) {
+        storedRow = {
+          enabled: params[1],
+          mode: params[2],
+          startMinute: params[3],
+          endMinute: params[4],
+          timezoneOffset: params[5],
+          cooldownHours: params[6],
+          body: params[7],
+        };
+        return [];
+      }
+      if (sql.includes('FROM business_auto_replies')) {
+        return storedRow ? [storedRow] : [];
+      }
+      return [];
+    },
+  };
+
+  const view = await saveAutoReplyConfig(mockDb, 'pro-owner', {
+    enabled: true,
+    mode: 'outside_hours',
+    startTime: '08:00',
+    endTime: '18:00',
+    timezoneOffset: 420,
+    cooldownHours: 6,
+    body: 'Xin chào! Shop sẽ phản hồi sớm nhất.',
+    aiEnabled: true,
+    businessName: 'Tiệm Cà Phê Mộc',
+    knowledgeBase:
+      '- Bạc xỉu đá: 35.000đ, Trà đào cam sả: 42.000đ.\n- Địa chỉ: 45 Lê Lợi, Quận 1.\n- Giao hàng miễn phí bán kính 3km.',
+  });
+  assert.equal(view.aiEnabled, true);
+  assert.equal(view.businessName, 'Tiệm Cà Phê Mộc');
+
+  const loaded = await loadAutoReplyConfig(mockDb, 'pro-owner');
+  assert.equal(loaded.aiEnabled, true);
+  assert.equal(loaded.businessName, 'Tiệm Cà Phê Mộc');
+  assert.ok(loaded.knowledgeBase.includes('35.000đ'));
+
+  // Deterministic offline fallback answers accurately from knowledge base when Gemini is unavailable
+  const fallbackAnswer = await composeBusinessReceptionistReply({
+    config: loaded,
+    customerName: 'Minh',
+    incomingText: 'Shop ơi bạc xỉu giá bao nhiêu tiền ạ?',
+    aiProvider: { available: () => false },
+  });
+  assert.equal(fallbackAnswer.aiGenerated, true);
+  assert.ok(fallbackAnswer.body.includes('35.000đ'));
+  assert.ok(fallbackAnswer.body.includes('Tiệm Cà Phê Mộc'));
+
+  // Uses Gemini provider when available
+  const geminiAnswer = await composeBusinessReceptionistReply({
+    config: loaded,
+    customerName: 'Minh',
+    incomingText: 'Shop ở địa chỉ nào vậy?',
+    aiProvider: {
+      available: () => true,
+      generateBusinessAutoReply: async () => ({
+        reply:
+          'Chào Minh! Tiệm Cà Phê Mộc ở 45 Lê Lợi, Quận 1 và có giao miễn phí trong 3km nhé.',
+      }),
+    },
+  });
+  assert.equal(geminiAnswer.aiGenerated, true);
+  assert.ok(geminiAnswer.body.includes('45 Lê Lợi'));
+});

@@ -16,4 +16,6 @@ ml/spam_detection/artifacts/
 ml/spam_detection/reports/
 ml/spam_detection/web/data/
 apps/desktop/release/
+apps/api/src/modules/messages/linear-svm-weights.ts
+
 

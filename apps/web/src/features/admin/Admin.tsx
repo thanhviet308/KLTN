@@ -618,7 +618,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
           <div className="admin-topbar-actions">
             <span className={`admin-preview-pill ${isAdmin ? 'is-live' : ''}`}>
               <i className="admin-live-dot" aria-hidden="true" />
-              {isAdmin ? 'Dữ liệu SQL Server trực tiếp' : 'Chế độ xem thử'}
+              {isAdmin ? 'Dữ liệu thời gian thực' : 'Chế độ xem thử'}
             </span>
           </div>
         </header>
@@ -1016,8 +1016,8 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                     <div>
                       <h2>Hạ tầng AI, Cuộc gọi &amp; Lưu trữ</h2>
                       <p>
-                        Hiệu suất dịch vụ trợ lý AI, đàm thoại WebRTC/LiveKit và
-                        dung lượng tệp mã hóa.
+                        Hiệu suất trợ lý AI, lọc Spam, đàm thoại WebRTC/LiveKit,
+                        phòng chat và lưu trữ tệp mã hóa.
                       </p>
                     </div>
                   </div>
@@ -1071,16 +1071,21 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
 
                     <div className="admin-ops-card">
                       <div className="admin-ops-head">
-                        <Users size={17} />
-                        <span>Mức độ gắn kết người dùng</span>
+                        <ShieldCheck size={17} />
+                        <span>Kiểm duyệt AI &amp; Phòng chat</span>
                       </div>
                       <strong>
-                        {activeData.users.active24h ?? 0} DAU /{' '}
-                        {activeData.users.active7d ?? 0} WAU
+                        {(
+                          (activeData.totals.directConversationsTotal ?? 0) +
+                          activeData.totals.groupsTotal
+                        ).toLocaleString('vi-VN')}{' '}
+                        phòng hoạt động
                       </strong>
                       <small>
-                        Đăng ký mới kỳ này: {activeData.users.newPeriod ?? 0}{' '}
-                        tài khoản · {activeData.users.admins} Admin
+                        Chat 1-1:{' '}
+                        {activeData.totals.directConversationsTotal ?? 0} ·
+                        Nhóm: {activeData.totals.groupsTotal} · Spam AI:{' '}
+                        {activeData.totals.spamDetectedPeriod ?? 0}
                       </small>
                     </div>
                   </div>

@@ -70,6 +70,14 @@ export class Message {
     mentions?: string[];
     forwarded?: boolean;
     autoReply?: boolean;
+    aiGenerated?: boolean;
+    scamShield?: {
+      severity: 'low' | 'medium' | 'high';
+      category: string;
+      categoryLabel: string;
+      reasons: string[];
+      safetyTip: string;
+    };
     latitude?: number;
     longitude?: number;
     attachmentId?: string;
