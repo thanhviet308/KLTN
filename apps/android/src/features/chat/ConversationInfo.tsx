@@ -741,7 +741,7 @@ export function ConversationInfo({
           </View>
         </View>
         {owner &&
-          members.length >= GROUP_MEMBER_LIMIT &&
+          Boolean(user.isBusiness || user.businessTier) &&
           capacity === GROUP_MEMBER_LIMIT && (
             <Pressable
               accessibilityRole="button"

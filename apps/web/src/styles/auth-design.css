@@ -582,3 +582,39 @@
     font-size: clamp(45px, 4.3vw, 58px);
   }
 }
+
+.page .auth-desktop-download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  align-self: center;
+  margin-top: 14px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid #ead4df;
+  background: rgb(255 250 252 / 86%);
+  backdrop-filter: blur(8px);
+  color: #6f4c63;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 4px 14px rgb(92 35 68 / 6%);
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    transform 150ms ease;
+}
+
+.page .auth-desktop-download strong {
+  color: #b73b5e;
+  font-weight: 800;
+}
+
+.page .auth-desktop-download:hover {
+  background: #fff4f8;
+  border-color: #dcbad0;
+  color: #48132f;
+  transform: translateY(-1px);
+}

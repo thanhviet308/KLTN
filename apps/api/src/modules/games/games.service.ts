@@ -1,10 +1,13 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, IsNull } from 'typeorm';
 import type { EntityManager } from 'typeorm';
 import { Conversation } from '../database/entities/conversation.entity';
 import { ConversationMember } from '../database/entities/conversation-member.entity';
+import { ConversationMemberPeriod } from '../database/entities/conversation-member-period.entity';
+import { Friendship } from '../database/entities/friendship.entity';
 import { GameSession } from '../database/entities/game-session.entity';
 import { Message } from '../database/entities/message.entity';
+import { MessageRequest } from '../database/entities/message-request.entity';
 import { RealtimeEvents } from '../realtime/realtime-events.module';
 import {
   BOARD_DIMS,
@@ -147,11 +150,29 @@ export class GamesService implements OnModuleInit {
     conversationId: string,
     userId: string,
   ) {
+    const conv = await manager.getRepository(Conversation).findOneBy({
+      id: conversationId,
+      deletedAt: IsNull(),
+    });
+    if (!conv) {
+      fail(404, 'CONVERSATION_NOT_FOUND', 'Conversation was not found');
+    }
+    const activePeriod = await manager
+      .getRepository(ConversationMemberPeriod)
+      .findOneBy({
+        conversationId,
+        userId,
+        leftAt: IsNull(),
+      });
+    if (!activePeriod) {
+      fail(404, 'CONVERSATION_NOT_FOUND', 'Conversation was not found');
+    }
     const member = await manager
       .getRepository(ConversationMember)
       .findOneBy({ conversationId, userId });
     if (!member)
       fail(404, 'CONVERSATION_NOT_FOUND', 'Conversation was not found');
+    return member;
   }
 
   async current(userId: string, conversationId: string) {
@@ -209,24 +230,45 @@ export class GamesService implements OnModuleInit {
             'Trong nhóm chỉ hỗ trợ các trò chơi dành riêng cho nhóm',
           );
         }
-        const members = await manager
-          .getRepository(ConversationMember)
-          .findBy({ conversationId });
-        const otherMember = members.find((m) => m.userId !== userId);
-        if (!otherMember) {
+        const activePeriods = await manager
+          .getRepository(ConversationMemberPeriod)
+          .findBy({ conversationId, leftAt: IsNull() });
+        const otherPeriod = activePeriods.find(
+          (p) => p.userId.toLowerCase() !== userId.toLowerCase(),
+        );
+        if (!otherPeriod) {
           fail(
             400,
             'GAME_GROUP_NEEDS_MEMBERS',
             'Nhóm cần ít nhất 2 thành viên để mở trò chơi nhóm',
           );
         }
-        opponentId = otherMember.userId;
+        opponentId = otherPeriod.userId;
       } else {
         if (isGroupGame) {
           fail(
             400,
             'GAME_GROUP_ONLY',
             'Trò chơi này chỉ dành cho cuộc trò chuyện nhóm',
+          );
+        }
+        const friendship = await manager.getRepository(Friendship).findOneBy({
+          pairLowId: conversation.directUserLowId!,
+          pairHighId: conversation.directUserHighId!,
+          status: 'accepted',
+        });
+        const acceptedRequest = friendship
+          ? null
+          : await manager.getRepository(MessageRequest).findOneBy({
+              pairLowId: conversation.directUserLowId!,
+              pairHighId: conversation.directUserHighId!,
+              status: 'accepted',
+            });
+        if (!friendship && !acceptedRequest) {
+          fail(
+            403,
+            'MESSAGING_PERMISSION_REQUIRED',
+            'Cần kết bạn hoặc được chấp nhận tin nhắn chờ trước khi mời chơi trò chơi.',
           );
         }
         opponentId =
@@ -312,14 +354,18 @@ export class GamesService implements OnModuleInit {
   private async update(
     userId: string,
     id: string,
-    action: (game: GameSession) => void,
+    action: (game: GameSession, role: string) => void,
   ) {
     const game = await this.db.transaction(async (manager) => {
       const row = await manager
         .getRepository(GameSession)
         .findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!row) fail(404, 'GAME_NOT_FOUND', 'Game was not found');
-      await this.member(manager, row.conversationId, userId);
+      const actorMember = await this.member(
+        manager,
+        row.conversationId,
+        userId,
+      );
       if (
         !GROUP_GAME_TYPES.has(row.gameType) &&
         row.xUserId !== userId &&
@@ -327,7 +373,7 @@ export class GamesService implements OnModuleInit {
       ) {
         fail(404, 'GAME_NOT_FOUND', 'Game was not found');
       }
-      action(row);
+      action(row, actorMember.role);
       row.updatedAt = new Date();
       return manager.getRepository(GameSession).save(row);
     });
@@ -358,12 +404,20 @@ export class GamesService implements OnModuleInit {
   }
 
   decline(userId: string, id: string) {
-    return this.update(userId, id, (game) => {
+    return this.update(userId, id, (game, role) => {
       const isGroupGame = GROUP_GAME_TYPES.has(game.gameType);
-      if (
-        (!isGroupGame && game.oUserId !== userId && game.xUserId !== userId) ||
-        game.status !== 'invited'
-      )
+      if (isGroupGame) {
+        if (game.xUserId !== userId && role !== 'owner' && role !== 'admin') {
+          fail(
+            403,
+            'GAME_FORBIDDEN',
+            'Chỉ người tạo bàn hoặc quản trị viên nhóm mới có thể hủy lời mời.',
+          );
+        }
+      } else if (game.oUserId !== userId && game.xUserId !== userId) {
+        fail(409, 'GAME_STATE_CONFLICT', 'Game invitation is no longer open');
+      }
+      if (game.status !== 'invited')
         fail(409, 'GAME_STATE_CONFLICT', 'Game invitation is no longer open');
       game.status = 'declined';
       game.finishedAt = new Date();
@@ -374,6 +428,13 @@ export class GamesService implements OnModuleInit {
     return this.update(userId, id, (game) => {
       if (game.status !== 'active')
         fail(409, 'GAME_STATE_CONFLICT', 'Game is not active');
+      if (game.xUserId !== userId && game.oUserId !== userId) {
+        fail(
+          403,
+          'GAME_FORBIDDEN',
+          'Chỉ người đang tham gia ván đấu mới có thể đầu hàng.',
+        );
+      }
       this.timedOutGames.delete(game.id);
       game.status = 'forfeited';
       game.winnerId = game.xUserId === userId ? game.oUserId : game.xUserId;

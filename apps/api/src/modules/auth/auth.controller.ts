@@ -34,6 +34,49 @@ import { authError } from './auth-error';
 const COOKIE = 'refresh_token';
 const COOKIE_PATH = '/api/v1/auth';
 
+function inferDeviceNameFromUserAgent(
+  rawUa: string | undefined,
+  client: 'web' | 'android',
+): string {
+  if (client === 'android') return 'PingPong Android';
+  const ua = rawUa ?? '';
+  if (!ua) return 'Trình duyệt web';
+  const os = /iPad/i.test(ua)
+    ? 'iPadOS'
+    : /iPhone|iPod/i.test(ua)
+      ? 'iPhone (iOS)'
+      : /Android/i.test(ua)
+        ? 'Android'
+        : /Windows/i.test(ua)
+          ? 'Windows'
+          : /Macintosh|Mac OS X/i.test(ua)
+            ? 'macOS'
+            : /Linux/i.test(ua)
+              ? 'Linux'
+              : 'Máy tính';
+  if (/PingPongDesktop\//i.test(ua)) {
+    return `PingPong Desktop · ${os}`;
+  }
+  const browser = /Zalo/i.test(ua)
+    ? 'Zalo'
+    : /FBAN|FBIOS|Messenger/i.test(ua)
+      ? 'Messenger'
+      : /coc_coc_browser/i.test(ua)
+        ? 'Cốc Cốc'
+        : /EdgA?\/|EdgiOS\//i.test(ua)
+          ? 'Edge'
+          : /OPR\/|OPiOS\//i.test(ua)
+            ? 'Opera'
+            : /Firefox\/|FxiOS\//i.test(ua)
+              ? 'Firefox'
+              : /CriOS\/|Chrome\//i.test(ua)
+                ? 'Chrome'
+                : /Safari\//i.test(ua)
+                  ? 'Safari'
+                  : 'Trình duyệt';
+  return `${browser} · ${os}`;
+}
+
 @UseGuards(AuthRateLimitGuard)
 @Controller('auth')
 export class AuthController {
@@ -225,8 +268,15 @@ export class AuthController {
   ) {
     const client = this.client(request, response);
     this.limiter.login(input.email, response);
+    const resolvedDeviceName =
+      !input.deviceName || input.deviceName.startsWith('Trình duyệt · ')
+        ? inferDeviceNameFromUserAgent(request.headers['user-agent'], client)
+        : input.deviceName;
     return this.respond(
-      await this.auth.login(input, String(response.getHeader('x-request-id'))),
+      await this.auth.login(
+        { ...input, deviceName: resolvedDeviceName },
+        String(response.getHeader('x-request-id')),
+      ),
       client,
       response,
     );

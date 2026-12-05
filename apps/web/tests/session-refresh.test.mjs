@@ -363,3 +363,37 @@ test('authenticated GET requests retry once on transient network or 502 drops wi
     globalThis.fetch = originalFetch;
   }
 });
+
+test('detectBrowserDeviceName identifies Safari/Chrome on iPhone, iPadOS, Android, and desktop browsers cleanly', async () => {
+  const api = await client('device-name');
+  assert.equal(
+    api.detectBrowserDeviceName(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+    ),
+    'Safari · iPhone (iOS)',
+  );
+  assert.equal(
+    api.detectBrowserDeviceName(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1',
+    ),
+    'Chrome · iPhone (iOS)',
+  );
+  assert.equal(
+    api.detectBrowserDeviceName(
+      'Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+    ),
+    'Safari · iPadOS',
+  );
+  assert.equal(
+    api.detectBrowserDeviceName(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) coc_coc_browser/114.0 Chrome/108.0 Safari/537.36',
+    ),
+    'Cốc Cốc · Windows',
+  );
+  assert.equal(
+    api.detectBrowserDeviceName(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Electron/35.7.5 Safari/537.36 PingPongDesktop/1.0.0',
+    ),
+    'PingPong Desktop · Windows',
+  );
+});

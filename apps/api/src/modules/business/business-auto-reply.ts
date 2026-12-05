@@ -162,6 +162,11 @@ export async function saveAutoReplyConfig(
   if (startMinute === null || endMinute === null) {
     throw new BadRequestException('Invalid working hours');
   }
+  if (mode === 'outside_hours' && startMinute === endMinute) {
+    throw new BadRequestException(
+      'Giờ bắt đầu và giờ kết thúc khung giờ làm việc không được trùng nhau.',
+    );
+  }
   const timezoneOffset =
     typeof payload.timezoneOffset === 'number' &&
     Number.isInteger(payload.timezoneOffset) &&

@@ -129,6 +129,22 @@ export const ChatComposer = memo(
     );
 
     async function handleSend(quickText?: string) {
+      if (
+        !quickText &&
+        slashMatch !== null &&
+        matchingQuickReplies.length > 0
+      ) {
+        const exactMatch =
+          matchingQuickReplies.find(
+            tpl => tpl.shortcut.toLowerCase() === slashMatch,
+          ) ??
+          (matchingQuickReplies.length === 1 ? matchingQuickReplies[0] : null);
+        if (exactMatch) {
+          setBody(exactMatch.body);
+          onTypingChange(true);
+          return;
+        }
+      }
       const text = (quickText ?? body).trim();
       if (sending || !text) return;
       setEmojiOpen(false);

@@ -359,6 +359,36 @@ export class CallsService {
       if (members.length < 2)
         fail(409, 'CALL_NO_RECIPIENTS', 'Call requires another active member');
 
+      if (typeof manager.query === 'function') {
+        const checkUserIds =
+          conversation.type === 'direct'
+            ? members.map((m) => m.userId)
+            : [actorId];
+        const busyRows: { userId: string }[] = await manager.query(
+          `SELECT TOP 1 cp.user_id AS "userId"
+           FROM call_participants cp
+           JOIN calls c ON c.id = cp.call_id
+           WHERE cp.user_id IN (${checkUserIds.map((_, i) => `@${i}`).join(', ')})
+             AND cp.status IN ('accepted', 'joined')
+             AND (
+               c.status = 'active'
+               OR (c.status = 'ringing' AND c.ring_expires_at > SYSDATETIMEOFFSET())
+             )`,
+          checkUserIds,
+        );
+        if (busyRows.length > 0) {
+          const callerBusy =
+            busyRows[0]!.userId.toLowerCase() === actorId.toLowerCase();
+          fail(
+            409,
+            'USER_BUSY',
+            callerBusy
+              ? 'Bạn đang tham gia một cuộc gọi khác.'
+              : 'Người nhận hiện đang bận trong một cuộc gọi khác.',
+          );
+        }
+      }
+
       const now = new Date();
       const summaryEnabled = input.summaryEnabled === true;
       const call = await calls.save({
@@ -574,6 +604,25 @@ export class CallsService {
           ));
       if (!canAccept)
         fail(409, 'CALL_STATE_CONFLICT', 'Call can no longer be accepted');
+      if (typeof manager.query === 'function') {
+        const busyRows: { id: string }[] = await manager.query(
+          `SELECT TOP 1 c.id
+           FROM call_participants cp
+           JOIN calls c ON c.id = cp.call_id
+           WHERE cp.user_id = @0
+             AND cp.call_id <> @1
+             AND cp.status = 'joined'
+             AND c.status = 'active'`,
+          [actorId, id],
+        );
+        if (busyRows.length > 0) {
+          fail(
+            409,
+            'USER_BUSY',
+            'Bạn đang trong một cuộc gọi khác, vui lòng kết thúc trước khi nhận cuộc gọi mới.',
+          );
+        }
+      }
       const now = monotonicCallTime(call, participant);
       if (call.status === 'ringing') {
         call.status = 'active';

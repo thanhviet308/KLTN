@@ -217,14 +217,19 @@ export function BusinessPanel({
                 ))}
                 <Pressable
                   accessibilityRole="button"
-                  disabled={checkout.busy}
+                  disabled={checkout.busy || (isActive && activeTier === 'pro')}
                   onPress={() => void checkout.select(litePlan.id)}
-                  style={styles.smallSecondary}
+                  style={[
+                    styles.smallSecondary,
+                    isActive && activeTier === 'pro' && { opacity: 0.55 },
+                  ]}
                 >
                   <Text style={styles.smallSecondaryText}>
-                    {isActive && activeTier === 'lite'
-                      ? 'Gia hạn gói Lite'
-                      : 'Chọn Business Lite'}
+                    {isActive && activeTier === 'pro'
+                      ? 'Đã bao gồm trong gói Pro'
+                      : isActive && activeTier === 'lite'
+                        ? 'Gia hạn gói Lite'
+                        : 'Chọn Business Lite'}
                   </Text>
                 </Pressable>
               </View>

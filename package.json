@@ -19,6 +19,9 @@
   "scripts": {
     "test:call-summary": "npm run build --workspace=@chat/api && node --test apps/api/tests/call-summary.test.cjs apps/web/tests/call-recorder.test.mjs",
     "dev:web": "npm run dev --workspace=@chat/web",
+    "dev:desktop": "npm run dev --workspace=@chat/desktop",
+    "start:desktop": "npm run start --workspace=@chat/desktop",
+    "dist:desktop": "npm run dist:win --workspace=@chat/desktop",
     "db:migrate": "npm run db:migrate --workspace=@chat/api",
     "db:show": "npm run db:show --workspace=@chat/api",
     "dev:api": "npm run dev --workspace=@chat/api",
@@ -31,7 +34,7 @@
     "test:web": "node --test apps/web/tests/*.test.mjs",
     "test": "npm run build --workspace=@chat/api && npm run test:built",
     "test:built": "npm run test:api:built && npm run test:web && npm test --workspace=@chat/android -- --runInBand",
-    "lint": "eslint apps/api/src apps/web/src && npm run lint --workspace=@chat/android",
+    "lint": "eslint apps/api/src apps/web/src apps/desktop/src && npm run lint --workspace=@chat/android",
     "format:check": "prettier --check .",
     "format": "prettier --write .",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test:built"

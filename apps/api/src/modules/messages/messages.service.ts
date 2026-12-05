@@ -419,6 +419,7 @@ export class MessagesService {
       let requestSync:
         { peerId: string; kind: 'accepted' | 'request_updated' } | undefined;
       let directPeerId: string | undefined;
+      let directAutoReplyEligible = false;
       if (conversation.type === 'direct') {
         const peerId =
           conversation.directUserLowId?.toLowerCase() === actorId.toLowerCase()
@@ -433,7 +434,9 @@ export class MessagesService {
           },
           lock: { mode: 'pessimistic_read' },
         });
-        if (!friendship) {
+        if (friendship) {
+          directAutoReplyEligible = true;
+        } else {
           const reqRepo = manager.getRepository(MessageRequest);
           const existingReq = await reqRepo.findOne({
             where: {
@@ -477,11 +480,14 @@ export class MessagesService {
               existingReq.respondedAt = new Date();
               await reqRepo.save(existingReq);
               requestSync = { peerId, kind: 'accepted' };
+              directAutoReplyEligible = true;
             } else {
               existingReq.body = previewText;
               await reqRepo.save(existingReq);
             }
-          } else if (existingReq.status !== 'accepted') {
+          } else if (existingReq.status === 'accepted') {
+            directAutoReplyEligible = true;
+          } else {
             const [low, high] = [
               actorId.toLowerCase(),
               peerId.toLowerCase(),
@@ -500,7 +506,12 @@ export class MessagesService {
       }
       if (media) {
         const totals: { bytes: string }[] = await manager.query(
-          "SELECT CAST(COALESCE(SUM(size), 0) AS NVARCHAR(30)) AS bytes FROM attachments WHERE uploader_id = @0 AND status = 'attached'",
+          `SELECT CAST(COALESCE(SUM(a.size), 0) AS NVARCHAR(30)) AS bytes
+           FROM attachments a
+           LEFT JOIN messages m ON m.id = a.message_id
+           WHERE a.uploader_id = @0
+             AND a.status = 'attached'
+             AND (a.message_id IS NULL OR m.deleted_at IS NULL)`,
           [actorId],
         );
         if (
@@ -584,6 +595,7 @@ export class MessagesService {
         message: this.view(message),
         created: true,
         directPeerId,
+        directAutoReplyEligible,
         requestSync,
       };
     });
@@ -601,7 +613,7 @@ export class MessagesService {
           result.requestSync.kind,
         );
       }
-      if (result.directPeerId) {
+      if (result.directPeerId && result.directAutoReplyEligible) {
         await this.trySendBusinessAutoReply(
           conversationId,
           actorId,
@@ -795,6 +807,15 @@ export class MessagesService {
           'MESSAGE_EDIT_UNSUPPORTED',
           'Only text messages can be edited',
         );
+      if (
+        (message.body && message.body.startsWith('🎮 [GAME_INVITE:')) ||
+        input.body.startsWith('🎮 [GAME_INVITE:')
+      )
+        fail(
+          409,
+          'MESSAGE_EDIT_UNSUPPORTED',
+          'System game invitations cannot be edited',
+        );
       // A retry with the already-current body is a no-op, including after lost ACK.
       if ((message.editedBody ?? message.body) === input.body)
         return { message: this.view(message), changed: false };
@@ -866,6 +887,19 @@ export class MessagesService {
         ),
       );
       await manager.getRepository(Message).save(message);
+      if (typeof manager.query === 'function') {
+        await manager.query('DELETE FROM message_pins WHERE message_id = @0', [
+          message.id,
+        ]);
+        await manager.query(
+          'DELETE FROM message_search_tokens WHERE conversation_id = @0 AND message_id = @1',
+          [conversationId, message.id],
+        );
+        await manager.query(
+          'DELETE FROM message_search_index WHERE message_id = @0',
+          [message.id],
+        );
+      }
       return { message: this.view(message), changed: true };
     });
     if (result.changed)

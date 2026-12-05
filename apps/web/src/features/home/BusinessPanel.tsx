@@ -69,6 +69,16 @@ export function BusinessPanel({
   const formattedExpiry = hasExpiry
     ? new Date(expiresMs).toLocaleString('vi-VN')
     : '';
+  const liteExpiresMs = status?.liteExpiresAt
+    ? Date.parse(status.liteExpiresAt)
+    : NaN;
+  const deferredLiteExpiry =
+    isActive &&
+    activeTier === 'pro' &&
+    Number.isFinite(liteExpiresMs) &&
+    liteExpiresMs > expiresMs
+      ? new Date(liteExpiresMs).toLocaleDateString('vi-VN')
+      : '';
 
   useEffect(() => {
     if (!status) return;
@@ -191,7 +201,7 @@ export function BusinessPanel({
             </strong>
             <span>
               {isActive
-                ? `Cộng đồng: ${status?.communitiesUsed ?? 0}/${status?.communityLimit ?? 0} · Tệp tối đa: ${status?.maxFileMb ?? 10} MB · Tin nhắn nhanh: ${status?.quickReplyLimit ?? 3} mẫu.`
+                ? `Cộng đồng: ${status?.communitiesUsed ?? 0}/${status?.communityLimit ?? 0} · Tệp tối đa: ${status?.maxFileMb ?? 10} MB · Tin nhắn nhanh: ${status?.quickReplyLimit ?? 3} mẫu.${deferredLiteExpiry ? ` Gói Lite còn dư được bảo lưu đến ${deferredLiteExpiry}.` : ''}`
                 : 'Thành viên hiện có vẫn được giữ nguyên. Gia hạn để tiếp tục mời thêm trên 100 người.'}
             </span>
           </div>
@@ -371,15 +381,17 @@ export function BusinessPanel({
 
                 <button
                   type="button"
-                  className="business-plan-cta is-secondary"
-                  disabled={checkout.busy}
+                  className={`business-plan-cta ${isActive && activeTier === 'pro' ? 'is-muted' : 'is-secondary'}`}
+                  disabled={checkout.busy || (isActive && activeTier === 'pro')}
                   onClick={() => void checkout.select(litePlan.id)}
                 >
-                  {checkout.busy
-                    ? 'Đang tạo mã QR…'
-                    : isActive && activeTier === 'lite'
-                      ? 'Gia hạn gói Lite'
-                      : 'Chọn Business Lite'}
+                  {isActive && activeTier === 'pro'
+                    ? 'Đã bao gồm trong gói Pro'
+                    : checkout.busy
+                      ? 'Đang tạo mã QR…'
+                      : isActive && activeTier === 'lite'
+                        ? 'Gia hạn gói Lite'
+                        : 'Chọn Business Lite'}
                 </button>
 
                 <hr className="business-plan-divider" />

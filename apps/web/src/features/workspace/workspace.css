@@ -1,82 +1,204 @@
 .workspace-dialog {
-  width: min(640px, calc(100vw - 32px));
-  max-height: 85dvh;
-  overflow: auto;
-  border: 1px solid #d7d1c7;
-  border-radius: 20px;
-  padding: 24px;
-  background: #fffdf8;
-  color: #302d29;
-  box-shadow: 0 24px 80px #302d2933;
+  width: min(620px, calc(100vw - 28px));
+  max-height: min(86dvh, 720px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #e6d9c9;
+  border-radius: 22px;
+  background: #fffdf9;
+  color: #2f251e;
+  box-shadow: 0 28px 80px rgb(44 30 20 / 24%);
 }
+
+.workspace-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.workspace-dialog.sessions-dialog {
+  width: min(580px, calc(100vw - 28px));
+}
+
 .workspace-dialog::backdrop {
-  background: #17151180;
+  background: rgb(28 20 14 / 48%);
+  backdrop-filter: blur(3px);
 }
-.workspace-dialog header {
+
+.workspace-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px 22px 16px;
+  border-bottom: 1px solid #efe4d6;
+  background: linear-gradient(180deg, #fffefb 0%, #fcf7f0 100%);
+  flex-shrink: 0;
+}
+
+.workspace-dialog-title-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.workspace-dialog-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #fbeee4;
+  border: 1px solid #eccbb4;
+  color: #b75020;
+  flex-shrink: 0;
+}
+
+.workspace-dialog h2 {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #2c2018;
+  margin: 0;
+  line-height: 1.25;
+}
+
+.workspace-dialog-subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #786555;
+}
+
+.workspace-dialog-header-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 8px;
+  flex-shrink: 0;
 }
-.workspace-dialog h2 {
-  font-size: 22px;
-  margin: 0;
+
+.workspace-dialog-body {
+  padding: 18px 22px 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1 1 auto;
 }
+
+.workspace-dialog-body::-webkit-scrollbar {
+  width: 7px;
+}
+
+.workspace-dialog-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.workspace-dialog-body::-webkit-scrollbar-thumb {
+  background: #dfd1c0;
+  border-radius: 999px;
+}
+
+.workspace-dialog-body::-webkit-scrollbar-thumb:hover {
+  background: #cab69f;
+}
+
 .workspace-dialog button,
 .workspace-toolbar button,
 .workspace-admin button {
   min-height: 40px;
-  border: 1px solid #cfc6b8;
+  border: 1px solid #d9cbb9;
   border-radius: 10px;
-  background: #f5efe5;
-  color: #302d29;
+  background: #f6efe5;
+  color: #35281f;
   padding: 8px 14px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
   cursor: pointer;
   margin: 4px;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
 }
+
+.workspace-dialog button:hover:not(:disabled),
+.workspace-toolbar button:hover:not(:disabled) {
+  background: #efe3d3;
+}
+
+.workspace-dialog .workspace-dialog-close,
+.workspace-dialog .workspace-dialog-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
+  margin: 0;
+  padding: 0;
+  border-radius: 11px;
+  border: 1px solid #e6d8c7;
+  background: #ffffff;
+  color: #6b5748;
+}
+
+.workspace-dialog .workspace-dialog-close:hover:not(:disabled),
+.workspace-dialog .workspace-dialog-icon-btn:hover:not(:disabled) {
+  background: #f5ebe0;
+  color: #2c2018;
+}
+
 .workspace-dialog button:disabled,
 .workspace-admin button:disabled {
   opacity: 0.55;
   cursor: default;
 }
+
 .workspace-dialog input:not([type='checkbox']),
 .workspace-dialog textarea,
 .workspace-admin input {
   width: 100%;
-  padding: 10px;
-  border: 1px solid #b5ab9b;
-  border-radius: 8px;
+  padding: 10px 12px;
+  border: 1px solid #cbbba8;
+  border-radius: 10px;
   font: inherit;
   box-sizing: border-box;
-  background: white;
+  background: #ffffff;
   color: #302d29;
 }
+
 .workspace-dialog label {
   display: block;
   margin: 12px 0;
 }
+
 .workspace-dialog textarea {
   min-height: 100px;
 }
+
 .workspace-card {
   padding: 16px;
-  border: 1px solid #ded5c7;
-  border-radius: 12px;
+  border: 1px solid #e3d7c8;
+  border-radius: 14px;
   margin: 12px 0;
+  background: #ffffff;
   overflow-wrap: anywhere;
 }
+
 .workspace-message {
   white-space: pre-wrap;
 }
+
 .workspace-choice {
   display: flex !important;
   align-items: center;
   gap: 10px;
   min-height: 40px;
 }
+
 .workspace-choice span {
   margin-left: auto;
 }
+
 .workspace-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -84,15 +206,18 @@
   padding: 6px 12px;
   border-bottom: 1px solid #ded5c7;
 }
+
 .workspace-dialog [role='alert'],
 .workspace-admin [role='alert'] {
   color: #9b2424;
 }
+
 .workspace-dialog :focus-visible,
 .workspace-toolbar :focus-visible {
-  outline: 3px solid #6d643e;
+  outline: 2.5px solid #b75020;
   outline-offset: 2px;
 }
+
 .workspace-mention-select {
   flex: 0 0 auto;
   width: 42px;
@@ -107,13 +232,16 @@
   font-weight: 700;
   cursor: pointer;
 }
+
 .workspace-mention-select:hover {
   background: #f4e6d5;
 }
+
 .workspace-mention-label {
   font-size: 12px;
   color: #61552e;
 }
+
 .workspace-search-heading {
   margin: 14px 6px 6px;
   font-size: 11.5px;
@@ -122,8 +250,380 @@
   text-transform: uppercase;
   color: #8d7866;
 }
+
+/* ---- Active Sessions Redesign ---- */
+@keyframes sessionSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.is-spinning {
+  animation: sessionSpin 0.85s linear infinite;
+}
+
+.sessions-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sessions-banner svg {
+  flex-shrink: 0;
+}
+
+.sessions-banner.is-error {
+  background: #fdebe8;
+  border: 1px solid #e7bdb4;
+  color: #a1291f;
+}
+
+.sessions-banner.is-success {
+  background: #eaf6ef;
+  border: 1px solid #bfe0cd;
+  color: #1c6e46;
+}
+
+.sessions-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 36px 16px;
+  color: #786555;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.sessions-stack {
+  display: grid;
+  gap: 20px;
+}
+
+.sessions-section {
+  display: grid;
+  gap: 10px;
+}
+
+.sessions-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sessions-section-label {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #856f5d;
+}
+
+.workspace-dialog .sessions-revoke-all-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #e7bdb4;
+  background: #fff5f3;
+  color: #b23124;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.workspace-dialog .sessions-revoke-all-trigger:hover:not(:disabled) {
+  background: #fde7e3;
+  border-color: #d99f93;
+}
+
+.sessions-confirm-box {
+  padding: 14px 15px;
+  border-radius: 14px;
+  border: 1px solid #e7bdb4;
+  background: #fff7f5;
+  display: grid;
+  gap: 12px;
+}
+
+.sessions-confirm-text {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: #b23124;
+}
+
+.sessions-confirm-text svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.sessions-confirm-text strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #2c2018;
+}
+
+.sessions-confirm-text p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #6e5b4c;
+}
+
+.sessions-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.workspace-dialog .session-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  min-height: 38px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid #b73527;
+  background: #b73527;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.workspace-dialog .session-btn-danger:hover:not(:disabled) {
+  background: #9f2b1f;
+  border-color: #9f2b1f;
+}
+
+.workspace-dialog .session-btn-ghost {
+  margin: 0;
+  min-height: 38px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid #ddd0c0;
+  background: #ffffff;
+  color: #4d3d30;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sessions-other-list {
+  display: grid;
+  gap: 10px;
+}
+
+.session-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 15px;
+  border: 1px solid #e6d9c9;
+  background: #ffffff;
+  transition: border-color 140ms ease;
+}
+
+.session-card:hover {
+  border-color: #d6c3ae;
+}
+
+.session-card.is-current {
+  background: linear-gradient(180deg, #f6fcf8 0%, #eff8f3 100%);
+  border-color: #bfe0cd;
+}
+
+.session-device-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: #f7efe5;
+  border: 1px solid #e6d6c3;
+  color: #7a583f;
+  flex-shrink: 0;
+}
+
+.session-device-icon.is-current {
+  background: #dff2e7;
+  border-color: #b7dcc6;
+  color: #1c6e46;
+}
+
+.session-card-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.session-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.session-title-row strong {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #2c2018;
+  line-height: 1.3;
+}
+
+.session-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #dff2e7;
+  border: 1px solid #b5dbc4;
+  color: #196841;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.session-live-pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #1f8a55;
+  box-shadow: 0 0 0 2px rgb(31 138 85 / 20%);
+}
+
+.session-platform-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f5ede2;
+  border: 1px solid #e6d8c7;
+  color: #735e4d;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.session-meta-line {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  font-size: 12.5px;
+  color: #7b6857;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-activity {
+  font-weight: 600;
+  color: #5b4839;
+}
+
+.workspace-dialog .session-revoke-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  min-height: 38px;
+  padding: 7px 13px;
+  border-radius: 10px;
+  border: 1px solid #e2cfc0;
+  background: #fbf6ef;
+  color: #8f3223;
+  font-size: 12.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.workspace-dialog .session-revoke-btn:hover:not(:disabled) {
+  background: #fdebe8;
+  border-color: #e4b5aa;
+  color: #a6261b;
+}
+
+.sessions-safe-empty {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 15px 16px;
+  border-radius: 14px;
+  border: 1px dashed #d8cab8;
+  background: #faf5ee;
+}
+
+.sessions-safe-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #e6f4ec;
+  color: #1f7a4d;
+  flex-shrink: 0;
+}
+
+.sessions-safe-empty strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #2c2018;
+}
+
+.sessions-safe-empty p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: #786555;
+  line-height: 1.45;
+}
+
 @media (max-width: 600px) {
   .workspace-dialog {
+    width: calc(100vw - 20px);
+    border-radius: 18px;
+  }
+
+  .workspace-dialog-header {
+    padding: 16px 16px 14px;
+  }
+
+  .workspace-dialog-body {
     padding: 16px;
+  }
+
+  .session-card {
+    flex-wrap: wrap;
+    padding: 13px;
+  }
+
+  .workspace-dialog .session-revoke-btn {
+    width: 100%;
+    justify-content: center;
+    min-height: 42px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-spinning {
+    animation: none;
+  }
+
+  .workspace-dialog button,
+  .session-card {
+    transition: none;
   }
 }

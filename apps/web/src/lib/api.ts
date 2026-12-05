@@ -4,6 +4,35 @@ import { clearHistoryCache } from './chat-history-cache';
 // Local development uses Vite's proxy so HttpOnly session cookies stay same-site.
 export const API_ORIGIN = import.meta.env.DEV ? '' : BACKEND_ORIGIN;
 
+export interface PingPongDesktopBridge {
+  isDesktop?: boolean;
+  platform?: string;
+  version?: string;
+  setUnreadCount?: (count: number) => void;
+  openExternal?: (url: string) => Promise<void>;
+}
+
+export const DESKTOP_DOWNLOAD_URL =
+  (
+    import.meta as { env?: Record<string, string | undefined> }
+  ).env?.VITE_DESKTOP_DOWNLOAD_URL?.trim() ||
+  'https://github.com/thanhviet308/KLTN/releases/latest/download/PingPong-Setup.exe';
+
+export function getDesktopBridge(): PingPongDesktopBridge | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const bridge = (window as { pingpongDesktop?: PingPongDesktopBridge })
+    .pingpongDesktop;
+  return bridge?.isDesktop ? bridge : undefined;
+}
+
+export function isDesktopApp(): boolean {
+  if (getDesktopBridge()) return true;
+  return (
+    typeof navigator !== 'undefined' &&
+    /PingPongDesktop\//i.test(navigator.userAgent)
+  );
+}
+
 export interface User {
   id: string;
   email: string;
@@ -540,8 +569,19 @@ export async function chatFile(conversationId: string, messageId: string) {
   return request;
 }
 
-export async function reportImage(reportId: string) {
-  return (await binaryRequest(`/admin/reports/${reportId}/image`)).blob();
+export async function reportImage(
+  reportId: string,
+  options?: { source?: 'evidence' },
+) {
+  const qs = options?.source ? `?source=${options.source}` : '';
+  return (await binaryRequest(`/admin/reports/${reportId}/image${qs}`)).blob();
+}
+
+export async function uploadReportEvidence(reportId: string, file: File) {
+  const query = new URLSearchParams({ fileName: file.name });
+  return (
+    await binaryRequest(`/reports/${reportId}/evidence?${query}`, file)
+  ).json() as Promise<{ attached: boolean }>;
 }
 
 export const register = (body: {
@@ -576,12 +616,52 @@ export const resetPassword = (input: {
   newPassword: string;
   confirmPassword: string;
 }) => request<void>('/auth/password-reset/confirm', input);
+export function detectBrowserDeviceName(
+  ua = typeof navigator !== 'undefined' ? navigator.userAgent : '',
+): string {
+  if (!ua) return 'Trình duyệt web';
+  const os = /iPad/i.test(ua)
+    ? 'iPadOS'
+    : /iPhone|iPod/i.test(ua)
+      ? 'iPhone (iOS)'
+      : /Android/i.test(ua)
+        ? 'Android'
+        : /Windows/i.test(ua)
+          ? 'Windows'
+          : /Macintosh|Mac OS X/i.test(ua)
+            ? 'macOS'
+            : /Linux/i.test(ua)
+              ? 'Linux'
+              : 'Máy tính';
+  if (/PingPongDesktop\//i.test(ua)) {
+    return `PingPong Desktop · ${os}`;
+  }
+  const browser = /Zalo/i.test(ua)
+    ? 'Zalo'
+    : /FBAN|FBIOS|Messenger/i.test(ua)
+      ? 'Messenger'
+      : /coc_coc_browser/i.test(ua)
+        ? 'Cốc Cốc'
+        : /EdgA?\/|EdgiOS\//i.test(ua)
+          ? 'Edge'
+          : /OPR\/|OPiOS\//i.test(ua)
+            ? 'Opera'
+            : /Firefox\/|FxiOS\//i.test(ua)
+              ? 'Firefox'
+              : /CriOS\/|Chrome\//i.test(ua)
+                ? 'Chrome'
+                : /Safari\//i.test(ua)
+                  ? 'Safari'
+                  : 'Trình duyệt';
+  return `${browser} · ${os}`;
+}
+
 export const login = async (email: string, password: string) =>
   remember(
     await request<Session>('/auth/login', {
       email,
       password,
-      deviceName: `${/Edg\//.test(navigator.userAgent) ? 'Edge' : /Firefox\//.test(navigator.userAgent) ? 'Firefox' : /Chrome\//.test(navigator.userAgent) ? 'Chrome' : 'Trình duyệt'} · ${/Android/.test(navigator.userAgent) ? 'Android' : /iPhone|iPad/.test(navigator.userAgent) ? 'iOS' : /Windows/.test(navigator.userAgent) ? 'Windows' : /Macintosh/.test(navigator.userAgent) ? 'macOS' : 'Máy tính'}`,
+      deviceName: detectBrowserDeviceName(),
     }),
   );
 export async function logout() {
@@ -605,6 +685,7 @@ export function clearSession() {
   sessionUserId = undefined;
   initialConversationsPromise = undefined;
   setSessionHint(false);
+  getDesktopBridge()?.setUnreadCount?.(0);
   blockedUntil = 0;
   nextBackgroundAt = 0;
   for (const key of fileUrlCache.keys()) revokeCachedUrl(key);

@@ -2,6 +2,7 @@ import { DatabaseIdPipe } from '../../common/database-id';
 import {
   Body,
   BadRequestException,
+  HttpException,
   Req,
   Res,
   StreamableFile,
@@ -75,7 +76,19 @@ export class MessagesController {
         source,
       );
     const attachment = await this.messages.attachment(user.id, id, messageId);
-    await this.messages.authorizeUpload(user.id, input.conversationId);
+    const { maxFileBytes } = await this.messages.authorizeUpload(
+      user.id,
+      input.conversationId,
+    );
+    if (Number(attachment.size) > maxFileBytes) {
+      throw new HttpException(
+        {
+          code: 'FILE_TOO_LARGE',
+          message: `Tệp vượt quá giới hạn gói hiện tại (${Math.round(maxFileBytes / (1024 * 1024))} MB).`,
+        },
+        413,
+      );
+    }
     const key = await this.files.copy(attachment.objectKey);
     try {
       const result = await this.messages.send(

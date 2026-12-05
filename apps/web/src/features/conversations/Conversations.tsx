@@ -615,16 +615,23 @@ export function Conversations({
         selectedId.current === message.conversationId &&
         document.visibilityState === 'visible' &&
         document.hasFocus();
+      let isIncomingRequest = false;
       setItems((previous) => {
-        if (!previous.some((item) => item.id === message.conversationId))
-          return previous;
+        const target = previous.find(
+          (item) => item.id === message.conversationId,
+        );
+        if (!target) return previous;
+        isIncomingRequest =
+          !mine && target.messageRequest?.direction === 'incoming';
         return previous
           .map((item) =>
             item.id === message.conversationId
               ? {
                   ...item,
                   messageRequest:
-                    mine && item.messageRequest?.direction === 'incoming'
+                    mine &&
+                    !message.content?.autoReply &&
+                    item.messageRequest?.direction === 'incoming'
                       ? null
                       : item.messageRequest,
                   updatedAt: message.createdAt,
@@ -649,7 +656,11 @@ export function Conversations({
               Date.parse(left.updatedAt ?? left.createdAt),
           );
       });
-      if (!mine && !mutedRef.current[message.conversationId]) {
+      if (
+        !mine &&
+        !isIncomingRequest &&
+        !mutedRef.current[message.conversationId]
+      ) {
         void playMessageSound();
         setIncomingNotice(message);
       }
@@ -1704,6 +1715,11 @@ export function Conversations({
           <GroupTools
             key={selected.id}
             isGroup={selected.type === 'group'}
+            canManage={
+              selected.type === 'group' &&
+              (selected.membership.role === 'owner' ||
+                selected.membership.role === 'admin')
+            }
             conversationId={selected.id}
             userId={user.id}
             onClose={() => setWorkspacePanel(undefined)}
@@ -1918,9 +1934,9 @@ export function Conversations({
                 : 'Trò chuyện riêng'}{' '}
             </p>
             {owner &&
+              Boolean(user.isBusiness || user.businessTier) &&
               (selected.memberLimit ?? GROUP_MEMBER_LIMIT) ===
-                GROUP_MEMBER_LIMIT &&
-              members.length >= GROUP_MEMBER_LIMIT && (
+                GROUP_MEMBER_LIMIT && (
                 <button
                   type="button"
                   disabled={busy}
@@ -2248,7 +2264,9 @@ export function Conversations({
                       conversation={selected}
                       members={members}
                       busy={busy}
-                      isBusiness={Boolean(user.isBusiness)}
+                      isBusiness={Boolean(
+                        user.isBusiness || user.businessTier === 'pro',
+                      )}
                       onSave={(path, body) =>
                         run(async () => {
                           let result: { conversation: Conversation };

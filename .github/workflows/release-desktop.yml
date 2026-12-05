@@ -1,0 +1,93 @@
+name: Build and release PingPong Desktop (Windows)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/desktop/**'
+      - '.github/workflows/release-desktop.yml'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (default: desktop-latest)'
+        required: false
+        default: 'desktop-latest'
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-installer:
+    name: windows-x64
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.21.0'
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Typecheck and lint Desktop workspace
+        run: |
+          npm run typecheck --workspace=@chat/desktop
+          npx eslint apps/desktop/src
+
+      - name: Package Windows NSIS installer and Portable executable
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run dist:desktop
+
+      - name: Upload installer artifacts to workflow run
+        uses: actions/upload-artifact@v4
+        with:
+          name: pingpong-desktop-windows-x64
+          path: |
+            apps/desktop/release/PingPong-Setup.exe
+            apps/desktop/release/PingPong-Portable.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish to GitHub Releases (latest download URL)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-desktop-latest}"
+
+          NOTES="Bản cài đặt ứng dụng **PingPong Desktop cho Windows (64-bit)** được đóng gói tự động từ commit \`${GITHUB_SHA:0:7}\`.
+
+          - **PingPong-Setup.exe**: Trình cài đặt chuẩn Windows (tự tạo biểu tượng ngoài Màn hình chính & Start Menu).
+          - **PingPong-Portable.exe**: Bản chạy ngay không cần cài đặt."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              apps/desktop/release/PingPong-Setup.exe \
+              apps/desktop/release/PingPong-Portable.exe \
+              --clobber
+            gh release edit "$TAG" \
+              --title "PingPong Desktop cho Windows ($TAG)" \
+              --notes "$NOTES" \
+              --latest
+          else
+            gh release create "$TAG" \
+              apps/desktop/release/PingPong-Setup.exe \
+              apps/desktop/release/PingPong-Portable.exe \
+              --target "$GITHUB_SHA" \
+              --title "PingPong Desktop cho Windows ($TAG)" \
+              --notes "$NOTES" \
+              --latest
+          fi

@@ -1,16 +1,40 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownToLine,
+  Ban,
+  Check,
   CheckCircle2,
+  ChevronRight,
+  Eye,
   Flag,
   Image as ImageIcon,
   RotateCw,
+  Search,
   ShieldCheck,
   Trash2,
+  UserX,
 } from 'lucide-react';
+import { useTransientNotice } from '../../hooks/useTransientNotice';
 import * as api from '../../lib/api';
-import { exportReportsCsv } from '../admin/admin-export';
+import { exportReportsCsv, formatBytes } from '../admin/admin-export';
 import { reportError } from './ReportDialog';
+
+interface HydratedReportUser {
+  id: string;
+  displayName: string;
+  email: string;
+  role: 'user' | 'admin';
+  status: 'active' | 'blocked' | 'deleted';
+  createdAt: string;
+  lastActiveAt: string | null;
+}
+
+interface HydratedSubjectUser extends HydratedReportUser {
+  totalReports: number;
+  openReports: number;
+  resolvedReports: number;
+}
 
 interface Report {
   id: string;
@@ -23,6 +47,9 @@ interface Report {
   resolution: string | null;
   createdAt: string;
   snapshot: Record<string, unknown>;
+  reporterProfile?: HydratedReportUser | null;
+  reviewerProfile?: HydratedReportUser | null;
+  subjectUser?: HydratedSubjectUser | null;
 }
 
 const statuses: Record<Report['status'], string> = {
@@ -40,6 +67,12 @@ const types: Record<string, string> = {
   attachment: 'Ảnh đính kèm',
 };
 
+const userStatusLabels: Record<HydratedReportUser['status'], string> = {
+  active: 'Đang hoạt động',
+  blocked: 'Đã khóa tài khoản',
+  deleted: 'Đã xóa mềm',
+};
+
 const statusTabs: { value: '' | Report['status']; label: string }[] = [
   { value: '', label: 'Tất cả' },
   { value: 'open', label: 'Chờ xử lý' },
@@ -48,36 +81,188 @@ const statusTabs: { value: '' | Report['status']; label: string }[] = [
   { value: 'dismissed', label: 'Đã bác bỏ' },
 ];
 
+const USER_TEMPLATES = [
+  'Vi phạm tiêu chuẩn cộng đồng — Đã khóa tài khoản',
+  'Quấy rối / Đe dọa người dùng khác — Đã khóa tài khoản',
+  'Giả mạo / Lừa đảo — Đã khóa tài khoản',
+  'Đã nhắc nhở / Cảnh cáo vi phạm lần đầu',
+  'Không đủ bằng chứng xác định vi phạm',
+] as const;
+
+const CONTENT_TEMPLATES = [
+  'Nội dung vi phạm tiêu chuẩn — Đã thu hồi',
+  'Vi phạm nghiêm trọng — Đã thu hồi & khóa tài khoản',
+  'Đã nhắc nhở người gửi nội dung',
+  'Không phát hiện nội dung vi phạm',
+] as const;
+
+const avatarTones = ['peach', 'sage', 'lilac', 'sand'] as const;
+function avatarTone(seed: string) {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  return avatarTones[Math.abs(hash) % avatarTones.length];
+}
+
+function resolveFallbackOffender(row: Report): HydratedSubjectUser | null {
+  if (row.subjectUser) return row.subjectUser;
+  if (row.targetType === 'user' && row.targetId) {
+    return {
+      id: row.targetId,
+      displayName:
+        typeof row.snapshot.displayName === 'string' && row.snapshot.displayName
+          ? row.snapshot.displayName
+          : 'Người dùng bị báo cáo',
+      email: typeof row.snapshot.email === 'string' ? row.snapshot.email : '',
+      role: row.snapshot.role === 'admin' ? 'admin' : 'user',
+      status:
+        row.snapshot.accountStatus === 'blocked'
+          ? 'blocked'
+          : row.snapshot.accountStatus === 'deleted'
+            ? 'deleted'
+            : 'active',
+      createdAt:
+        typeof row.snapshot.createdAt === 'string'
+          ? row.snapshot.createdAt
+          : row.createdAt,
+      lastActiveAt: null,
+      totalReports: 1,
+      openReports: row.status === 'open' || row.status === 'reviewing' ? 1 : 0,
+      resolvedReports: row.status === 'resolved' ? 1 : 0,
+    };
+  }
+  return null;
+}
+
+function ReportSubjectCard({
+  row,
+  onInspectUser,
+}: {
+  row: Report;
+  onInspectUser?: (userId: string) => void;
+}) {
+  const offender = resolveFallbackOffender(row);
+  if (!offender) return null;
+
+  const isRepeat = offender.totalReports >= 2 || offender.resolvedReports >= 1;
+
+  return (
+    <div
+      className={`report-subject-card ${row.targetType === 'user' ? 'is-user-report' : ''}`}
+    >
+      <div className="report-subject-main">
+        <span className={`admin-avatar ${avatarTone(offender.id)}`}>
+          {(offender.displayName || 'U').slice(0, 1).toUpperCase()}
+        </span>
+        <div className="report-subject-info">
+          <span className="report-subject-eyebrow">
+            {row.targetType === 'user'
+              ? 'Tài khoản bị báo cáo'
+              : 'Chủ thể gửi nội dung / cuộc gọi'}
+          </span>
+          <div className="report-subject-title-row">
+            <strong>{offender.displayName}</strong>
+            {offender.email && (
+              <span className="report-subject-email">{offender.email}</span>
+            )}
+          </div>
+          <div className="report-subject-badges">
+            <span className={`admin-status ${offender.status}`}>
+              <i />
+              {userStatusLabels[offender.status]}
+            </span>
+            {offender.role === 'admin' && (
+              <span className="admin-role-pill is-admin">Quản trị viên</span>
+            )}
+            {offender.totalReports > 0 && (
+              <span
+                className={`report-offense-pill ${isRepeat ? 'is-repeat' : ''}`}
+              >
+                {isRepeat && <AlertTriangle size={12} />}
+                Bị tố cáo {offender.totalReports} lần
+                {offender.openReports > 0 || offender.resolvedReports > 0
+                  ? ` (${offender.openReports} chờ · ${offender.resolvedReports} vi phạm)`
+                  : ''}
+              </span>
+            )}
+            <code className="admin-uuid" title="UUID tài khoản">
+              {offender.id}
+            </code>
+          </div>
+        </div>
+      </div>
+      {onInspectUser && (
+        <button
+          type="button"
+          className="admin-mini-btn"
+          onClick={() => onInspectUser(offender.id)}
+        >
+          <Eye size={14} />
+          Hồ sơ &amp; Quản lý
+          <ChevronRight size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 function ReportEvidence({ row }: { row: Report }) {
-  const [url, setUrl] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [primaryUrl, setPrimaryUrl] = useState('');
+  const [attachedEvidenceUrl, setAttachedEvidenceUrl] = useState('');
+  const [loadingKey, setLoadingKey] = useState('');
   const [error, setError] = useState('');
   const alive = useRef(true);
-  const blobUrl = useRef('');
+  const trackedBlobUrls = useRef<string[]>([]);
 
   useEffect(() => {
     alive.current = true;
+    const urls = trackedBlobUrls.current;
     return () => {
       alive.current = false;
-      URL.revokeObjectURL(blobUrl.current);
+      for (const u of urls) {
+        URL.revokeObjectURL(u);
+      }
     };
   }, []);
 
-  const labels: Record<string, string> = {
-    displayName: 'Tên hiển thị',
-    body: 'Nội dung tin nhắn',
+  const offender = resolveFallbackOffender(row);
+  const snapshotName =
+    typeof row.snapshot.displayName === 'string'
+      ? row.snapshot.displayName.trim()
+      : '';
+  const nameChangedAfterReport = Boolean(
+    row.targetType === 'user' &&
+    snapshotName &&
+    offender?.displayName &&
+    snapshotName !== offender.displayName.trim(),
+  );
+
+  const evidenceImageMeta =
+    row.snapshot.evidenceImage && typeof row.snapshot.evidenceImage === 'object'
+      ? (row.snapshot.evidenceImage as {
+          fileName?: string;
+          size?: string | number;
+        })
+      : null;
+
+  const contentLabels: Record<string, string> = {
+    body: 'Nội dung tin nhắn bị báo cáo',
     fileName: 'Tên tệp / ảnh',
     mimeType: 'Định dạng',
-    size: 'Dung lượng (byte)',
+    size: 'Dung lượng',
     type: 'Loại nội dung',
     status: 'Trạng thái cuộc gọi',
-    createdAt: 'Thời gian tạo',
+    createdAt: 'Thời điểm tạo nội dung',
   };
   const values: Record<string, string> = {
     text: 'Văn bản',
-    image: 'Ảnh',
+    image: 'Hình ảnh',
     video: 'Video',
     audio: 'Thoại',
+    file: 'Tệp tin',
+    voice: 'Tin nhắn thoại',
+    location: 'Vị trí',
     ringing: 'Đang đổ chuông',
     active: 'Đang gọi',
     ended: 'Đã kết thúc',
@@ -86,70 +271,160 @@ function ReportEvidence({ row }: { row: Report }) {
     cancelled: 'Đã hủy',
   };
 
-  async function showImage() {
-    setLoading(true);
+  async function loadBlob(
+    key: string,
+    options: { source?: 'evidence' } | undefined,
+    onLoaded: (blobUrl: string) => void,
+  ) {
+    setLoadingKey(key);
     setError('');
     try {
-      const blob = await api.reportImage(row.id);
+      const blob = await api.reportImage(row.id, options);
       if (!alive.current) return;
-      URL.revokeObjectURL(blobUrl.current);
-      blobUrl.current = URL.createObjectURL(blob);
-      setUrl(blobUrl.current);
+      const nextUrl = URL.createObjectURL(blob);
+      trackedBlobUrls.current.push(nextUrl);
+      onLoaded(nextUrl);
     } catch {
-      if (alive.current)
+      if (alive.current) {
         setError(
-          'Không tải được ảnh. Ảnh có thể đã bị thu hồi hoặc không còn khả dụng.',
+          'Không tải được ảnh bằng chứng. Ảnh có thể đã bị thu hồi hoặc không còn khả dụng.',
         );
+      }
     } finally {
-      if (alive.current) setLoading(false);
+      if (alive.current) setLoadingKey('');
     }
   }
 
+  const contentEntries =
+    row.targetType === 'user'
+      ? []
+      : Object.entries(contentLabels).filter(
+          ([key]) => row.snapshot[key] != null && row.snapshot[key] !== '',
+        );
+
+  const hasTargetImage =
+    row.targetType === 'attachment' || row.snapshot.type === 'image';
+
   return (
-    <details>
-      <summary>Bằng chứng tại thời điểm báo cáo (Snapshot)</summary>
-      <dl className="report-queue-detail">
-        {Object.entries(labels)
-          .filter(([key]) => row.snapshot[key] != null)
-          .map(([key, label]) => (
-            <div key={key}>
-              <dt>{label}</dt>
-              <dd>
-                {key === 'createdAt'
-                  ? new Date(String(row.snapshot[key])).toLocaleString('vi-VN')
-                  : key === 'type' || key === 'status'
-                    ? (values[String(row.snapshot[key])] ??
-                      String(row.snapshot[key]))
-                    : String(row.snapshot[key])}
-              </dd>
+    <details
+      className="report-evidence-box"
+      open={row.status === 'open' || row.status === 'reviewing'}
+    >
+      <summary>
+        {row.targetType === 'user'
+          ? 'Bằng chứng người báo cáo gửi kèm'
+          : 'Bằng chứng tại thời điểm báo cáo (Snapshot)'}
+      </summary>
+
+      <div className="report-evidence-stack">
+        {nameChangedAfterReport && (
+          <div className="report-name-change-alert">
+            <AlertTriangle size={15} />
+            <span>
+              <strong>Phát hiện đổi tên sau lúc bị báo cáo:</strong> Thời điểm
+              bị tố cáo đặt tên hiển thị là{' '}
+              <strong>&ldquo;{snapshotName}&rdquo;</strong>, hiện đã đổi thành{' '}
+              <strong>&ldquo;{offender?.displayName}&rdquo;</strong>.
+            </span>
+          </div>
+        )}
+
+        {contentEntries.length > 0 && (
+          <dl className="report-queue-detail">
+            {contentEntries.map(([key, label]) => (
+              <div key={key}>
+                <dt>{label}</dt>
+                <dd>
+                  {key === 'createdAt'
+                    ? new Date(String(row.snapshot[key])).toLocaleString(
+                        'vi-VN',
+                      )
+                    : key === 'size'
+                      ? formatBytes(String(row.snapshot[key]))
+                      : key === 'type' || key === 'status'
+                        ? (values[String(row.snapshot[key])] ??
+                          String(row.snapshot[key]))
+                        : String(row.snapshot[key])}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+
+        {hasTargetImage && (
+          <div className="report-evidence-media">
+            <button
+              type="button"
+              className="admin-button"
+              disabled={loadingKey === 'primary'}
+              onClick={() => void loadBlob('primary', undefined, setPrimaryUrl)}
+            >
+              <ImageIcon size={15} />
+              {loadingKey === 'primary'
+                ? 'Đang tải ảnh…'
+                : 'Xem ảnh nội dung bị báo cáo'}
+            </button>
+            {primaryUrl && (
+              <img
+                className="report-evidence-image"
+                src={primaryUrl}
+                alt="Ảnh nội dung bị báo cáo"
+              />
+            )}
+          </div>
+        )}
+
+        {evidenceImageMeta && (
+          <div className="report-evidence-media">
+            <div className="report-evidence-subhead">
+              <ImageIcon size={14} />
+              <span>
+                Ảnh chụp bằng chứng do người báo cáo gửi kèm
+                {evidenceImageMeta.fileName
+                  ? ` (${evidenceImageMeta.fileName}${evidenceImageMeta.size ? ` · ${formatBytes(evidenceImageMeta.size)}` : ''})`
+                  : ''}
+              </span>
             </div>
-          ))}
-      </dl>
-      {(row.targetType === 'attachment' || row.snapshot.type === 'image') && (
-        <div className="report-evidence-media">
-          <button
-            type="button"
-            className="admin-button"
-            disabled={loading}
-            onClick={() => void showImage()}
-          >
-            <ImageIcon size={15} />
-            {loading ? 'Đang tải ảnh…' : 'Xem ảnh bằng chứng'}
-          </button>
-          {url && (
-            <img
-              className="report-evidence-image"
-              src={url}
-              alt="Ảnh được báo cáo để kiểm duyệt"
-            />
-          )}
-          {error && (
-            <p className="report-inline-error" role="alert">
-              {error}
-            </p>
-          )}
-        </div>
-      )}
+            <button
+              type="button"
+              className="admin-button"
+              disabled={loadingKey === 'evidence'}
+              onClick={() =>
+                void loadBlob(
+                  'evidence',
+                  { source: 'evidence' },
+                  setAttachedEvidenceUrl,
+                )
+              }
+            >
+              <ImageIcon size={15} />
+              {loadingKey === 'evidence'
+                ? 'Đang tải ảnh…'
+                : 'Xem ảnh bằng chứng'}
+            </button>
+            {attachedEvidenceUrl && (
+              <img
+                className="report-evidence-image"
+                src={attachedEvidenceUrl}
+                alt="Ảnh chụp màn hình bằng chứng đính kèm"
+              />
+            )}
+          </div>
+        )}
+
+        {row.targetType === 'user' && !evidenceImageMeta && (
+          <p className="report-empty-evidence">
+            Người báo cáo chưa gửi kèm bằng chứng hình ảnh (chỉ gửi nội dung mô
+            tả lý do bên trên).
+          </p>
+        )}
+
+        {error && (
+          <p className="report-inline-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
     </details>
   );
 }
@@ -158,12 +433,38 @@ function ReportReview({
   row,
   userId,
   onDone,
+  onNotice,
+  onAuditChanged,
 }: {
   row: Report;
   userId: string;
   onDone: () => Promise<void>;
+  onNotice: (message: string) => void;
+  onAuditChanged?: () => void;
 }) {
+  const offender = resolveFallbackOffender(row);
+  const canDeleteContent =
+    row.targetType === 'message' || row.targetType === 'attachment';
+  const canEnforceUser = Boolean(
+    offender &&
+    offender.id.toLowerCase() !== userId.toLowerCase() &&
+    offender.id.toLowerCase() !== row.reporterId.toLowerCase() &&
+    offender.role !== 'admin' &&
+    offender.status !== 'deleted',
+  );
+  const isAlreadyBlocked = offender?.status === 'blocked';
+  const siblingOpenCount =
+    row.targetType === 'user' && offender
+      ? Math.max(0, offender.openReports - 1)
+      : 0;
+
   const [resolution, setResolution] = useState('');
+  const [closeRelated, setCloseRelated] = useState(true);
+  const [confirmEnforce, setConfirmEnforce] = useState(false);
+  const [enforceMode, setEnforceMode] = useState<'blocked' | 'deleted'>(
+    isAlreadyBlocked ? 'deleted' : 'blocked',
+  );
+  const [alsoDeleteContent, setAlsoDeleteContent] = useState(canDeleteContent);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const lock = useRef(false);
@@ -171,22 +472,40 @@ function ReportReview({
   async function review(status: 'reviewing' | 'resolved' | 'dismissed') {
     if (lock.current) return;
     if (status !== 'reviewing' && resolution.trim().length < 3) {
-      setError('Nhập kết luận xử lý tối thiểu 3 ký tự.');
+      setError(
+        'Nhập kết luận xử lý tối thiểu 3 ký tự (hoặc chọn mẫu gợi ý bên trên).',
+      );
       return;
     }
     lock.current = true;
     setBusy(true);
     setError('');
     try {
-      await api.authenticated(
+      const outcome = await api.authenticated<{ autoResolvedCount?: number }>(
         `/admin/reports/${row.id}`,
         {
           status,
           resolution:
             status === 'reviewing' ? 'Đang xem xét' : resolution.trim(),
+          ...(status === 'resolved' && siblingOpenCount > 0 && closeRelated
+            ? { resolveRelated: true }
+            : {}),
         },
         'PATCH',
       );
+      if (status === 'reviewing') {
+        onNotice('Đã tiếp nhận xem xét báo cáo.');
+      } else if (status === 'dismissed') {
+        onNotice('Đã bác bỏ báo cáo vi phạm.');
+      } else {
+        const extra = outcome.autoResolvedCount ?? 0;
+        onNotice(
+          extra > 0
+            ? `Đã xác nhận xử lý báo cáo và đóng luôn ${extra} báo cáo trùng đối tượng.`
+            : 'Đã xác nhận xử lý báo cáo vi phạm.',
+        );
+      }
+      onAuditChanged?.();
       await onDone();
     } catch (cause) {
       setError(reportError(cause));
@@ -206,11 +525,21 @@ function ReportReview({
     setBusy(true);
     setError('');
     try {
-      await api.authenticated(
-        `/admin/content/${row.targetType}/${row.targetId}`,
-        undefined,
-        'DELETE',
-      );
+      try {
+        await api.authenticated(
+          `/admin/content/${row.targetType}/${row.targetId}`,
+          undefined,
+          'DELETE',
+        );
+      } catch (contentErr) {
+        if (!(
+          contentErr instanceof api.ApiError &&
+          (contentErr.code === 'MESSAGE_NOT_FOUND' ||
+            contentErr.code === 'ATTACHMENT_NOT_FOUND')
+        )) {
+          throw contentErr;
+        }
+      }
       await api.authenticated(
         `/admin/reports/${row.id}`,
         {
@@ -222,6 +551,85 @@ function ReportReview({
         },
         'PATCH',
       );
+      onNotice('Đã thu hồi nội dung vi phạm và đóng báo cáo.');
+      onAuditChanged?.();
+      await onDone();
+    } catch (cause) {
+      setError(reportError(cause));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function enforceUserAndResolve() {
+    if (lock.current || !offender) return;
+    if (resolution.trim().length > 0 && resolution.trim().length < 3) {
+      setError(
+        'Nhập kết luận xử lý tối thiểu 3 ký tự (hoặc để trống để hệ thống ghi tự động).',
+      );
+      return;
+    }
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      if (alsoDeleteContent && canDeleteContent) {
+        try {
+          await api.authenticated(
+            `/admin/content/${row.targetType}/${row.targetId}`,
+            undefined,
+            'DELETE',
+          );
+        } catch (contentErr) {
+          if (!(
+            contentErr instanceof api.ApiError &&
+            (contentErr.code === 'MESSAGE_NOT_FOUND' ||
+              contentErr.code === 'ATTACHMENT_NOT_FOUND')
+          )) {
+            throw contentErr;
+          }
+        }
+      }
+
+      await api.authenticated(
+        `/admin/users/${offender.id}/status`,
+        { status: enforceMode },
+        'PATCH',
+      );
+
+      const defaultResolution =
+        enforceMode === 'blocked'
+          ? `Đã xác minh vi phạm và khóa tài khoản ${offender.displayName}.${alsoDeleteContent && canDeleteContent ? ' Đã thu hồi nội dung vi phạm.' : ''}`
+          : `Đã xác minh vi phạm nghiêm trọng và xóa mềm tài khoản ${offender.displayName}.${alsoDeleteContent && canDeleteContent ? ' Đã thu hồi nội dung vi phạm.' : ''}`;
+
+      const outcome = await api.authenticated<{ autoResolvedCount?: number }>(
+        `/admin/reports/${row.id}`,
+        {
+          status: 'resolved',
+          resolution:
+            resolution.trim().length >= 3
+              ? resolution.trim()
+              : defaultResolution,
+          ...(row.targetType === 'user' && siblingOpenCount > 0 && closeRelated
+            ? { resolveRelated: true }
+            : {}),
+        },
+        'PATCH',
+      );
+
+      const extra = outcome.autoResolvedCount ?? 0;
+      const actionLabel =
+        enforceMode === 'blocked'
+          ? `Đã khóa tài khoản ${offender.displayName} (thu hồi mọi phiên đăng nhập)`
+          : `Đã xóa mềm tài khoản ${offender.displayName}`;
+      onNotice(
+        extra > 0
+          ? `${actionLabel} và đóng ${1 + extra} báo cáo vi phạm.`
+          : `${actionLabel} và đóng báo cáo vi phạm.`,
+      );
+      setConfirmEnforce(false);
+      onAuditChanged?.();
       await onDone();
     } catch (cause) {
       setError(reportError(cause));
@@ -238,6 +646,12 @@ function ReportReview({
         <div>
           <strong>Kết luận kiểm duyệt:</strong>{' '}
           {row.resolution || 'Đã hoàn tất'}
+          {row.reviewerProfile && (
+            <span className="report-reviewer-by">
+              {' '}
+              · Xử lý bởi {row.reviewerProfile.displayName}
+            </span>
+          )}
         </div>
       </div>
     );
@@ -252,17 +666,45 @@ function ReportReview({
   if (row.reviewerId && row.reviewerId !== userId) {
     return (
       <div className="report-resolution-box is-note">
-        Báo cáo này đang được một quản trị viên khác tiếp nhận xử lý.
+        Báo cáo này đang được quản trị viên{' '}
+        <strong>{row.reviewerProfile?.displayName ?? row.reviewerId}</strong>{' '}
+        tiếp nhận xử lý.
       </div>
     );
   }
 
-  const canDeleteContent =
-    row.targetType === 'message' || row.targetType === 'attachment';
+  const templates =
+    row.targetType === 'user' ? USER_TEMPLATES : CONTENT_TEMPLATES;
 
   return (
     <div className="report-review-form">
-      <label htmlFor={`resolution-${row.id}`}>Kết luận &amp; hướng xử lý</label>
+      <div className="report-review-head">
+        <label htmlFor={`resolution-${row.id}`}>
+          Kết luận &amp; hướng xử lý
+        </label>
+        <span className="report-review-hint">Chọn nhanh mẫu kết luận:</span>
+      </div>
+      <div
+        className="report-quick-templates"
+        role="group"
+        aria-label="Mẫu kết luận xử lý nhanh"
+      >
+        {templates.map((tpl) => (
+          <button
+            key={tpl}
+            type="button"
+            disabled={busy}
+            className={`report-template-chip ${resolution === tpl ? 'is-selected' : ''}`}
+            onClick={() => {
+              setResolution(tpl);
+              setError('');
+            }}
+          >
+            {tpl}
+          </button>
+        ))}
+      </div>
+
       <textarea
         id={`resolution-${row.id}`}
         value={resolution}
@@ -272,45 +714,202 @@ function ReportReview({
         onChange={(event) => setResolution(event.target.value)}
         placeholder="Ghi rõ kết quả xác minh bằng chứng và biện pháp xử lý (tối thiểu 3 ký tự)…"
       />
-      <div className="report-review-actions">
-        {row.status === 'open' && (
+
+      {isAlreadyBlocked && !confirmEnforce && (
+        <div className="report-already-enforced">
+          <Ban size={15} />
+          <span>
+            Tài khoản <strong>{offender?.displayName}</strong> hiện đã bị khóa.
+            Bạn có thể bấm <strong>Xác nhận đã xử lý</strong> để đóng báo cáo
+            này.
+          </span>
+        </div>
+      )}
+
+      {siblingOpenCount > 0 && !confirmEnforce && (
+        <label className="report-check-option">
+          <input
+            type="checkbox"
+            checked={closeRelated}
+            disabled={busy}
+            onChange={(e) => setCloseRelated(e.target.checked)}
+          />
+          <span>
+            Đồng thời đóng <strong>{siblingOpenCount}</strong> báo cáo đang chờ
+            khác cùng tố cáo người dùng này
+          </span>
+        </label>
+      )}
+
+      {confirmEnforce && offender && (
+        <div
+          className="report-enforce-confirm"
+          role="region"
+          aria-label="Xác nhận chế tài tài khoản"
+        >
+          <div className="report-enforce-header">
+            <AlertTriangle size={17} />
+            <div>
+              <strong>Áp dụng chế tài tài khoản: {offender.displayName}</strong>
+              <p>
+                Hệ thống sẽ thu hồi toàn bộ phiên đăng nhập đang hoạt động, ngắt
+                kết nối thời gian thực và ghi nhật ký kiểm toán.
+              </p>
+            </div>
+          </div>
+
+          <div className="report-enforce-modes">
+            {!isAlreadyBlocked && (
+              <button
+                type="button"
+                disabled={busy}
+                className={`report-mode-btn ${enforceMode === 'blocked' ? 'is-active' : ''}`}
+                onClick={() => setEnforceMode('blocked')}
+              >
+                <Ban size={14} />
+                <div>
+                  <strong>Khóa tài khoản</strong>
+                  <small>Đình chỉ truy cập, có thể mở khóa lại sau</small>
+                </div>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              className={`report-mode-btn ${enforceMode === 'deleted' ? 'is-active' : ''}`}
+              onClick={() => setEnforceMode('deleted')}
+            >
+              <UserX size={14} />
+              <div>
+                <strong>Xóa mềm tài khoản</strong>
+                <small>Vô hiệu hóa vĩnh viễn do vi phạm nghiêm trọng</small>
+              </div>
+            </button>
+          </div>
+
+          {canDeleteContent && (
+            <label className="report-check-option">
+              <input
+                type="checkbox"
+                checked={alsoDeleteContent}
+                disabled={busy}
+                onChange={(e) => setAlsoDeleteContent(e.target.checked)}
+              />
+              <span>Đồng thời thu hồi tin nhắn / tệp đính kèm vi phạm này</span>
+            </label>
+          )}
+
+          {siblingOpenCount > 0 && (
+            <label className="report-check-option">
+              <input
+                type="checkbox"
+                checked={closeRelated}
+                disabled={busy}
+                onChange={(e) => setCloseRelated(e.target.checked)}
+              />
+              <span>
+                Đồng thời đóng <strong>{siblingOpenCount}</strong> báo cáo đang
+                chờ khác của tài khoản này
+              </span>
+            </label>
+          )}
+
+          <div className="report-enforce-actions">
+            <button
+              type="button"
+              className="admin-button danger"
+              disabled={busy}
+              onClick={() => void enforceUserAndResolve()}
+            >
+              <Ban size={14} />
+              {busy
+                ? 'Đang thực thi…'
+                : enforceMode === 'blocked'
+                  ? 'Xác nhận khóa & Đóng báo cáo'
+                  : 'Xác nhận xóa mềm & Đóng báo cáo'}
+            </button>
+            <button
+              type="button"
+              className="admin-button"
+              disabled={busy}
+              onClick={() => setConfirmEnforce(false)}
+            >
+              Hủy
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!confirmEnforce && (
+        <div className="report-review-actions">
+          {row.status === 'open' && (
+            <button
+              type="button"
+              className="admin-button"
+              disabled={busy}
+              onClick={() => void review('reviewing')}
+            >
+              Nhận xem xét
+            </button>
+          )}
+          <button
+            type="button"
+            className="admin-button primary"
+            disabled={busy}
+            onClick={() => void review('resolved')}
+          >
+            Xác nhận đã xử lý
+          </button>
+          {canEnforceUser && !isAlreadyBlocked && (
+            <button
+              type="button"
+              className="admin-button danger"
+              disabled={busy}
+              onClick={() => {
+                setEnforceMode('blocked');
+                setConfirmEnforce(true);
+              }}
+            >
+              <Ban size={14} />
+              Khóa tài khoản &amp; Đóng
+            </button>
+          )}
+          {canEnforceUser && isAlreadyBlocked && (
+            <button
+              type="button"
+              className="admin-button danger"
+              disabled={busy}
+              onClick={() => {
+                setEnforceMode('deleted');
+                setConfirmEnforce(true);
+              }}
+            >
+              <UserX size={14} />
+              Xóa mềm tài khoản &amp; Đóng
+            </button>
+          )}
+          {canDeleteContent && (
+            <button
+              type="button"
+              className="admin-button danger"
+              disabled={busy}
+              onClick={() => void deleteContentAndResolve()}
+            >
+              <Trash2 size={14} />
+              Xóa nội dung &amp; Đóng
+            </button>
+          )}
           <button
             type="button"
             className="admin-button"
             disabled={busy}
-            onClick={() => void review('reviewing')}
+            onClick={() => void review('dismissed')}
           >
-            Nhận xem xét
+            Bác bỏ báo cáo
           </button>
-        )}
-        <button
-          type="button"
-          className="admin-button primary"
-          disabled={busy}
-          onClick={() => void review('resolved')}
-        >
-          Xác nhận đã xử lý
-        </button>
-        {canDeleteContent && (
-          <button
-            type="button"
-            className="admin-button danger"
-            disabled={busy}
-            onClick={() => void deleteContentAndResolve()}
-          >
-            <Trash2 size={14} />
-            Xóa nội dung vi phạm &amp; Đóng
-          </button>
-        )}
-        <button
-          type="button"
-          className="admin-button"
-          disabled={busy}
-          onClick={() => void review('dismissed')}
-        >
-          Bác bỏ báo cáo
-        </button>
-      </div>
+        </div>
+      )}
+
       {error && (
         <p className="report-inline-error" role="alert">
           {error}
@@ -323,17 +922,23 @@ function ReportReview({
 export function ReportQueue({
   user,
   onCount,
+  onInspectUser,
+  onAuditChanged,
 }: {
   user?: api.User;
   onCount: (count: number) => void;
+  onInspectUser?: (userId: string) => void;
+  onAuditChanged?: () => void;
 }) {
   const [items, setItems] = useState<Report[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [pending, setPending] = useState(0);
   const [statusFilter, setStatusFilter] = useState<'' | Report['status']>('');
   const [targetFilter, setTargetFilter] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useTransientNotice();
   const alive = useRef(true);
   const requestSeq = useRef(0);
 
@@ -388,6 +993,24 @@ export function ReportQueue({
     };
   }, [load, statusFilter, targetFilter]);
 
+  const filteredItems = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((row) => {
+      const offender = resolveFallbackOffender(row);
+      return (
+        row.id.toLowerCase().includes(q) ||
+        row.targetId.toLowerCase().includes(q) ||
+        row.reporterId.toLowerCase().includes(q) ||
+        row.reason.toLowerCase().includes(q) ||
+        (row.reporterProfile?.displayName.toLowerCase().includes(q) ?? false) ||
+        (row.reporterProfile?.email.toLowerCase().includes(q) ?? false) ||
+        (offender?.displayName.toLowerCase().includes(q) ?? false) ||
+        (offender?.email.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [items, searchTerm]);
+
   return (
     <section className="admin-panel" aria-label="Hàng đợi kiểm duyệt báo cáo">
       <div className="admin-panel-heading">
@@ -398,7 +1021,7 @@ export function ReportQueue({
           </h2>
           <p>
             {user
-              ? 'Xác minh bằng chứng snapshot, thu hồi nội dung vi phạm và ghi nhận kết luận kiểm toán.'
+              ? 'Xác minh hồ sơ & bằng chứng snapshot, khóa tài khoản vi phạm hoặc thu hồi nội dung ngay tại chỗ.'
               : 'Đăng nhập bằng tài khoản quản trị viên để xem báo cáo thật.'}
           </p>
         </div>
@@ -415,8 +1038,8 @@ export function ReportQueue({
           <button
             type="button"
             className="admin-button primary"
-            disabled={!items.length}
-            onClick={() => exportReportsCsv(items)}
+            disabled={!filteredItems.length}
+            onClick={() => exportReportsCsv(filteredItems)}
           >
             <ArrowDownToLine size={15} />
             Xuất báo cáo CSV
@@ -444,17 +1067,35 @@ export function ReportQueue({
               </button>
             ))}
           </div>
-          <select
-            aria-label="Lọc theo loại đối tượng báo cáo"
-            value={targetFilter}
-            onChange={(e) => setTargetFilter(e.target.value)}
-          >
-            <option value="">Tất cả loại đối tượng</option>
-            <option value="message">Tin nhắn</option>
-            <option value="attachment">Ảnh đính kèm</option>
-            <option value="user">Người dùng</option>
-            <option value="call">Cuộc gọi</option>
-          </select>
+          <div className="admin-report-filter-controls">
+            <label className="admin-search admin-report-search">
+              <Search size={16} />
+              <span className="admin-sr">Tìm trong danh sách báo cáo</span>
+              <input
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Tìm tên, email, lý do hoặc UUID…"
+              />
+            </label>
+            <select
+              aria-label="Lọc theo loại đối tượng báo cáo"
+              value={targetFilter}
+              onChange={(e) => setTargetFilter(e.target.value)}
+            >
+              <option value="">Tất cả loại đối tượng</option>
+              <option value="user">Người dùng</option>
+              <option value="message">Tin nhắn</option>
+              <option value="attachment">Ảnh đính kèm</option>
+              <option value="call">Cuộc gọi</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      {notice && (
+        <div className="admin-inline-alert success" role="status">
+          <Check size={16} />
+          <span>{notice}</span>
         </div>
       )}
 
@@ -478,23 +1119,26 @@ export function ReportQueue({
           <h3>Đang tải danh sách báo cáo…</h3>
           <p>Đang đồng bộ dữ liệu kiểm duyệt từ máy chủ SQL Server.</p>
         </div>
-      ) : !loading && !error && !items.length ? (
+      ) : !loading && !error && !filteredItems.length ? (
         <div className="admin-empty">
           <ShieldCheck size={30} />
           <h3>Không có báo cáo vi phạm nào trong bộ lọc này</h3>
           <p>
-            Cộng đồng đang hoạt động an toàn. Bạn có thể chuyển tab trạng thái
-            để tra cứu lịch sử xử lý trước đó.
+            {searchTerm.trim()
+              ? 'Không tìm thấy báo cáo khớp từ khóa. Hãy thử xóa bộ lọc tìm kiếm.'
+              : 'Cộng đồng đang hoạt động an toàn. Bạn có thể chuyển tab trạng thái để tra cứu lịch sử xử lý trước đó.'}
           </p>
         </div>
       ) : (
         <div className="admin-report-list">
-          {items.map((row) => (
+          {filteredItems.map((row) => (
             <article className="admin-report" key={row.id}>
               <div>
                 <div className="admin-report-top">
                   <small>
-                    <span className="admin-report-type-badge">
+                    <span
+                      className={`admin-report-type-badge type-${row.targetType}`}
+                    >
                       {types[row.targetType] ?? row.targetType}
                     </span>{' '}
                     · {new Date(row.createdAt).toLocaleString('vi-VN')}
@@ -505,24 +1149,60 @@ export function ReportQueue({
                   </span>
                 </div>
                 <h3>{row.reason}</h3>
+
+                <ReportSubjectCard row={row} onInspectUser={onInspectUser} />
+
                 <div className="admin-report-meta">
+                  <span>
+                    <strong>Người báo cáo:</strong>{' '}
+                    {row.reporterProfile ? (
+                      <>
+                        {onInspectUser ? (
+                          <button
+                            type="button"
+                            className="report-meta-user-link"
+                            onClick={() => onInspectUser(row.reporterId)}
+                            title={`Xem hồ sơ ${row.reporterProfile.email}`}
+                          >
+                            {row.reporterProfile.displayName}
+                          </button>
+                        ) : (
+                          <strong>{row.reporterProfile.displayName}</strong>
+                        )}{' '}
+                        <span className="report-meta-sub">
+                          ({row.reporterProfile.email})
+                        </span>
+                      </>
+                    ) : (
+                      <code className="admin-uuid">{row.reporterId}</code>
+                    )}
+                  </span>
                   <span>
                     <strong>Mã báo cáo:</strong>{' '}
                     <code className="admin-uuid">{row.id}</code>
                   </span>
-                  <span>
-                    <strong>Người gửi:</strong>{' '}
-                    <code className="admin-uuid">{row.reporterId}</code>
-                  </span>
-                  <span>
-                    <strong>Đối tượng:</strong>{' '}
-                    <code className="admin-uuid">{row.targetId}</code>
-                  </span>
+                  {row.targetType !== 'user' && (
+                    <span>
+                      <strong>Mã nội dung:</strong>{' '}
+                      <code className="admin-uuid">{row.targetId}</code>
+                    </span>
+                  )}
+                  {row.reviewerId && row.status === 'reviewing' && (
+                    <span>
+                      <strong>Đang xem xét:</strong>{' '}
+                      {row.reviewerProfile
+                        ? row.reviewerProfile.displayName
+                        : row.reviewerId}
+                    </span>
+                  )}
                 </div>
+
                 <ReportEvidence row={row} />
                 <ReportReview
                   row={row}
                   userId={user.id}
+                  onNotice={setNotice}
+                  onAuditChanged={onAuditChanged}
                   onDone={() => load(undefined, statusFilter, targetFilter)}
                 />
               </div>
@@ -534,8 +1214,11 @@ export function ReportQueue({
       {user && (items.length > 0 || cursor) && (
         <div className="admin-table-footer">
           <span>
-            Đang hiển thị {items.length} báo cáo · {pending} báo cáo đang chờ xử
-            lý
+            Đang hiển thị {filteredItems.length}
+            {filteredItems.length !== items.length
+              ? ` / ${items.length}`
+              : ''}{' '}
+            báo cáo · {pending} báo cáo đang chờ xử lý
           </span>
           {cursor && (
             <button

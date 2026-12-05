@@ -885,15 +885,12 @@ export class ConversationsService {
       this.requireGroup(conversation);
       if (member.role !== 'owner')
         fail(403, 'CONVERSATION_FORBIDDEN', 'Owner required');
-      if (conversation.businessSponsor)
-        return { conversation: this.view(conversation, member) };
       if (
-        (await manager
-          .getRepository(ConversationMemberPeriod)
-          .countBy({ conversationId: id, leftAt: IsNull() })) <
-        GROUP_MEMBER_LIMIT
-      )
-        fail(409, 'GROUP_TOO_SMALL', 'Group needs 100 members');
+        conversation.businessSponsor &&
+        conversation.businessSponsor.toLowerCase() === actorId.toLowerCase()
+      ) {
+        return { conversation: this.view(conversation, member) };
+      }
       await manager.query(
         'SELECT id FROM users WITH (UPDLOCK,HOLDLOCK) WHERE id=@0',
         [actorId],
@@ -943,12 +940,7 @@ export class ConversationsService {
         true,
       );
       this.requireGroup(conversation);
-      if (rotate && member.role !== 'owner')
-        fail(
-          403,
-          'CONVERSATION_FORBIDDEN',
-          'Only the owner can reset an invite',
-        );
+      if (rotate) this.requireManager(member);
       const repo = manager.getRepository(Conversation);
       const row = await repo.findOneOrFail({
         where: { id },
@@ -1021,16 +1013,35 @@ export class ConversationsService {
         manager,
         conversation.businessSponsor,
       );
-      const sponsoredCount = await manager.getRepository(Conversation).countBy({
+      const convRepo = manager.getRepository(Conversation);
+      const limit = communityLimitForTier(tier);
+      const sponsoredCount = await convRepo.countBy({
         businessSponsor: conversation.businessSponsor,
         deletedAt: IsNull(),
       });
-      if (sponsoredCount > communityLimitForTier(tier))
-        fail(
-          403,
-          'BUSINESS_PRO_REQUIRED',
-          'Active Business Pro term required for multiple communities',
-        );
+      if (sponsoredCount > limit) {
+        let withinAllowedSlot = false;
+        if (typeof convRepo.find === 'function') {
+          const ordered = await convRepo.find({
+            where: {
+              businessSponsor: conversation.businessSponsor,
+              deletedAt: IsNull(),
+            },
+            order: { createdAt: 'ASC', id: 'ASC' },
+            select: { id: true },
+          });
+          withinAllowedSlot = ordered
+            .slice(0, limit)
+            .some((row) => row.id.toLowerCase() === id.toLowerCase());
+        }
+        if (!withinAllowedSlot) {
+          fail(
+            403,
+            'BUSINESS_PRO_REQUIRED',
+            'Active Business Pro term required for multiple communities',
+          );
+        }
+      }
     }
     if (memberCount >= capacity)
       fail(
@@ -1150,6 +1161,27 @@ export class ConversationsService {
           { conversationId: id, userId: target.userId },
           { role: 'owner' },
         );
+        if (
+          conversation.businessSponsor &&
+          conversation.businessSponsor.toLowerCase() === actorId.toLowerCase()
+        ) {
+          const convRepo = manager.getRepository(Conversation);
+          const targetTier = await activeBusinessTier(manager, target.userId);
+          const targetLimit = communityLimitForTier(targetTier);
+          const targetOwned =
+            targetLimit > 0 && typeof convRepo.countBy === 'function'
+              ? await convRepo.countBy({
+                  businessSponsor: target.userId,
+                  deletedAt: IsNull(),
+                })
+              : 0;
+          const nextSponsor =
+            targetLimit > 0 && targetOwned < targetLimit ? target.userId : null;
+          if (typeof convRepo.update === 'function') {
+            await convRepo.update(id, { businessSponsor: nextSponsor });
+          }
+          conversation.businessSponsor = nextSponsor;
+        }
       }
       return { ownerId: userId };
     });

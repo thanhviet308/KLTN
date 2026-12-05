@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -8,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { launchImageLibrary } from 'react-native-image-picker';
 import * as api from '../../api';
 import { UiGlyph } from '../../components/Icons';
 
@@ -21,7 +23,8 @@ const CATEGORIES = [
   'Spam hoặc quảng cáo',
   'Quấy rối hoặc xúc phạm',
   'Lừa đảo hoặc giả mạo',
-  'Nội dung phản cảm',
+  'Nội dung không phù hợp',
+  'Đe dọa hoặc bạo lực',
   'Khác',
 ] as const;
 
@@ -34,6 +37,11 @@ export function ReportModal({
 }) {
   const [category, setCategory] = useState('');
   const [detail, setDetail] = useState('');
+  const [evidence, setEvidence] = useState<{
+    uri: string;
+    name: string;
+    size?: number;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -41,9 +49,45 @@ export function ReportModal({
   function resetAndClose() {
     setCategory('');
     setDetail('');
+    setEvidence(null);
     setError('');
     setSuccess('');
     onClose();
+  }
+
+  async function pickScreenshot() {
+    if (busy) return;
+    try {
+      const res = await launchImageLibrary({
+        mediaType: 'photo',
+        selectionLimit: 1,
+        maxWidth: 1800,
+        maxHeight: 1800,
+        quality: 0.8,
+      });
+      if (res.didCancel) return;
+      if (res.errorCode) {
+        setError(res.errorMessage ?? 'Không thể chọn ảnh bằng chứng.');
+        return;
+      }
+      const asset = res.assets?.[0];
+      if (!asset?.uri) {
+        setError('Không thể đọc ảnh đã chọn.');
+        return;
+      }
+      if (asset.fileSize && asset.fileSize > 10 * 1024 * 1024) {
+        setError('Ảnh bằng chứng vượt quá dung lượng tối đa 10 MB.');
+        return;
+      }
+      setError('');
+      setEvidence({
+        uri: asset.uri,
+        name: asset.fileName || 'evidence.jpg',
+        size: asset.fileSize,
+      });
+    } catch (e) {
+      setError(api.errorMessage(e));
+    }
   }
 
   async function submit() {
@@ -60,13 +104,25 @@ export function ReportModal({
     setBusy(true);
     setError('');
     try {
-      const result = await api.authenticated<{ duplicate: boolean }>(
-        '/reports',
-        { targetType: target.targetType, targetId: target.targetId, reason },
-      );
+      const result = await api.authenticated<{
+        report: { id: string; status: string };
+        duplicate: boolean;
+      }>('/reports', {
+        targetType: target.targetType,
+        targetId: target.targetId,
+        reason,
+      });
+      if (evidence && result.report?.id) {
+        await api.uploadReportEvidence(result.report.id, {
+          uri: evidence.uri,
+          name: evidence.name,
+        });
+      }
       setSuccess(
         result.duplicate
-          ? 'Bạn đã báo cáo nội dung này. Quản trị viên đang xem xét.'
+          ? evidence
+            ? 'Đã bổ sung ảnh bằng chứng vào báo cáo đang chờ quản trị viên xử lý.'
+            : 'Bạn đã báo cáo nội dung này. Quản trị viên đang xem xét.'
           : 'Đã gửi báo cáo đến quản trị viên. Cảm ơn bạn đã phản ánh.',
       );
     } catch (e) {
@@ -111,6 +167,12 @@ export function ReportModal({
               <Text style={repStyles.okText}>✓ {success}</Text>
             ) : (
               <>
+                <Text style={repStyles.privacyHint}>
+                  {target?.targetType === 'user'
+                    ? 'Để bảo vệ quyền riêng tư, hệ thống không tự ý đọc lịch sử tin nhắn cá nhân. Hãy đính kèm ảnh chụp bằng chứng (nếu có) để Quản trị viên xác minh.'
+                    : 'Quản trị viên sẽ chỉ xem đúng nội dung bạn báo cáo để xác minh.'}
+                </Text>
+
                 <Text style={repStyles.label}>Chọn lý do báo cáo</Text>
                 {CATEGORIES.map(cat => (
                   <Pressable
@@ -133,18 +195,61 @@ export function ReportModal({
                   </Pressable>
                 ))}
 
-                <Text style={repStyles.label}>Mô tả thêm (không bắt buộc)</Text>
+                <Text style={repStyles.label}>
+                  Mô tả sự việc{' '}
+                  {category === 'Khác' ? '(bắt buộc)' : '(khuyên dùng)'}
+                </Text>
                 <TextInput
                   editable={!busy}
                   maxLength={1800}
                   multiline
                   onChangeText={setDetail}
-                  placeholder="Cung cấp thêm ngữ cảnh cho quản trị viên…"
+                  placeholder="Mô tả cụ thể hành vi vi phạm…"
                   placeholderTextColor="#8c7662"
                   style={repStyles.input}
                   textAlignVertical="top"
                   value={detail}
                 />
+
+                <Text style={repStyles.label}>
+                  Ảnh chụp màn hình bằng chứng (tùy chọn)
+                </Text>
+                {!evidence ? (
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => void pickScreenshot()}
+                    style={repStyles.uploadBox}
+                  >
+                    <UiGlyph name="plus" color="#8c4e26" size={16} />
+                    <Text style={repStyles.uploadBoxText}>
+                      Chọn ảnh chụp bằng chứng từ thư viện
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <View style={repStyles.uploadPreview}>
+                    <Image
+                      source={{ uri: evidence.uri }}
+                      style={repStyles.uploadThumb}
+                    />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text numberOfLines={1} style={repStyles.uploadName}>
+                        {evidence.name}
+                      </Text>
+                      {!!evidence.size && (
+                        <Text style={repStyles.uploadSize}>
+                          {Math.max(1, Math.round(evidence.size / 1024))} KB
+                        </Text>
+                      )}
+                    </View>
+                    <Pressable
+                      disabled={busy}
+                      onPress={() => setEvidence(null)}
+                      style={repStyles.uploadRemoveBtn}
+                    >
+                      <UiGlyph name="trash" color="#a12d2d" size={14} />
+                    </Pressable>
+                  </View>
+                )}
 
                 {!!error && <Text style={repStyles.errorText}>{error}</Text>}
               </>
@@ -181,7 +286,7 @@ const repStyles = StyleSheet.create({
     padding: 16,
   },
   card: {
-    maxHeight: '85%',
+    maxHeight: '88%',
     backgroundColor: '#fffdf9',
     borderRadius: 22,
     borderWidth: 1,
@@ -220,85 +325,147 @@ const repStyles = StyleSheet.create({
     paddingBottom: 12,
     gap: 8,
   },
+  privacyHint: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#6e5b4b',
+    backgroundColor: '#faf4eb',
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#ebe0d1',
+  },
   label: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: '#564233',
-    marginTop: 4,
+    color: '#4e3928',
+    marginTop: 6,
   },
   choice: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 11,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#e4d6c5',
-    backgroundColor: '#faf5ee',
+    borderColor: '#e5d8c8',
+    backgroundColor: '#faf7f1',
   },
   choiceActive: {
-    borderColor: '#c55a27',
-    backgroundColor: '#fff6ec',
+    borderColor: '#b75020',
+    backgroundColor: '#fbe9da',
   },
   choiceText: {
     fontSize: 13.5,
+    color: '#2f2015',
     fontWeight: '600',
-    color: '#2d1d11',
   },
   input: {
     minHeight: 74,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#dccbb8',
-    borderRadius: 10,
-    backgroundColor: '#fffdf9',
-    paddingHorizontal: 11,
-    paddingVertical: 8,
+    borderColor: '#dfd1c0',
+    backgroundColor: '#faf7f1',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     fontSize: 13.5,
     color: '#2d1d11',
   },
+  uploadBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#d6bfa7',
+    backgroundColor: '#fbf6ef',
+  },
+  uploadBoxText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#6b4e38',
+  },
+  uploadPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#ddcfc0',
+    backgroundColor: '#ffffff',
+  },
+  uploadThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 8,
+    backgroundColor: '#efe5d8',
+  },
+  uploadName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#2c2018',
+  },
+  uploadSize: {
+    fontSize: 11.5,
+    color: '#7a6656',
+    marginTop: 1,
+  },
+  uploadRemoveBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#fdebe8',
+    borderWidth: 1,
+    borderColor: '#e8bfb6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   errorText: {
+    color: '#a3362a',
     fontSize: 12.5,
-    fontWeight: '600',
-    color: '#a6281f',
+    marginTop: 4,
   },
   okText: {
-    fontSize: 13.5,
+    color: '#1b6b3a',
+    fontSize: 14,
     fontWeight: '600',
-    color: '#165b36',
-    paddingVertical: 10,
+    paddingVertical: 18,
   },
   footer: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
     gap: 8,
     paddingHorizontal: 18,
-    paddingVertical: 13,
+    paddingVertical: 12,
     borderTopWidth: 1,
-    borderTopColor: '#efe6da',
+    borderTopColor: '#eee4d7',
   },
   secondaryBtn: {
-    paddingHorizontal: 15,
+    paddingHorizontal: 16,
     paddingVertical: 9,
-    borderRadius: 11,
-    borderWidth: 1,
-    borderColor: '#dfd1c0',
-    backgroundColor: '#fffdf9',
+    borderRadius: 999,
+    backgroundColor: '#efe5d8',
   },
   secondaryBtnText: {
-    fontSize: 13.5,
-    fontWeight: '600',
-    color: '#544031',
+    color: '#4e3928',
+    fontWeight: '700',
+    fontSize: 13,
   },
   primaryBtn: {
     paddingHorizontal: 16,
     paddingVertical: 9,
-    borderRadius: 11,
-    backgroundColor: '#a13d34',
+    borderRadius: 999,
+    backgroundColor: '#b75020',
   },
   primaryBtnText: {
-    fontSize: 13.5,
+    color: '#ffffff',
     fontWeight: '700',
-    color: '#fffdf9',
+    fontSize: 13,
   },
 });

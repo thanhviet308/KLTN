@@ -8,6 +8,7 @@ export function Avatar({
     displayName: string;
     avatarUrl?: string | null;
     isBusiness?: boolean;
+    businessTier?: string | null;
   };
 }) {
   const content = peer.avatarUrl?.startsWith('/users/avatars/') ? (
@@ -19,7 +20,7 @@ export function Avatar({
   ) : (
     <>{Array.from(peer.displayName)[0]?.toUpperCase()}</>
   );
-  if (!peer.isBusiness) return content;
+  if (!peer.isBusiness && peer.businessTier !== 'pro') return content;
   return (
     <span className="avatar-business-wrap">
       <span className="avatar-business-clip">

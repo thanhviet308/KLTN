@@ -3,11 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
+  Download,
   Eye,
   EyeOff,
   LockKeyhole,
   Mail,
   MessagesSquare,
+  Monitor,
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import * as api from '../../lib/api';
@@ -658,6 +660,20 @@ export function AuthPage({
             </>
           )}
         </motion.section>
+        {!api.isDesktopApp() && (
+          <a
+            className="auth-desktop-download"
+            href={api.DESKTOP_DOWNLOAD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Monitor size={16} aria-hidden="true" />
+            <span>
+              Dùng máy tính? <strong>Tải PingPong cho Windows (.exe)</strong>
+            </span>
+            <Download size={15} aria-hidden="true" />
+          </a>
+        )}
         <footer className="main-footer">
           Một lời chào nhỏ. Một kết nối mới.
         </footer>

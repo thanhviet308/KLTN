@@ -630,3 +630,62 @@ test('BusinessController.order enforces 15m TTL cleanup, single pending order pe
   );
   assert.equal(pendingRows.length, 1);
 });
+
+test('BusinessController blocks Lite purchase while Pro is active and defers active Lite balance on Pro upgrade', async () => {
+  const {
+    BusinessController,
+  } = require('../dist/modules/business/business.controller');
+  const { createHash } = require('node:crypto');
+  let deferredDays = 0;
+  let proActive = true;
+
+  const manager = {
+    query: async (sql, params) => {
+      if (sql.includes('SELECT MAX(active_until) AS proUntil')) {
+        return proActive
+          ? [{ proUntil: new Date('2027-06-01T00:00:00Z') }]
+          : [];
+      }
+      if (sql.includes('SELECT user_id, plan_id, days FROM business_orders')) {
+        return [{ user_id: 'u-upgrade', plan_id: 'pro_monthly', days: 30 }];
+      }
+      if (sql.includes('OUTPUT INSERTED.days AS days')) {
+        return [{ days: 30 }];
+      }
+      if (sql.includes('SET active_until = DATEADD(day, @1, active_until)')) {
+        deferredDays = params[1];
+        return [];
+      }
+      return [];
+    },
+  };
+  const controller = new BusinessController(
+    { transaction: (work) => work(manager) },
+    {
+      get(key) {
+        if (key === 'SEPAY_BANK') return 'VPBank';
+        if (key === 'SEPAY_ACCOUNT') return '0337908394';
+        if (key === 'SEPAY_WEBHOOK_KEY') return 'secret';
+        return undefined;
+      },
+    },
+  );
+
+  await assert.rejects(
+    controller.order({ id: 'u-pro-active' }, 'lite_monthly'),
+    (error) =>
+      error.getStatus() === 409 &&
+      error.getResponse().code === 'HIGHER_TIER_ACTIVE',
+  );
+
+  proActive = false;
+  void createHash;
+  await controller.receive('Apikey secret', {
+    transferType: 'in',
+    accountNumber: '0337908394',
+    id: '998877',
+    code: 'PPG1234567890ABCDEF',
+    transferAmount: 59000,
+  });
+  assert.equal(deferredDays, 30);
+});

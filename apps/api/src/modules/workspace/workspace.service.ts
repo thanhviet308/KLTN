@@ -208,7 +208,10 @@ export class WorkspaceService implements OnModuleInit, OnModuleDestroy {
     messageId: string,
     remove: boolean,
   ) {
-    await this.messages.get(actorId, conversationId, messageId);
+    const fetched = await this.messages.get(actorId, conversationId, messageId);
+    if (!remove && fetched?.message?.deletedAt) {
+      fail('MESSAGE_DELETED', 409);
+    }
     const result = await this.db.transaction(async (manager) => {
       await this.conversations.requireAccess(
         manager,
@@ -223,7 +226,10 @@ export class WorkspaceService implements OnModuleInit, OnModuleDestroy {
         );
       else {
         const [count] = (await manager.query(
-          'SELECT CAST(COUNT(*) AS INT) AS total FROM message_pins WHERE conversation_id = @0',
+          `SELECT CAST(COUNT(*) AS INT) AS total
+           FROM message_pins mp
+           JOIN messages m ON m.id = mp.message_id
+           WHERE mp.conversation_id = @0 AND m.deleted_at IS NULL`,
           [conversationId],
         )) as { total: number }[];
         if (count!.total >= 50) fail('PIN_LIMIT', 409);

@@ -205,6 +205,28 @@ export class BusinessController implements OnModuleInit, OnModuleDestroy {
         'SELECT id FROM users WITH (UPDLOCK,HOLDLOCK) WHERE id=@0',
         [user.id],
       );
+      if (plan.tier === 'lite') {
+        const [activePro] = await manager.query<
+          { proUntil: Date | string | null }[]
+        >(
+          `SELECT MAX(active_until) AS proUntil
+           FROM business_orders
+           WHERE user_id=@0
+             AND LEFT(plan_id, 4) = 'pro_'
+             AND active_until > SYSUTCDATETIME()`,
+          [user.id],
+        );
+        if (activePro?.proUntil) {
+          throw new HttpException(
+            {
+              code: 'HIGHER_TIER_ACTIVE',
+              message:
+                'Tài khoản đang sử dụng gói Business Pro. Vui lòng gia hạn gói Pro hoặc chờ hết hạn hiện tại.',
+            },
+            409,
+          );
+        }
+      }
       await cleanupExpiredPendingOrders(manager);
       const [existing] = await manager.query<
         { code: string; planId: string; createdAt: Date | string }[]
@@ -300,21 +322,24 @@ export class BusinessController implements OnModuleInit, OnModuleDestroy {
     if (!code) return { success: true };
     await this.db.transaction(async (manager) => {
       const [order] = await manager.query<
-        { user_id: string; plan_id: string }[]
-      >('SELECT user_id, plan_id FROM business_orders WHERE code=@0', [code]);
+        { user_id: string; plan_id: string; days?: number }[]
+      >('SELECT user_id, plan_id, days FROM business_orders WHERE code=@0', [
+        code,
+      ]);
       if (!order) return;
       // Serialize renewals for this account before extending its existing tier term.
       await manager.query(
         'SELECT id FROM users WITH (UPDLOCK,HOLDLOCK) WHERE id=@0',
         [order.user_id],
       );
-      const tierPredicate =
-        planTier(order.plan_id) === 'pro'
-          ? "LEFT(plan_id, 4) = 'pro_'"
-          : "LEFT(plan_id, 4) <> 'pro_'";
-      await manager.query(
+      const isProOrder = planTier(order.plan_id) === 'pro';
+      const tierPredicate = isProOrder
+        ? "LEFT(plan_id, 4) = 'pro_'"
+        : "LEFT(plan_id, 4) <> 'pro_'";
+      const activated = await manager.query<{ days: number }[]>(
         `UPDATE business_orders SET transaction_id=@1,
         active_until=DATEADD(day,days,COALESCE((SELECT MAX(active_until) FROM business_orders WHERE user_id=@3 AND ${tierPredicate} AND active_until>SYSUTCDATETIME()),SYSUTCDATETIME()))
+        OUTPUT INSERTED.days AS days
         WHERE code=@0 AND transaction_id IS NULL AND amount=@2
         AND NOT EXISTS (SELECT 1 FROM business_orders WHERE transaction_id=@1)`,
         [
@@ -324,6 +349,19 @@ export class BusinessController implements OnModuleInit, OnModuleDestroy {
           order.user_id,
         ],
       );
+      const addedDays = Number(activated?.[0]?.days ?? 0);
+      // Upgrading to Pro pauses/defers any active Lite balance so paid Lite days are never lost.
+      if (isProOrder && addedDays > 0) {
+        await manager.query(
+          `UPDATE business_orders
+           SET active_until = DATEADD(day, @1, active_until)
+           WHERE user_id = @0
+             AND LEFT(plan_id, 4) <> 'pro_'
+             AND transaction_id IS NOT NULL
+             AND active_until > SYSUTCDATETIME()`,
+          [order.user_id, addedDays],
+        );
+      }
       await manager.query(
         `DELETE FROM business_orders
          WHERE user_id=@0

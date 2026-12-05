@@ -79,8 +79,10 @@ export function useQuickReplies(userId: string, limit: number) {
     }).catch(() => {});
   }
 
+  const activeTemplates = templates.slice(0, limit);
+
   function addTemplate(rawShortcut: string, rawBody: string): string | null {
-    if (templates.length >= limit) {
+    if (activeTemplates.length >= limit) {
       return `Gói hiện tại lưu tối đa ${limit} mẫu. Nâng cấp PingPong Business để mở tới 50 mẫu tin nhắn nhanh.`;
     }
     const shortcut = rawShortcut
@@ -95,16 +97,17 @@ export function useQuickReplies(userId: string, limit: number) {
     if (!body || body.length > 1000) {
       return 'Nội dung tin nhắn nhanh cần từ 1 đến 1.000 ký tự.';
     }
-    if (templates.some(item => item.shortcut === shortcut)) {
+    if (activeTemplates.some(item => item.shortcut === shortcut)) {
       return `Phím tắt /${shortcut} đã tồn tại.`;
     }
     persist([
-      ...templates,
+      ...activeTemplates,
       {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         shortcut,
         body,
       },
+      ...templates.slice(limit),
     ]);
     return null;
   }
@@ -113,7 +116,7 @@ export function useQuickReplies(userId: string, limit: number) {
     persist(templates.filter(item => item.id !== id));
   }
 
-  return { templates, limit, addTemplate, removeTemplate };
+  return { templates: activeTemplates, limit, addTemplate, removeTemplate };
 }
 
 export function QuickRepliesModal({

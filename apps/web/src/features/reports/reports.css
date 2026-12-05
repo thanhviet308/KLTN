@@ -81,6 +81,71 @@
 .report-error {
   color: #a12d2d;
 }
+.report-dialog .report-upload-box {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 13px 14px;
+  border: 1.5px dashed #d6bfa7;
+  border-radius: 12px;
+  background: #fbf6ef;
+  color: #6b4e38;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+.report-dialog .report-upload-box:hover {
+  border-color: #b75020;
+  background: #f8ede1;
+}
+.report-upload-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #ddcfc0;
+  border-radius: 12px;
+  background: #ffffff;
+}
+.report-upload-preview img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid #e7d9ca;
+  flex-shrink: 0;
+}
+.report-upload-meta {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.report-upload-meta strong {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.report-upload-meta small {
+  font-size: 11.5px;
+}
+.report-dialog .report-upload-remove {
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: #a12d2d;
+  border-color: #e8bfb6;
+  background: #fdebe8;
+  flex-shrink: 0;
+}
 .report-trigger {
   display: inline-flex;
   align-items: center;

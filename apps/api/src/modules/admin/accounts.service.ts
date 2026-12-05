@@ -429,7 +429,7 @@ export class AccountsService {
         throw new HttpException({ code: 'ADMIN_ACCOUNT_PROTECTED' }, 403);
       if (user.status === 'deleted' && status === 'blocked')
         throw new HttpException({ code: 'USER_UNAVAILABLE' }, 409);
-      if (status !== 'active')
+      if (status !== 'active') {
         await manager
           .getRepository(Session)
           .createQueryBuilder()
@@ -440,6 +440,45 @@ export class AccountsService {
           })
           .where({ userId, revokedAt: IsNull() })
           .execute();
+        if (typeof manager.query === 'function') {
+          await manager.query(
+            `UPDATE call_participants
+             SET status = CASE WHEN status = 'joined' THEN 'left' ELSE 'rejected' END,
+                 left_at = CASE
+                   WHEN status = 'joined' THEN CASE
+                     WHEN SYSDATETIMEOFFSET() >= joined_at THEN SYSDATETIMEOFFSET()
+                     ELSE joined_at
+                   END
+                   ELSE NULL
+                 END,
+                 updated_at = SYSDATETIMEOFFSET()
+             WHERE user_id = @0 AND status IN ('invited', 'accepted', 'joined')`,
+            [userId],
+          );
+          await manager.query(
+            `UPDATE calls
+             SET status = CASE WHEN status = 'ringing' THEN 'cancelled' ELSE 'ended' END,
+                 ended_at = COALESCE(
+                   ended_at,
+                   CASE
+                     WHEN started_at IS NOT NULL AND SYSDATETIMEOFFSET() < started_at THEN started_at
+                     WHEN SYSDATETIMEOFFSET() < created_at THEN created_at
+                     ELSE SYSDATETIMEOFFSET()
+                   END
+                 ),
+                 updated_at = SYSDATETIMEOFFSET()
+             WHERE status IN ('ringing', 'active')
+               AND (
+                 initiator_id = @0
+                 OR NOT EXISTS (
+                   SELECT 1 FROM call_participants cp
+                   WHERE cp.call_id = calls.id AND cp.status IN ('accepted', 'joined')
+                 )
+               )`,
+            [userId],
+          );
+        }
+      }
       await manager.getRepository(User).update(userId, { status });
       await manager.getRepository(AuditLog).insert({
         actorId: actor.id,
@@ -550,7 +589,10 @@ export class AccountsService {
           targetId,
         ]);
         const attached = await manager.query<{ objectKey: string }[]>(
-          `SELECT object_key AS "objectKey" FROM attachments WHERE message_id = @0 AND status = 'attached'`,
+          `UPDATE attachments
+           SET status = 'rejected', message_id = NULL, updated_at = SYSDATETIMEOFFSET()
+           OUTPUT DELETED.object_key AS "objectKey"
+           WHERE message_id = @0 AND status = 'attached'`,
           [targetId],
         );
         for (const item of attached) objectKeysToRemove.push(item.objectKey);
@@ -625,6 +667,10 @@ export class AccountsService {
           await manager.query(
             'DELETE FROM message_pins WHERE message_id = @0',
             [att.messageId],
+          );
+          await manager.query(
+            `UPDATE attachments SET status = 'rejected', message_id = NULL, updated_at = SYSDATETIMEOFFSET() WHERE id = @0`,
+            [targetId],
           );
         } else if (att.status === 'pending' || att.status === 'uploaded') {
           await manager.query(
@@ -963,8 +1009,9 @@ export class AccountsService {
             .map((r) => r.id);
           if (mediaIds.length) {
             const attached = await manager.query<{ objectKey: string }[]>(
-              `SELECT object_key AS "objectKey"
-               FROM attachments
+              `UPDATE attachments
+               SET status = 'expired', message_id = NULL, updated_at = SYSDATETIMEOFFSET()
+               OUTPUT DELETED.object_key AS "objectKey"
                WHERE status = 'attached' AND message_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@0))`,
               [JSON.stringify(mediaIds)],
             );
@@ -1002,6 +1049,12 @@ export class AccountsService {
           );
           await manager.query(
             `DELETE FROM message_pins WHERE message_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@0))`,
+            [idsJson],
+          );
+          await manager.query(
+            `UPDATE attachments
+             SET status = 'expired', message_id = NULL, updated_at = SYSDATETIMEOFFSET()
+             WHERE status = 'attached' AND message_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@0))`,
             [idsJson],
           );
         }
@@ -1044,16 +1097,64 @@ export class AccountsService {
       where: { userId, revokedAt: IsNull(), expiresAt: MoreThan(new Date()) },
       order: { createdAt: 'DESC' },
     });
-    return {
-      items: rows.map((s) => ({
+
+    const lastUsedMap = new Map<string, Date>();
+    if (rows.length > 0 && typeof this.db.query === 'function') {
+      const ids = rows.map((r) => r.id.toLowerCase());
+      const activityRows = await this.db.query<
+        { sessionId: string; lastUsedAt: Date | string }[]
+      >(
+        `SELECT
+           LOWER(CAST(session_id AS NVARCHAR(36))) AS "sessionId",
+           MAX(created_at) AS "lastUsedAt"
+         FROM session_refresh_tokens
+         WHERE session_id IN (${ids.map((_, i) => `@${i}`).join(', ')})
+         GROUP BY session_id`,
+        ids,
+      );
+      if (Array.isArray(activityRows)) {
+        for (const r of activityRows) {
+          if (r && typeof r.sessionId === 'string' && r.lastUsedAt) {
+            const parsed = new Date(r.lastUsedAt);
+            if (!Number.isNaN(parsed.getTime())) {
+              lastUsedMap.set(r.sessionId.toLowerCase(), parsed);
+            }
+          }
+        }
+      }
+    }
+
+    const now = new Date();
+    const items = rows.map((s) => {
+      const current = s.id.toLowerCase() === currentId.toLowerCase();
+      const createdTime = new Date(s.createdAt).getTime();
+      const refreshedAt = lastUsedMap.get(s.id.toLowerCase());
+      const lastUsedAt = current
+        ? now
+        : refreshedAt && refreshedAt.getTime() > createdTime
+          ? refreshedAt
+          : s.createdAt;
+      return {
         id: s.id,
         deviceName: s.deviceName,
         createdAt: s.createdAt,
+        lastUsedAt,
         expiresAt: s.expiresAt,
-        current: s.id.toLowerCase() === currentId.toLowerCase(),
-      })),
-    };
+        current,
+      };
+    });
+
+    items.sort((a, b) => {
+      if (a.current !== b.current) return a.current ? -1 : 1;
+      const diff =
+        new Date(b.lastUsedAt).getTime() - new Date(a.lastUsedAt).getTime();
+      if (diff !== 0) return diff;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+
+    return { items };
   }
+
   async revoke(userId: string, id: string) {
     const repo = this.db.getRepository(Session);
     if (!(await repo.existsBy({ id, userId })))
@@ -1069,6 +1170,27 @@ export class AccountsService {
       .execute();
     this.events.accessChanged(userId);
     return { success: true };
+  }
+
+  async revokeOtherSessions(userId: string, currentId: string) {
+    const result = await this.db
+      .getRepository(Session)
+      .createQueryBuilder()
+      .update()
+      .set({
+        revokedAt: () =>
+          'CASE WHEN SYSDATETIMEOFFSET() > created_at THEN SYSDATETIMEOFFSET() ELSE created_at END',
+      })
+      .where('user_id = :userId AND id <> :currentId AND revoked_at IS NULL', {
+        userId,
+        currentId,
+      })
+      .execute();
+    const revokedCount = Number(result.affected ?? 0);
+    if (revokedCount > 0) {
+      this.events.accessChanged(userId);
+    }
+    return { success: true, revokedCount };
   }
 
   async businessOrders(actor: User, input: AdminBusinessOrdersDto) {

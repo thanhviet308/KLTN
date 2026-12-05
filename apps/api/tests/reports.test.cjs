@@ -422,6 +422,223 @@ test('review enforces ownership and terminal states; resolution notifies the rep
   );
 });
 
+test('queue hydrates live reporter, reviewer and subject user profiles with repeat-offender stats', async () => {
+  const builder = {
+    addSelect: () => builder,
+    orderBy: () => builder,
+    addOrderBy: () => builder,
+    take: () => builder,
+    getMany: async () => [
+      {
+        id: 'rep-user',
+        reporterId: '10000000-0000-4000-8000-000000000010',
+        reviewerId: '10000000-0000-4000-8000-000000000099',
+        targetType: 'user',
+        targetId: '10000000-0000-4000-8000-000000000020',
+        snapshot: { displayName: 'Old Name' },
+      },
+      {
+        id: 'rep-msg',
+        reporterId: '10000000-0000-4000-8000-000000000010',
+        reviewerId: null,
+        targetType: 'message',
+        targetId: '10000000-0000-4000-8000-000000000055',
+        snapshot: {
+          senderId: '10000000-0000-4000-8000-000000000020',
+          body: 'Bad message',
+        },
+      },
+    ],
+  };
+  const service = new ReportsService(
+    {
+      getRepository: () => ({
+        createQueryBuilder: () => builder,
+        countBy: async () => 2,
+      }),
+      query: async (sql) => {
+        if (sql.includes('FROM users')) {
+          return [
+            {
+              id: '10000000-0000-4000-8000-000000000010',
+              displayName: 'Reporter A',
+              email: 'reporter@example.com',
+              role: 'user',
+              status: 'active',
+              createdAt: new Date('2026-10-01T00:00:00Z'),
+              lastActiveAt: null,
+            },
+            {
+              id: '10000000-0000-4000-8000-000000000020',
+              displayName: 'Offender B',
+              email: 'offender@example.com',
+              role: 'user',
+              status: 'blocked',
+              createdAt: new Date('2026-10-02T00:00:00Z'),
+              lastActiveAt: null,
+            },
+            {
+              id: '10000000-0000-4000-8000-000000000099',
+              displayName: 'Admin One',
+              email: 'admin@example.com',
+              role: 'admin',
+              status: 'active',
+              createdAt: new Date('2026-09-01T00:00:00Z'),
+              lastActiveAt: null,
+            },
+          ];
+        }
+        if (sql.includes('FROM reports')) {
+          return [
+            {
+              userId: '10000000-0000-4000-8000-000000000020',
+              totalReports: 3,
+              openReports: 2,
+              resolvedReports: 1,
+            },
+          ];
+        }
+        throw new Error(`Unexpected private query in queue: ${sql}`);
+      },
+    },
+    {},
+  );
+  const page = await service.queue(admin, { limit: 20 });
+  assert.equal(page.items[0].reporterProfile.displayName, 'Reporter A');
+  assert.equal(page.items[0].reviewerProfile.displayName, 'Admin One');
+  assert.equal(page.items[0].subjectUser.displayName, 'Offender B');
+  assert.equal(page.items[0].subjectUser.status, 'blocked');
+  assert.equal(page.items[0].subjectUser.totalReports, 3);
+  assert.equal(page.items[0].subjectUser.openReports, 2);
+  assert.equal(page.items[0].interactionEvidence, undefined);
+  assert.equal(page.items[1].subjectUser.email, 'offender@example.com');
+});
+
+test('reporter can attach screenshot evidence to an open user report and admin can inspect it', async () => {
+  const row = {
+    id: 'rep-ev',
+    reporterId: '10000000-0000-4000-8000-000000000010',
+    reportedAttachmentId: null,
+    reportedMessageId: null,
+    status: 'open',
+    snapshot: { displayName: 'Scammer' },
+  };
+  const builder = {
+    setLock: () => builder,
+    addSelect: () => builder,
+    where: () => builder,
+    getOne: async () => row,
+  };
+  const repo = {
+    findOneBy: async () => row,
+    createQueryBuilder: () => builder,
+    save: async (updated) => {
+      Object.assign(row, updated);
+      return row;
+    },
+  };
+  const service = new ReportsService(
+    {
+      getRepository: () => repo,
+      transaction: (work) => work({ getRepository: () => repo }),
+    },
+    {},
+  );
+
+  await assert.rejects(
+    service.assertCanAttachEvidence('someone-else', 'rep-ev'),
+    code('REPORT_NOT_FOUND'),
+  );
+  await service.assertCanAttachEvidence(row.reporterId, 'rep-ev');
+  const attached = await service.attachEvidenceImage(row.reporterId, 'rep-ev', {
+    objectKey: '10000000-0000-4000-8000-0000000000aa',
+    fileName: 'proof.webp',
+    mimeType: 'image/webp',
+    size: 4096,
+  });
+  assert.equal(attached.attached, true);
+  assert.equal(attached.previousObjectKey, null);
+
+  const img = await service.image(admin, 'rep-ev', { source: 'evidence' });
+  assert.equal(img.objectKey, '10000000-0000-4000-8000-0000000000aa');
+  assert.equal(img.mimeType, 'image/webp');
+});
+
+test('review with resolveRelated closes eligible open user reports for the same offender', async () => {
+  const { service, state } = fixture();
+  const createdAt = new Date('2026-11-19T10:00:00Z');
+  state.row = {
+    id: 'rep-primary',
+    reporterId: 'reporter-1',
+    targetType: 'user',
+    targetId: 'offender-1',
+    reportedUserId: 'offender-1',
+    status: 'open',
+    reviewerId: null,
+    createdAt,
+  };
+  const siblings = [
+    state.row,
+    {
+      id: 'rep-sibling-ok',
+      reporterId: 'reporter-2',
+      targetType: 'user',
+      targetId: 'offender-1',
+      reportedUserId: 'offender-1',
+      status: 'open',
+      reviewerId: null,
+      createdAt,
+    },
+    {
+      id: 'rep-sibling-self',
+      reporterId: admin.id,
+      targetType: 'user',
+      targetId: 'offender-1',
+      reportedUserId: 'offender-1',
+      status: 'open',
+      reviewerId: null,
+      createdAt,
+    },
+    {
+      id: 'rep-sibling-locked',
+      reporterId: 'reporter-3',
+      targetType: 'user',
+      targetId: 'offender-1',
+      reportedUserId: 'offender-1',
+      status: 'reviewing',
+      reviewerId: 'other-admin',
+      createdAt,
+    },
+  ];
+  const origGetRepo = state.saves;
+  assert.ok(Array.isArray(origGetRepo));
+  // Attach find onto Report repository via service.db
+  const baseGetRepo = service.db.getRepository;
+  service.db.getRepository = (entity) => {
+    const repo = baseGetRepo(entity);
+    if (entity === Report) {
+      return { ...repo, find: async () => siblings };
+    }
+    return repo;
+  };
+  service.db.transaction = (work) =>
+    work({
+      query: async (sql) => state.queries.push(sql),
+      getRepository: service.db.getRepository,
+    });
+
+  const outcome = await service.review(admin, 'rep-primary', {
+    status: 'resolved',
+    resolution: 'Đã xác minh vi phạm và khóa tài khoản',
+    resolveRelated: true,
+  });
+  assert.equal(outcome.autoResolvedCount, 1);
+  assert.equal(siblings[1].status, 'resolved');
+  assert.equal(siblings[2].status, 'open');
+  assert.equal(siblings[3].status, 'reviewing');
+  assert.equal(state.notifications.length, 2);
+});
+
 const { AccountsService } = require('../dist/modules/admin/accounts.service');
 const {
   AccountRoleDto,
@@ -671,4 +888,147 @@ test('accounts admin methods enforce admin role, self-protection and compliance 
   assert.equal(retention.days, 90);
   assert.equal(retention.deletedMessages, 1);
   assert.equal(audits.at(-1).action, 'compliance.retention');
+});
+
+test('sessions pins current device first, orders others by lastUsedAt, and revokeOtherSessions preserves current session', async () => {
+  let accessInvalidated = 0;
+  let capturedWhere = null;
+  const qb = {
+    update: () => qb,
+    set: () => qb,
+    where: (clause, params) => {
+      capturedWhere = { clause, params };
+      return qb;
+    },
+    execute: async () => ({ affected: 2 }),
+  };
+  const service = new AccountsService(
+    {
+      getRepository: () => ({
+        find: async () => [
+          {
+            id: '10000000-0000-4000-8000-0000000000b2',
+            deviceName: 'Safari · iPhone (iOS)',
+            createdAt: new Date('2026-12-04T18:40:00Z'),
+            expiresAt: new Date('2027-01-03T18:40:00Z'),
+          },
+          {
+            id: '10000000-0000-4000-8000-0000000000b3',
+            deviceName: 'PingPong Android',
+            createdAt: new Date('2026-12-04T12:00:00Z'),
+            expiresAt: new Date('2027-01-03T12:00:00Z'),
+          },
+          {
+            id: '10000000-0000-4000-8000-0000000000b1',
+            deviceName: 'Chrome · Windows',
+            createdAt: new Date('2026-12-03T09:00:00Z'),
+            expiresAt: new Date('2027-01-02T09:00:00Z'),
+          },
+        ],
+        createQueryBuilder: () => qb,
+      }),
+      query: async () => [
+        {
+          sessionId: '10000000-0000-4000-8000-0000000000b3',
+          lastUsedAt: new Date('2026-12-05T02:00:00Z'),
+        },
+      ],
+    },
+    { accessChanged: () => accessInvalidated++, publish() {} },
+  );
+
+  const list = await service.sessions(
+    'user-1',
+    '10000000-0000-4000-8000-0000000000b1',
+  );
+  assert.equal(list.items[0].current, true);
+  assert.equal(list.items[0].deviceName, 'Chrome · Windows');
+  assert.equal(list.items[1].deviceName, 'PingPong Android');
+  assert.equal(list.items[2].deviceName, 'Safari · iPhone (iOS)');
+
+  const out = await service.revokeOtherSessions(
+    'user-1',
+    '10000000-0000-4000-8000-0000000000b1',
+  );
+  assert.equal(out.revokedCount, 2);
+  assert.equal(accessInvalidated, 1);
+  assert.match(capturedWhere.clause, /id <> :currentId/);
+  assert.equal(
+    capturedWhere.params.currentId,
+    '10000000-0000-4000-8000-0000000000b1',
+  );
+});
+
+test('call reports initiated by the reporter never misidentify the reporter as subjectUser', async () => {
+  const reporterId = '10000000-0000-4000-8000-000000000010';
+  const offenderId = '10000000-0000-4000-8000-000000000020';
+  const builder = {
+    addSelect: () => builder,
+    orderBy: () => builder,
+    addOrderBy: () => builder,
+    take: () => builder,
+    getMany: async () => [
+      {
+        id: 'rep-call-victim-initiated',
+        reporterId,
+        reviewerId: null,
+        targetType: 'call',
+        targetId: '10000000-0000-4000-8000-000000000077',
+        snapshot: {
+          initiatorId: reporterId,
+          participantIds: [reporterId, offenderId],
+          subjectUserId: offenderId,
+        },
+      },
+      {
+        id: 'rep-call-legacy-victim-initiated',
+        reporterId,
+        reviewerId: null,
+        targetType: 'call',
+        targetId: '10000000-0000-4000-8000-000000000078',
+        snapshot: {
+          initiatorId: reporterId,
+        },
+      },
+    ],
+  };
+  const service = new ReportsService(
+    {
+      getRepository: () => ({
+        createQueryBuilder: () => builder,
+        countBy: async () => 2,
+      }),
+      query: async (sql) => {
+        if (sql.includes('FROM users')) {
+          return [
+            {
+              id: reporterId,
+              displayName: 'Victim Reporter',
+              email: 'victim@example.com',
+              role: 'user',
+              status: 'active',
+              createdAt: new Date('2026-10-01T00:00:00Z'),
+              lastActiveAt: null,
+            },
+            {
+              id: offenderId,
+              displayName: 'Call Harasser',
+              email: 'harasser@example.com',
+              role: 'user',
+              status: 'active',
+              createdAt: new Date('2026-10-02T00:00:00Z'),
+              lastActiveAt: null,
+            },
+          ];
+        }
+        if (sql.includes('FROM reports')) return [];
+        return [];
+      },
+    },
+    {},
+  );
+  const page = await service.queue(admin, { limit: 20 });
+  assert.equal(page.items[0].subjectUser.id, offenderId);
+  assert.equal(page.items[0].subjectUser.displayName, 'Call Harasser');
+  assert.equal(page.items[1].subjectUser, null);
 });

@@ -91,7 +91,7 @@ export class FriendshipsService {
         'SELF_FRIEND_REQUEST',
         'Cannot send a friend request to yourself',
       );
-    return this.db.transaction(async (manager) => {
+    const outcome = await this.db.transaction(async (manager) => {
       const [low, high] = [
         actorId.toLowerCase(),
         recipientId.toLowerCase(),
@@ -123,12 +123,9 @@ export class FriendshipsService {
       if (row.status === 'accepted')
         fail(409, 'ALREADY_FRIENDS', 'Users are already friends');
       if (row.status === 'pending') {
-        if (row.requesterId.toLowerCase() !== actorId.toLowerCase())
-          fail(
-            409,
-            'INCOMING_REQUEST_EXISTS',
-            'Respond to the existing incoming request',
-          );
+        if (row.requesterId.toLowerCase() !== actorId.toLowerCase()) {
+          return { autoAcceptId: row.id };
+        }
         await this.writeFriendRequestNotice(
           manager,
           recipientId,
@@ -156,6 +153,10 @@ export class FriendshipsService {
       );
       return { request: this.view(fresh) };
     });
+    if ('autoAcceptId' in outcome && outcome.autoAcceptId) {
+      return this.respond(actorId, outcome.autoAcceptId, 'accept');
+    }
+    return outcome;
   }
 
   async respond(
@@ -370,6 +371,12 @@ export class FriendshipsService {
         fail(409, 'FRIENDSHIP_STATE_CONFLICT', 'Users are not friends');
       row.status = 'removed';
       await repository.save(row);
+      await manager
+        .getRepository(MessageRequest)
+        .update(
+          { pairLowId: low, pairHighId: high },
+          { status: 'cancelled', respondedAt: new Date() },
+        );
       removed = true;
     });
     if (removed) this.events?.friendshipChanged(actorId, userId, 'removed');

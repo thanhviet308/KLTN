@@ -399,12 +399,8 @@ export function Chat({
     user.id,
     quickReplyLimitForTier(effectiveTier),
   );
-  const slashMatch = /^\/([a-z0-9_-]{0,24})$/i.exec(body);
-  const slashCandidates = slashMatch
-    ? quickReplies.templates.filter((item) =>
-        item.shortcut.startsWith(slashMatch[1].toLowerCase()),
-      )
-    : [];
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
   const [gameOpen, setGameOpen] = useState(false);
   const [currentGame, setCurrentGame] = useState<CaroSession | null>(
     () => gamesCache.get(draftKey)?.game ?? null,
@@ -1314,6 +1310,25 @@ export function Chat({
           })
           .slice(0, 8)
       : [];
+  const slashMatch =
+    !unavailable && slashDismissed !== body
+      ? /^\/([a-z0-9_-]{0,24})$/i.exec(body)
+      : null;
+  const slashQuery = slashMatch ? slashMatch[1].toLowerCase() : null;
+  const slashCandidates =
+    slashQuery !== null
+      ? quickReplies.templates
+          .filter((item) => item.shortcut.startsWith(slashQuery))
+          .sort(
+            (a, b) =>
+              Number(b.shortcut === slashQuery) -
+              Number(a.shortcut === slashQuery),
+          )
+      : [];
+  const activeSlashIndex =
+    slashCandidates.length > 0 && slashIndex < slashCandidates.length
+      ? slashIndex
+      : 0;
   function syncMentionQuery(nextBody: string, caret: number) {
     if (!isGroup || unavailable) {
       setMentionQuery(null);
@@ -1342,6 +1357,18 @@ export function Chat({
       if (!el) return;
       el.focus();
       el.setSelectionRange(nextCaret, nextCaret);
+    });
+  }
+  function pickSlashTemplate(templateBody: string) {
+    setSlashDismissed(null);
+    setSlashIndex(0);
+    setBody(templateBody);
+    updateTyping(Boolean(templateBody.trim()));
+    requestAnimationFrame(() => {
+      const el = composer.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(templateBody.length, templateBody.length);
     });
   }
   function updateTyping(value: boolean) {
@@ -1544,9 +1571,20 @@ export function Chat({
         )}
         {outgoingRequestPending && (
           <div className="chat-request-context-note" role="note">
-            Hai bạn chưa kết bạn trên PingPong · Bạn có thể gửi nhiều tin nhắn;
-            cuộc trò chuyện đang nằm trong mục <strong>Tin nhắn chờ</strong> của{' '}
-            {directPeerName} cho đến khi họ chấp nhận hoặc trả lời.
+            {messageRequest?.id ? (
+              <>
+                Hai bạn chưa kết bạn trên PingPong · Bạn có thể gửi nhiều tin
+                nhắn; cuộc trò chuyện đang nằm trong mục{' '}
+                <strong>Tin nhắn chờ</strong> của {directPeerName} cho đến khi
+                họ chấp nhận hoặc trả lời.
+              </>
+            ) : (
+              <>
+                Hai bạn hiện chưa kết bạn trên PingPong · Tin nhắn mới bạn gửi
+                sẽ được chuyển vào mục <strong>Tin nhắn chờ</strong> của{' '}
+                {directPeerName} cho đến khi họ chấp nhận hoặc trả lời.
+              </>
+            )}
           </div>
         )}
         {loading && (
@@ -1900,28 +1938,28 @@ export function Chat({
             aria-label="Gợi ý tin nhắn nhanh"
           >
             <div className="mention-suggestions-header">
-              Tin nhắn nhanh (/phím tắt)
+              Tin nhắn nhanh (/phím tắt · nhấn Enter để chèn)
             </div>
-            {slashCandidates.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="option"
-                aria-selected={false}
-                className="mention-suggestion-item"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  setBody(item.body);
-                  updateTyping(true);
-                  composer.current?.focus();
-                }}
-              >
-                <span className="mention-suggestion-text">
-                  <strong>/{item.shortcut}</strong>
-                  <small>{item.body}</small>
-                </span>
-              </button>
-            ))}
+            {slashCandidates.map((item, index) => {
+              const activeOption = index === activeSlashIndex;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={activeOption}
+                  className={`mention-suggestion-item${activeOption ? ' is-active' : ''}`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseEnter={() => setSlashIndex(index)}
+                  onClick={() => pickSlashTemplate(item.body)}
+                >
+                  <span className="mention-suggestion-text">
+                    <strong>/{item.shortcut}</strong>
+                    <small>{item.body}</small>
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
         <form
@@ -1955,6 +1993,10 @@ export function Chat({
             onChange={(e) => {
               const nextValue = e.target.value;
               setBody(nextValue);
+              setSlashIndex(0);
+              if (slashDismissed && slashDismissed !== nextValue) {
+                setSlashDismissed(null);
+              }
               updateTyping(!!nextValue.trim());
               syncMentionQuery(
                 nextValue,
@@ -2017,15 +2059,36 @@ export function Chat({
                   return;
                 }
               }
-              if (
-                slashCandidates.length > 0 &&
-                e.key === 'Tab' &&
-                !e.nativeEvent.isComposing
-              ) {
-                e.preventDefault();
-                setBody(slashCandidates[0].body);
-                updateTyping(true);
-                return;
+              if (slashCandidates.length > 0) {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setSlashIndex((idx) => (idx + 1) % slashCandidates.length);
+                  return;
+                }
+                if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setSlashIndex(
+                    (idx) =>
+                      (idx - 1 + slashCandidates.length) %
+                      slashCandidates.length,
+                  );
+                  return;
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setSlashDismissed(body);
+                  return;
+                }
+                if (
+                  ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault();
+                  const chosen =
+                    slashCandidates[activeSlashIndex] ?? slashCandidates[0];
+                  pickSlashTemplate(chosen.body);
+                  return;
+                }
               }
               if (
                 e.key === 'Escape' &&

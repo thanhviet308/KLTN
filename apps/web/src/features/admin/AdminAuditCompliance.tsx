@@ -323,8 +323,8 @@ export function AdminAuditCompliance({
             <div>
               <h2>Chính sách lưu trữ (Data Retention)</h2>
               <p>
-                Tự động xóa mềm tin nhắn và/hoặc thu hồi media cũ hơn N ngày
-                theo quy định bảo mật dữ liệu.
+                Xóa mềm tin nhắn và/hoặc thu hồi media cũ hơn N ngày theo chính
+                sách bảo mật dữ liệu.
               </p>
             </div>
             <Database size={19} />
@@ -422,7 +422,7 @@ export function AdminAuditCompliance({
               Nhật ký kiểm toán (audit_logs){' '}
               <span className="admin-readonly-badge">
                 <Lock size={11} />
-                Chỉ đọc · DB chặn sửa/xóa
+                Chỉ đọc
               </span>
             </h2>
             <p>

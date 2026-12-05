@@ -204,13 +204,11 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const dashboardRequest = useRef(0);
-  const dashboardInFlight = useRef(false);
 
   const loadDashboard = useCallback(
     async (days = period) => {
       if (!isAdmin) return;
       const request = ++dashboardRequest.current;
-      dashboardInFlight.current = true;
       setDashboardLoading(true);
       setDashboardError('');
       try {
@@ -231,7 +229,6 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
           setDashboardError(api.errorMessage(e));
       } finally {
         if (request === dashboardRequest.current) {
-          dashboardInFlight.current = false;
           setDashboardLoading(false);
         }
       }
@@ -243,27 +240,8 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
     void loadDashboard(period);
     return () => {
       dashboardRequest.current++;
-      dashboardInFlight.current = false;
     };
   }, [loadDashboard, period]);
-
-  useEffect(() => {
-    if (!isAdmin || section !== 'overview') return;
-    const refresh = () => {
-      if (document.visibilityState !== 'visible' || dashboardInFlight.current)
-        return;
-      void loadDashboard();
-    };
-    refresh();
-    const timer = window.setInterval(refresh, 10000);
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, [isAdmin, section, loadDashboard]);
 
   useEffect(() => {
     const sync = () => {
@@ -333,6 +311,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
   }
 
   function handleExportReportCsv() {
+    if (isAdmin && !dashboard) return;
     const snap = activeDashboardSnapshot();
     exportDashboardCsv(snap, {
       displayName: user?.displayName,
@@ -342,6 +321,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
   }
 
   function handleExportReportJson() {
+    if (isAdmin && !dashboard) return;
     const snap = activeDashboardSnapshot();
     exportDashboardJson(snap, {
       displayName: user?.displayName,
@@ -351,6 +331,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
   }
 
   function handlePrintFormalReport() {
+    if (isAdmin && !dashboard) return;
     const snap = activeDashboardSnapshot();
     const opened = printDashboardFormalReport(snap, {
       displayName: user?.displayName,
@@ -611,14 +592,6 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
           })}
         </nav>
         <div className="admin-sidebar-bottom">
-          <div className="admin-help">
-            <ShieldCheck size={26} />
-            <strong>Báo cáo &amp; Kiểm toán</strong>
-            <p>
-              Hỗ trợ xuất báo cáo thống kê CSV, JSON và biểu mẫu in PDF chuẩn A4
-              từ dữ liệu thời gian thực.
-            </p>
-          </div>
           <button className="admin-return" onClick={onBack}>
             <ArrowLeft size={17} />
             Quay lại ứng dụng
@@ -685,7 +658,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                 <button
                   type="button"
                   className="admin-button"
-                  disabled={isAdmin && dashboardLoading && !dashboard}
+                  disabled={isAdmin && !dashboard}
                   onClick={handleExportReportCsv}
                 >
                   <ArrowDownToLine size={16} />
@@ -694,7 +667,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                 <button
                   type="button"
                   className="admin-button"
-                  disabled={isAdmin && dashboardLoading && !dashboard}
+                  disabled={isAdmin && !dashboard}
                   onClick={handleExportReportJson}
                   title="Xuất dữ liệu thống kê định dạng JSON"
                 >
@@ -704,7 +677,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                 <button
                   type="button"
                   className="admin-button primary"
-                  disabled={isAdmin && dashboardLoading && !dashboard}
+                  disabled={isAdmin && !dashboard}
                   onClick={handlePrintFormalReport}
                 >
                   <Printer size={16} />
@@ -725,14 +698,15 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
               </div>
             )}
           </div>
-          <div className="admin-demo-note">
-            <ShieldCheck size={17} />
-            <span>
-              {isAdmin
-                ? 'Số liệu tổng hợp trực tiếp từ cơ sở dữ liệu SQL Server, tự động làm mới mỗi 10 giây và hỗ trợ xuất báo cáo đa định dạng (CSV Excel, JSON, PDF/A4).'
-                : 'Đang hiển thị dữ liệu mô phỏng để xem trước bố cục và mẫu xuất báo cáo.'}
-            </span>
-          </div>
+          {!isAdmin && (
+            <div className="admin-demo-note">
+              <ShieldCheck size={17} />
+              <span>
+                Đang hiển thị dữ liệu mô phỏng để xem trước bố cục và mẫu xuất
+                báo cáo.
+              </span>
+            </div>
+          )}
 
           {section === 'overview' && (
             <>
@@ -879,11 +853,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                       {metricLabels[seriesMetric].toLowerCase()} ghi nhận trong{' '}
                       {activeData.days} ngày
                     </span>
-                    <span>
-                      {isAdmin
-                        ? 'Đồng bộ tự động mỗi 10 giây'
-                        : 'Dữ liệu mô phỏng'}
-                    </span>
+                    {!isAdmin && <span>Dữ liệu mô phỏng</span>}
                   </div>
                 </section>
 
@@ -1382,14 +1352,19 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
           )}
 
           {section === 'reports' && (
-            <ReportQueue user={user} onCount={setPending} />
+            <ReportQueue
+              user={user}
+              onCount={setPending}
+              onInspectUser={(targetUserId) => navigate('users', targetUserId)}
+              onAuditChanged={() => void loadDashboard(period)}
+            />
           )}
 
           {section === 'business' &&
             (isAdmin && user ? (
               <AdminBusiness
                 adminName={user.displayName}
-                onNotify={record}
+                onNotify={setNotice}
                 onExpired={onBack}
               />
             ) : (
@@ -1453,8 +1428,8 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
             ))}
 
           <footer className="admin-footer">
-            <span>PingPong Admin · Hệ thống Thống kê &amp; Tuân thủ</span>
-            <span>Dữ liệu trực tiếp · Xuất báo cáo CSV / JSON / PDF</span>
+            <span>PingPong Admin · Quản trị hệ thống</span>
+            <span>{current.label}</span>
           </footer>
         </main>
       </div>

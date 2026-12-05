@@ -9,18 +9,33 @@ import { UnfriendDialog } from './UnfriendDialog';
 import { SessionsPanel } from '../workspace/WorkspacePanels';
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  Calendar,
+  Camera,
+  Check,
+  ChevronRight,
   Clock,
+  Copy,
+  Crown,
+  Download,
+  IdCard,
+  KeyRound,
   LogOut,
+  Mail,
+  Monitor,
   MonitorSmartphone,
   ShieldCheck,
+  Sparkles,
+  Trash2,
+  Upload,
   UserCog,
+  UserPen,
 } from 'lucide-react';
 import * as api from '../../lib/api';
 import { Conversations } from '../conversations/Conversations';
 import { AiChatbox } from '../ai/AiChatbox';
 import { NotificationCenter } from '../notifications/NotificationCenter';
 import type { NotificationDestination } from '../notifications/notification-model';
-import { ReportButton } from '../reports/ReportDialog';
 import { Avatar } from '../../components/Avatar';
 import { UiIcon } from '../../components/UiIcon';
 import { presenceLabel, usePresence } from '../../hooks/usePresence';
@@ -97,6 +112,10 @@ export function Home({
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [incomingCount, setIncomingCount] = useState(0);
+  const runningInDesktop = api.isDesktopApp();
+  useEffect(() => {
+    api.getDesktopBridge()?.setUnreadCount?.(unreadCount);
+  }, [unreadCount]);
   const presence = usePresence(user.id);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileSection, setProfileSection] = useState<
@@ -142,6 +161,8 @@ export function Home({
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [copiedAccountId, setCopiedAccountId] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
   const tabCache = useRef(
     new Map<Tab, { rows: Row[]; cursor: string | null; loadedAt: number }>(),
@@ -597,7 +618,7 @@ export function Home({
           className={`home-main${tab === 'conversations' ? ' chat-home' : ''}`}
         >
           {tab !== 'conversations' &&
-            !(tab === 'profile' && profileSection === 'business') && (
+            !(tab === 'profile' && profileSection !== null) && (
               <div className="home-title">
                 <div>
                   <span className="eyebrow dark">
@@ -688,66 +709,341 @@ export function Home({
             />
           </div>
           {tab === 'conversations' ? null : tab === 'profile' ? (
-            <section className="profile-panel">
+            <section className="profile-panel account-hub">
               {profileSection === null ? (
-                <div className="account-options">
-                  <p className="intro">
-                    Chọn thông tin bạn muốn xem hoặc thay đổi.
-                  </p>
-                  {(
-                    [
-                      [
-                        'business',
-                        'PingPong Business',
-                        'Gói Lite & Pro — cộng đồng, tệp lớn và đặc quyền',
-                      ],
-                      [
-                        'avatar',
-                        'Ảnh đại diện',
-                        'Thay đổi hoặc gỡ ảnh của bạn',
-                      ],
-                      [
-                        'name',
-                        'Tên hiển thị',
-                        'Tên bạn bè nhìn thấy trên PingPong',
-                      ],
-                      [
-                        'password',
-                        'Đổi mật khẩu',
-                        'Cập nhật mật khẩu đăng nhập',
-                      ],
-                      [
-                        'details',
-                        'Thông tin tài khoản',
-                        'Email và ngày tham gia',
-                      ],
-                    ] as const
-                  ).map(([key, title, description]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      className="account-option"
-                      disabled={busy}
-                      onClick={() => selectProfileSection(key)}
+                <div className="account-hub-stack">
+                  <div className="account-hero-card">
+                    <div className="account-hero-main">
+                      <div className="account-hero-avatar-wrap">
+                        <span className="peer-avatar account-hero-avatar">
+                          <Avatar peer={user} />
+                        </span>
+                        <button
+                          type="button"
+                          className="account-avatar-edit-badge"
+                          disabled={busy}
+                          onClick={() => selectProfileSection('avatar')}
+                          aria-label="Thay đổi ảnh đại diện"
+                          title="Đổi ảnh đại diện"
+                        >
+                          <Camera size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                      <div className="account-hero-copy">
+                        <div className="account-hero-name-row">
+                          <h2>{user.displayName}</h2>
+                        </div>
+                        <p className="account-hero-email">{user.email}</p>
+                        <div className="account-hero-pills">
+                          {isProBusiness ? (
+                            <span className="account-pill is-pro">
+                              <Crown size={13} aria-hidden="true" />
+                              Business Pro
+                            </span>
+                          ) : user.businessTier === 'lite' ? (
+                            <span className="account-pill is-lite">
+                              <Sparkles size={13} aria-hidden="true" />
+                              Business Lite
+                            </span>
+                          ) : (
+                            <span className="account-pill">
+                              Thành viên tiêu chuẩn
+                            </span>
+                          )}
+                          {user.role === 'admin' && (
+                            <span className="account-pill is-admin">
+                              <ShieldCheck size={13} aria-hidden="true" />
+                              Quản trị viên
+                            </span>
+                          )}
+                          <span className="account-pill is-muted">
+                            <Calendar size={13} aria-hidden="true" />
+                            Tham gia{' '}
+                            {new Intl.DateTimeFormat('vi-VN').format(
+                              new Date(user.createdAt),
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="account-hero-actions">
+                      <button
+                        type="button"
+                        className="account-hero-btn"
+                        disabled={busy}
+                        onClick={() => selectProfileSection('name')}
+                      >
+                        <UserPen size={15} aria-hidden="true" />
+                        Sửa tên
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="account-business-spotlight"
+                    disabled={busy}
+                    onClick={() => selectProfileSection('business')}
+                  >
+                    <span className="account-spotlight-icon">
+                      <Crown size={22} aria-hidden="true" />
+                    </span>
+                    <span className="account-spotlight-copy">
+                      <strong>
+                        PingPong Business
+                        {isProBusiness ? (
+                          <span className="account-spotlight-tag">
+                            Đang dùng Pro
+                          </span>
+                        ) : user.businessTier === 'lite' ? (
+                          <span className="account-spotlight-tag">
+                            Đang dùng Lite
+                          </span>
+                        ) : (
+                          <span className="account-spotlight-tag">
+                            Lite &amp; Pro
+                          </span>
+                        )}
+                      </strong>
+                      <small>
+                        {isProBusiness
+                          ? 'Đang kích hoạt đặc quyền cộng đồng 1.000 người, tệp 50 MB và phản hồi tự động ngoài giờ.'
+                          : 'Mở khóa cộng đồng tới 1.000 thành viên, gửi tệp lớn 50 MB, tin nhắn nhanh & tự động trả lời.'}
+                      </small>
+                    </span>
+                    <span
+                      className="account-spotlight-arrow"
+                      aria-hidden="true"
                     >
-                      <span>
-                        <strong>{title}</strong>
-                        <small>{description}</small>
-                      </span>
-                      <span aria-hidden="true">→</span>
+                      <ChevronRight size={20} />
+                    </span>
+                  </button>
+
+                  <div className="account-group">
+                    <h3 className="account-group-title">Hồ sơ cá nhân</h3>
+                    <div className="account-grid">
+                      <button
+                        type="button"
+                        className="account-card-tile"
+                        disabled={busy}
+                        onClick={() => selectProfileSection('avatar')}
+                      >
+                        <span className="account-tile-icon tone-peach">
+                          <Camera size={19} aria-hidden="true" />
+                        </span>
+                        <span className="account-tile-copy">
+                          <strong>Ảnh đại diện</strong>
+                          <small>
+                            {user.avatarUrl
+                              ? 'Đang dùng ảnh cá nhân · Nhấn để đổi hoặc gỡ'
+                              : 'Đang dùng chữ cái mặc định · Tải ảnh lên'}
+                          </small>
+                        </span>
+                        <ChevronRight
+                          size={18}
+                          className="account-tile-chevron"
+                          aria-hidden="true"
+                        />
+                      </button>
+
+                      <button
+                        type="button"
+                        className="account-card-tile"
+                        disabled={busy}
+                        onClick={() => selectProfileSection('name')}
+                      >
+                        <span className="account-tile-icon tone-sand">
+                          <UserPen size={19} aria-hidden="true" />
+                        </span>
+                        <span className="account-tile-copy">
+                          <strong>Tên hiển thị</strong>
+                          <small>Hiện tại: {user.displayName}</small>
+                        </span>
+                        <ChevronRight
+                          size={18}
+                          className="account-tile-chevron"
+                          aria-hidden="true"
+                        />
+                      </button>
+
+                      <button
+                        type="button"
+                        className="account-card-tile"
+                        disabled={busy}
+                        onClick={() => selectProfileSection('details')}
+                      >
+                        <span className="account-tile-icon tone-sage">
+                          <IdCard size={19} aria-hidden="true" />
+                        </span>
+                        <span className="account-tile-copy">
+                          <strong>Thông tin tài khoản</strong>
+                          <small>
+                            {user.email} · Mã định danh &amp; ngày tạo
+                          </small>
+                        </span>
+                        <ChevronRight
+                          size={18}
+                          className="account-tile-chevron"
+                          aria-hidden="true"
+                        />
+                      </button>
+
+                      {isProBusiness && (
+                        <button
+                          type="button"
+                          className="account-card-tile"
+                          disabled={busy}
+                          onClick={() => setAutoReplyOpen(true)}
+                        >
+                          <span className="account-tile-icon tone-gold">
+                            <Clock size={19} aria-hidden="true" />
+                          </span>
+                          <span className="account-tile-copy">
+                            <strong>
+                              Phản hồi tự động
+                              <span
+                                className={`account-inline-status ${autoReplyEnabled ? 'is-on' : ''}`}
+                              >
+                                {autoReplyEnabled ? 'Đang bật' : 'Đang tắt'}
+                              </span>
+                            </strong>
+                            <small>
+                              Lịch trực và lời nhắn tự động ngoài giờ làm việc
+                            </small>
+                          </span>
+                          <ChevronRight
+                            size={18}
+                            className="account-tile-chevron"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="account-group">
+                    <h3 className="account-group-title">
+                      Bảo mật &amp; Phiên đăng nhập
+                    </h3>
+                    <div className="account-grid">
+                      <button
+                        type="button"
+                        className="account-card-tile"
+                        disabled={busy}
+                        onClick={() => selectProfileSection('password')}
+                      >
+                        <span className="account-tile-icon tone-terracotta">
+                          <KeyRound size={19} aria-hidden="true" />
+                        </span>
+                        <span className="account-tile-copy">
+                          <strong>Đổi mật khẩu</strong>
+                          <small>
+                            Cập nhật mật khẩu và đăng xuất khỏi các thiết bị cũ
+                          </small>
+                        </span>
+                        <ChevronRight
+                          size={18}
+                          className="account-tile-chevron"
+                          aria-hidden="true"
+                        />
+                      </button>
+
+                      <button
+                        type="button"
+                        className="account-card-tile"
+                        disabled={busy}
+                        onClick={() => setSessionsOpen(true)}
+                      >
+                        <span className="account-tile-icon tone-sage">
+                          <MonitorSmartphone size={19} aria-hidden="true" />
+                        </span>
+                        <span className="account-tile-copy">
+                          <strong>Thiết bị đang đăng nhập</strong>
+                          <small>
+                            Kiểm tra lịch sử truy cập và đăng xuất từ xa
+                          </small>
+                        </span>
+                        <ChevronRight
+                          size={18}
+                          className="account-tile-chevron"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </div>
+
+                    {runningInDesktop ? (
+                      <div
+                        className="account-desktop-banner is-active"
+                        role="status"
+                      >
+                        <span className="account-tile-icon tone-sage">
+                          <Monitor size={19} aria-hidden="true" />
+                        </span>
+                        <span className="account-tile-copy">
+                          <strong>
+                            Đang chạy trên PingPong Desktop
+                            <span className="account-inline-status is-on">
+                              Ứng dụng Máy tính
+                            </span>
+                          </strong>
+                          <small>
+                            Hỗ trợ thu nhỏ xuống khay hệ thống Windows, huy hiệu
+                            tin nhắn chưa đọc và gọi thoại/video tối ưu.
+                          </small>
+                        </span>
+                      </div>
+                    ) : (
+                      <a
+                        className="account-desktop-banner"
+                        href={api.DESKTOP_DOWNLOAD_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <span className="account-tile-icon tone-peach">
+                          <Monitor size={19} aria-hidden="true" />
+                        </span>
+                        <span className="account-tile-copy">
+                          <strong>
+                            Tải PingPong cho Windows
+                            <span className="account-inline-status">
+                              Bản cài đặt .exe
+                            </span>
+                          </strong>
+                          <small>
+                            Chạy nền khay hệ thống, đồng bộ tin nhắn tức thì và
+                            gọi video ổn định như ứng dụng máy tính độc lập.
+                          </small>
+                        </span>
+                        <span className="account-desktop-cta">
+                          <Download size={15} aria-hidden="true" />
+                          <span>Tải về</span>
+                        </span>
+                      </a>
+                    )}
+
+                    <button
+                      type="button"
+                      className="account-logout-bar"
+                      disabled={busy}
+                      onClick={() => void action(onLogout, '', false)}
+                    >
+                      <LogOut size={16} aria-hidden="true" />
+                      <span>Đăng xuất khỏi thiết bị này</span>
                     </button>
-                  ))}
+                  </div>
                 </div>
               ) : profileSection !== 'business' ? (
                 <button
                   type="button"
-                  className="secondary"
+                  className="account-back-btn"
                   disabled={busy}
                   onClick={() => selectProfileSection(null)}
                 >
-                  ← Quay lại tài khoản
+                  <ArrowLeft size={16} aria-hidden="true" />
+                  <span>Quay lại Tài khoản</span>
                 </button>
               ) : null}
+
               {profileSection === 'business' && (
                 <BusinessPanel
                   user={user}
@@ -768,78 +1064,122 @@ export function Home({
                   }}
                 />
               )}
+
               {profileSection === 'avatar' && (
-                <>
-                  <h2>Ảnh đại diện</h2>
-                  <span className="peer-avatar profile-photo">
-                    <Avatar peer={user} />
-                  </span>
-                  <label>
-                    Chọn ảnh (PNG, JPEG, WebP, tối đa 512 KB)
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      disabled={busy}
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        event.target.value = '';
-                        if (!file) return;
-                        if (file.size > 512 * 1024) {
-                          setError('Ảnh cần nhỏ hơn 512 KB.');
-                          return;
-                        }
-                        void action(
-                          async () => {
-                            const image = await new Promise<string>(
-                              (resolve, reject) => {
-                                const reader = new FileReader();
-                                reader.onload = () =>
-                                  resolve(String(reader.result));
-                                reader.onerror = () =>
-                                  reject(new Error('FILE_READ_FAILED'));
-                                reader.readAsDataURL(file);
-                              },
-                            );
-                            const result = await api.authenticated<{
-                              user: api.User;
-                            }>('/users/me/avatar', { image }, 'PATCH');
-                            onUser(result.user);
-                          },
-                          'Đã đổi ảnh đại diện.',
-                          false,
-                        );
-                      }}
-                    />
-                  </label>
-                  {user.avatarUrl && (
-                    <button
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() =>
-                        void action(
-                          async () => {
-                            const result = await api.authenticated<{
-                              user: api.User;
-                            }>('/users/me/avatar', undefined, 'DELETE');
-                            onUser(result.user);
-                          },
-                          'Đã gỡ ảnh đại diện.',
-                          false,
-                        )
-                      }
-                    >
-                      Gỡ ảnh
-                    </button>
-                  )}
-                </>
+                <div className="account-detail-card">
+                  <div className="account-detail-head">
+                    <span className="account-tile-icon tone-peach">
+                      <Camera size={20} aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h2>Ảnh đại diện</h2>
+                      <p>
+                        Ảnh hiển thị trên hồ sơ cá nhân, danh bạ và mọi cuộc trò
+                        chuyện của bạn.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="account-avatar-stage">
+                    <span className="peer-avatar profile-photo account-stage-photo">
+                      <Avatar peer={user} />
+                    </span>
+                    <div className="account-avatar-stage-info">
+                      <strong>{user.displayName}</strong>
+                      <small>
+                        Hỗ trợ định dạng PNG, JPEG hoặc WebP · Dung lượng tối đa
+                        512 KB.
+                      </small>
+                      <input
+                        ref={avatarInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        hidden
+                        disabled={busy}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = '';
+                          if (!file) return;
+                          if (file.size > 512 * 1024) {
+                            setError('Ảnh cần nhỏ hơn 512 KB.');
+                            return;
+                          }
+                          void action(
+                            async () => {
+                              const image = await new Promise<string>(
+                                (resolve, reject) => {
+                                  const reader = new FileReader();
+                                  reader.onload = () =>
+                                    resolve(String(reader.result));
+                                  reader.onerror = () =>
+                                    reject(new Error('FILE_READ_FAILED'));
+                                  reader.readAsDataURL(file);
+                                },
+                              );
+                              const result = await api.authenticated<{
+                                user: api.User;
+                              }>('/users/me/avatar', { image }, 'PATCH');
+                              onUser(result.user);
+                            },
+                            'Đã đổi ảnh đại diện.',
+                            false,
+                          );
+                        }}
+                      />
+                      <div className="account-avatar-buttons">
+                        <button
+                          type="button"
+                          className="primary"
+                          disabled={busy}
+                          onClick={() => avatarInputRef.current?.click()}
+                        >
+                          <Upload size={16} aria-hidden="true" />
+                          {busy ? 'Đang tải lên…' : 'Chọn ảnh mới'}
+                        </button>
+                        {user.avatarUrl && (
+                          <button
+                            type="button"
+                            className="secondary account-danger-soft"
+                            disabled={busy}
+                            onClick={() =>
+                              void action(
+                                async () => {
+                                  const result = await api.authenticated<{
+                                    user: api.User;
+                                  }>('/users/me/avatar', undefined, 'DELETE');
+                                  onUser(result.user);
+                                },
+                                'Đã gỡ ảnh đại diện.',
+                                false,
+                              )
+                            }
+                          >
+                            <Trash2 size={15} aria-hidden="true" />
+                            Gỡ ảnh hiện tại
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
               )}
+
               {profileSection === 'name' && (
-                <>
-                  <h2>Tên hiển thị</h2>
-                  <p className="intro">
-                    Tên hiển thị giúp bạn bè nhận ra bạn trên PingPong.
-                  </p>
+                <div className="account-detail-card">
+                  <div className="account-detail-head">
+                    <span className="account-tile-icon tone-sand">
+                      <UserPen size={20} aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h2>Tên hiển thị</h2>
+                      <p>
+                        Tên hiển thị giúp bạn bè và đồng nghiệp dễ dàng tìm thấy
+                        bạn trên PingPong.
+                      </p>
+                    </div>
+                  </div>
                   <form
+                    className="account-clean-form"
                     noValidate
                     onSubmit={(e) => {
                       e.preventDefault();
@@ -864,30 +1204,63 @@ export function Home({
                     }}
                   >
                     <label>
-                      Tên hiển thị
+                      <span>
+                        Tên hiển thị của bạn
+                        <small>{name.trim().length}/100 ký tự</small>
+                      </span>
                       <input
                         value={name}
                         maxLength={100}
                         disabled={busy}
+                        placeholder="Nhập tên hiển thị…"
                         onChange={(e) => setName(e.target.value)}
                       />
                     </label>
-                    <button
-                      className="primary"
-                      disabled={busy || name.trim() === user.displayName}
-                    >
-                      Lưu thay đổi
-                    </button>
+                    <div className="account-form-actions">
+                      <button
+                        className="primary"
+                        disabled={busy || name.trim() === user.displayName}
+                      >
+                        {busy ? 'Đang lưu…' : 'Lưu thay đổi'}
+                      </button>
+                      {name !== user.displayName && (
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={busy}
+                          onClick={() => setName(user.displayName)}
+                        >
+                          Khôi phục
+                        </button>
+                      )}
+                    </div>
                   </form>
-                </>
+                </div>
               )}
+
               {profileSection === 'password' && (
-                <>
-                  <h2>Đổi mật khẩu</h2>
-                  <p className="hint">
-                    Sau khi đổi, bạn sẽ đăng xuất trên tất cả thiết bị.
-                  </p>
+                <div className="account-detail-card">
+                  <div className="account-detail-head">
+                    <span className="account-tile-icon tone-terracotta">
+                      <KeyRound size={20} aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h2>Đổi mật khẩu</h2>
+                      <p>
+                        Sử dụng mật khẩu tối thiểu 8 ký tự để bảo vệ tài khoản
+                        an toàn.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="account-security-note">
+                    <ShieldCheck size={17} aria-hidden="true" />
+                    <span>
+                      Sau khi đổi mật khẩu thành công, hệ thống sẽ tự động đăng
+                      xuất trên toàn bộ thiết bị đang đăng nhập.
+                    </span>
+                  </div>
                   <form
+                    className="account-clean-form"
                     onSubmit={(event) => {
                       event.preventDefault();
                       if (newPassword !== confirmPassword) {
@@ -913,13 +1286,14 @@ export function Home({
                     }}
                   >
                     <label>
-                      Mật khẩu hiện tại
+                      <span>Mật khẩu hiện tại</span>
                       <input
                         type="password"
                         autoComplete="current-password"
                         required
                         maxLength={128}
                         disabled={busy}
+                        placeholder="Nhập mật khẩu đang dùng…"
                         value={currentPassword}
                         onChange={(event) =>
                           setCurrentPassword(event.target.value)
@@ -927,7 +1301,7 @@ export function Home({
                       />
                     </label>
                     <label>
-                      Mật khẩu mới
+                      <span>Mật khẩu mới</span>
                       <input
                         type="password"
                         autoComplete="new-password"
@@ -935,12 +1309,13 @@ export function Home({
                         minLength={8}
                         maxLength={128}
                         disabled={busy}
+                        placeholder="Tối thiểu 8 ký tự…"
                         value={newPassword}
                         onChange={(event) => setNewPassword(event.target.value)}
                       />
                     </label>
                     <label>
-                      Xác nhận mật khẩu mới
+                      <span>Xác nhận mật khẩu mới</span>
                       <input
                         type="password"
                         autoComplete="new-password"
@@ -948,36 +1323,115 @@ export function Home({
                         minLength={8}
                         maxLength={128}
                         disabled={busy}
+                        placeholder="Nhập lại mật khẩu mới…"
                         value={confirmPassword}
                         onChange={(event) =>
                           setConfirmPassword(event.target.value)
                         }
                       />
                     </label>
-                    <button className="primary" disabled={busy}>
-                      Đổi mật khẩu
-                    </button>
+                    <div className="account-form-actions">
+                      <button className="primary" disabled={busy}>
+                        {busy ? 'Đang cập nhật…' : 'Cập nhật mật khẩu'}
+                      </button>
+                    </div>
                   </form>
-                </>
+                </div>
               )}
+
               {profileSection === 'details' && (
-                <>
-                  <h2>Thông tin tài khoản</h2>
-                  <dl>
+                <div className="account-detail-card">
+                  <div className="account-detail-head">
+                    <span className="account-tile-icon tone-sage">
+                      <IdCard size={20} aria-hidden="true" />
+                    </span>
                     <div>
-                      <dt>Email</dt>
-                      <dd>{user.email}</dd>
+                      <h2>Thông tin tài khoản</h2>
+                      <p>
+                        Chi tiết định danh và trạng thái gói dịch vụ của tài
+                        khoản PingPong.
+                      </p>
                     </div>
-                    <div>
-                      <dt>Ngày tham gia</dt>
-                      <dd>
-                        {new Intl.DateTimeFormat('vi-VN').format(
-                          new Date(user.createdAt),
-                        )}
-                      </dd>
+                  </div>
+
+                  <div className="account-info-grid">
+                    <div className="account-info-item">
+                      <span className="account-info-label">
+                        <UserCog size={14} aria-hidden="true" />
+                        Tên hiển thị
+                      </span>
+                      <strong>{user.displayName}</strong>
                     </div>
-                  </dl>
-                </>
+                    <div className="account-info-item">
+                      <span className="account-info-label">
+                        <Mail size={14} aria-hidden="true" />
+                        Địa chỉ Email
+                      </span>
+                      <strong>{user.email}</strong>
+                    </div>
+                    <div className="account-info-item">
+                      <span className="account-info-label">
+                        <Crown size={14} aria-hidden="true" />
+                        Gói tài khoản
+                      </span>
+                      <strong>
+                        {isProBusiness
+                          ? 'PingPong Business Pro'
+                          : user.businessTier === 'lite'
+                            ? 'PingPong Business Lite'
+                            : 'Tiêu chuẩn (Miễn phí)'}
+                      </strong>
+                    </div>
+                    <div className="account-info-item">
+                      <span className="account-info-label">
+                        <Calendar size={14} aria-hidden="true" />
+                        Ngày tham gia
+                      </span>
+                      <strong>
+                        {new Intl.DateTimeFormat('vi-VN', {
+                          dateStyle: 'long',
+                        }).format(new Date(user.createdAt))}
+                      </strong>
+                    </div>
+                    <div className="account-info-item is-full">
+                      <span className="account-info-label">
+                        <ShieldCheck size={14} aria-hidden="true" />
+                        Mã định danh tài khoản (UUID)
+                      </span>
+                      <div className="account-uuid-row">
+                        <code>{user.id}</code>
+                        <button
+                          type="button"
+                          className="secondary account-copy-btn"
+                          onClick={() => {
+                            void navigator.clipboard
+                              ?.writeText(user.id)
+                              .then(() => {
+                                setCopiedAccountId(true);
+                                window.setTimeout(
+                                  () => setCopiedAccountId(false),
+                                  2000,
+                                );
+                              })
+                              .catch(() => {});
+                          }}
+                        >
+                          {copiedAccountId ? (
+                            <>
+                              <Check size={14} aria-hidden="true" />
+                              Đã sao chép
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={14} aria-hidden="true" />
+                              Sao chép
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               )}
             </section>
           ) : (
@@ -1310,14 +1764,6 @@ export function Home({
                           </button>
                         </>
                       )}
-                      <ReportButton
-                        compact
-                        target={{
-                          targetType: 'user',
-                          targetId: row.user.id,
-                          label: `Báo cáo ${row.user.displayName}`,
-                        }}
-                      />
                     </div>
                   </li>
                 ))}

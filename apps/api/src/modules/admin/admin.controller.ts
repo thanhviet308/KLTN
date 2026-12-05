@@ -117,6 +117,14 @@ export class AdminController {
     );
   }
 
+  @Delete('auth/sessions')
+  revokeOtherSessions(@Req() request: AuthRequest) {
+    return this.accounts.revokeOtherSessions(
+      request.principal.user.id,
+      request.principal.sessionId,
+    );
+  }
+
   @Delete('auth/sessions/:id')
   revoke(@CurrentUser() user: User, @Param('id', uuid()) id: string) {
     return this.accounts.revoke(user.id, id);

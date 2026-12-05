@@ -358,7 +358,8 @@ html {
 }
 
 .summary-avatar .avatar-business-crown,
-.profile-photo .avatar-business-crown {
+.profile-photo .avatar-business-crown,
+.account-hero-avatar .avatar-business-crown {
   top: 2px;
   right: 2px;
   width: 26px;
@@ -367,7 +368,8 @@ html {
 }
 
 .summary-avatar .avatar-business-crown svg,
-.profile-photo .avatar-business-crown svg {
+.profile-photo .avatar-business-crown svg,
+.account-hero-avatar .avatar-business-crown svg {
   width: 14px;
   height: 14px;
 }

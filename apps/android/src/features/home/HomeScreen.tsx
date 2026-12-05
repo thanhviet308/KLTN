@@ -5,6 +5,7 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -64,6 +65,30 @@ function relativeNoticeTime(createdAt: string) {
   return `${Math.floor(hours / 24)} ngày trước`;
 }
 
+function formatSessionName(raw?: string | null) {
+  const cleaned = (raw ?? '').trim();
+  if (/PingPongDesktop\//i.test(cleaned)) {
+    return 'PingPong Desktop · Windows';
+  }
+  if (cleaned === 'Trình duyệt · iOS') {
+    return 'Trình duyệt di động · iPhone (iOS)';
+  }
+  if (cleaned === 'Trình duyệt · Android') {
+    return 'Trình duyệt di động · Android';
+  }
+  return cleaned || 'Thiết bị PingPong';
+}
+
+function formatSessionLoginDate(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mo = String(d.getMonth() + 1).padStart(2, '0');
+  return `${hh}:${mm} · ${dd}/${mo}/${d.getFullYear()}`;
+}
+
 export function Home({
   active = true,
   presence,
@@ -91,6 +116,11 @@ export function Home({
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [sessions, setSessions] = useState<SessionDevice[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [revokingSessionId, setRevokingSessionId] = useState<string | null>(
+    null,
+  );
+  const [revokingAllSessions, setRevokingAllSessions] = useState(false);
+  const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
   const [noticesOpen, setNoticesOpen] = useState(false);
   const [notices, setNotices] = useState<NoticeItem[]>([]);
   const [noticeCount, setNoticeCount] = useState(0);
@@ -210,6 +240,7 @@ export function Home({
 
   async function openSessions() {
     setAccountMenuOpen(false);
+    setConfirmRevokeAll(false);
     setSessionsOpen(true);
     setSessionsLoading(true);
     try {
@@ -225,6 +256,8 @@ export function Home({
   }
 
   async function revokeSession(sessionId: string) {
+    if (revokingSessionId || revokingAllSessions) return;
+    setRevokingSessionId(sessionId);
     try {
       await api.authenticated(
         `/auth/sessions/${sessionId}`,
@@ -234,6 +267,22 @@ export function Home({
       setSessions(prev => prev.filter(s => s.id !== sessionId));
     } catch {
       /* Ignore */
+    } finally {
+      setRevokingSessionId(null);
+    }
+  }
+
+  async function revokeOtherSessions() {
+    if (revokingAllSessions || revokingSessionId) return;
+    setRevokingAllSessions(true);
+    try {
+      await api.authenticated('/auth/sessions', undefined, 'DELETE');
+      setConfirmRevokeAll(false);
+      setSessions(prev => prev.filter(s => s.current));
+    } catch {
+      /* Ignore */
+    } finally {
+      setRevokingAllSessions(false);
     }
   }
 
@@ -408,6 +457,8 @@ export function Home({
               onExpired={onExpired}
               onLogout={logout}
               onUser={onUser}
+              onOpenSessions={() => void openSessions()}
+              autoReplyEnabled={autoReplyEnabled}
               onOpenAutoReply={
                 isProBusiness ? () => setAutoReplyOpen(true) : undefined
               }
@@ -682,54 +733,205 @@ export function Home({
         >
           <Pressable style={styles.notificationModalCard} onPress={() => {}}>
             <View style={styles.notificationHeader}>
-              <View>
-                <Text style={styles.notificationTitle}>Thiết bị đăng nhập</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.notificationTitle}>
+                  Thiết bị đang đăng nhập
+                </Text>
                 <Text style={styles.notificationSubtitle}>
-                  Các phiên đang hoạt động của bạn
+                  Kiểm soát các thiết bị đang truy cập tài khoản của bạn
                 </Text>
               </View>
               <Pressable
+                accessibilityLabel="Đóng thiết bị đăng nhập"
                 onPress={() => setSessionsOpen(false)}
                 style={styles.noteCloseBtn}
               >
                 <UiGlyph name="close" color="#5d493f" size={16} />
               </Pressable>
             </View>
-            <ScrollView style={styles.notificationList}>
+            <ScrollView
+              style={styles.notificationList}
+              contentContainerStyle={sessionModalStyles.body}
+            >
               {sessionsLoading ? (
                 <ActivityIndicator
                   color="#b75020"
-                  style={{ marginVertical: 24 }}
+                  style={{ marginVertical: 28 }}
                 />
-              ) : !sessions.length ? (
-                <View style={styles.emptyInline}>
-                  <Text style={styles.emptyTitle}>Phiên hiện tại</Text>
-                  <Text style={styles.empty}>
-                    PingPong Android · Đang hoạt động
-                  </Text>
-                </View>
               ) : (
-                sessions.map(s => (
-                  <View key={s.id} style={styles.notificationItem}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.conversationName}>
-                        {s.deviceName || s.userAgent || 'Thiết bị PingPong'}
-                        {s.current ? ' (Hiện tại)' : ''}
-                      </Text>
-                      <Text style={styles.personPresence}>
-                        {relativeNoticeTime(s.lastUsedAt ?? s.createdAt)}
-                      </Text>
-                    </View>
-                    {!s.current && (
-                      <Pressable
-                        onPress={() => void revokeSession(s.id)}
-                        style={styles.smallSecondary}
-                      >
-                        <Text style={styles.smallSecondaryText}>Đăng xuất</Text>
-                      </Pressable>
-                    )}
-                  </View>
-                ))
+                (() => {
+                  const currentItem = sessions.find(s => s.current) ?? {
+                    id: 'current-fallback',
+                    deviceName: 'PingPong Android',
+                    createdAt: new Date().toISOString(),
+                    current: true,
+                  };
+                  const otherItems = sessions.filter(s => !s.current);
+                  return (
+                    <>
+                      <View style={sessionModalStyles.section}>
+                        <Text style={sessionModalStyles.sectionLabel}>
+                          THIẾT BỊ NÀY
+                        </Text>
+                        <View
+                          style={[
+                            sessionModalStyles.card,
+                            sessionModalStyles.cardCurrent,
+                          ]}
+                        >
+                          <View
+                            style={[
+                              sessionModalStyles.iconBox,
+                              sessionModalStyles.iconBoxCurrent,
+                            ]}
+                          >
+                            <Text style={sessionModalStyles.iconGlyphCurrent}>
+                              📱
+                            </Text>
+                          </View>
+                          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                            <View style={sessionModalStyles.titleRow}>
+                              <Text style={sessionModalStyles.deviceTitle}>
+                                {formatSessionName(
+                                  currentItem.deviceName ||
+                                    currentItem.userAgent,
+                                )}
+                              </Text>
+                              <View style={sessionModalStyles.livePill}>
+                                <View style={sessionModalStyles.liveDot} />
+                                <Text style={sessionModalStyles.livePillText}>
+                                  Đang sử dụng
+                                </Text>
+                              </View>
+                            </View>
+                            <Text style={sessionModalStyles.metaText}>
+                              Đăng nhập{' '}
+                              {formatSessionLoginDate(currentItem.createdAt)}
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
+
+                      <View style={sessionModalStyles.section}>
+                        <View style={sessionModalStyles.sectionHeadRow}>
+                          <Text style={sessionModalStyles.sectionLabel}>
+                            THIẾT BỊ ĐÃ ĐĂNG NHẬP KHÁC ({otherItems.length})
+                          </Text>
+                          {otherItems.length > 0 && !confirmRevokeAll && (
+                            <Pressable
+                              disabled={
+                                revokingAllSessions ||
+                                Boolean(revokingSessionId)
+                              }
+                              onPress={() => setConfirmRevokeAll(true)}
+                              style={sessionModalStyles.revokeAllPill}
+                            >
+                              <Text
+                                style={sessionModalStyles.revokeAllPillText}
+                              >
+                                Đăng xuất tất cả
+                              </Text>
+                            </Pressable>
+                          )}
+                        </View>
+
+                        {confirmRevokeAll && otherItems.length > 0 && (
+                          <View style={sessionModalStyles.confirmBox}>
+                            <Text style={sessionModalStyles.confirmTitle}>
+                              Đăng xuất khỏi tất cả {otherItems.length} thiết bị
+                              khác?
+                            </Text>
+                            <Text style={sessionModalStyles.confirmDesc}>
+                              Mọi trình duyệt và điện thoại khác sẽ bị ngắt kết
+                              nối ngay lập tức. Điện thoại hiện tại của bạn vẫn
+                              giữ nguyên đăng nhập.
+                            </Text>
+                            <View style={sessionModalStyles.confirmActions}>
+                              <Pressable
+                                disabled={revokingAllSessions}
+                                onPress={() => void revokeOtherSessions()}
+                                style={sessionModalStyles.confirmDangerBtn}
+                              >
+                                <Text
+                                  style={sessionModalStyles.confirmDangerText}
+                                >
+                                  {revokingAllSessions
+                                    ? 'Đang thu hồi…'
+                                    : 'Xác nhận đăng xuất tất cả'}
+                                </Text>
+                              </Pressable>
+                              <Pressable
+                                disabled={revokingAllSessions}
+                                onPress={() => setConfirmRevokeAll(false)}
+                                style={sessionModalStyles.confirmCancelBtn}
+                              >
+                                <Text
+                                  style={sessionModalStyles.confirmCancelText}
+                                >
+                                  Hủy
+                                </Text>
+                              </Pressable>
+                            </View>
+                          </View>
+                        )}
+
+                        {otherItems.length === 0 ? (
+                          <View style={sessionModalStyles.safeEmptyCard}>
+                            <Text style={sessionModalStyles.safeEmptyTitle}>
+                              ✓ Chỉ có thiết bị này đang đăng nhập
+                            </Text>
+                            <Text style={sessionModalStyles.safeEmptyDesc}>
+                              Tài khoản của bạn hiện không mở trên bất kỳ trình
+                              duyệt hay điện thoại nào khác.
+                            </Text>
+                          </View>
+                        ) : (
+                          otherItems.map(s => {
+                            const label = formatSessionName(
+                              s.deviceName || s.userAgent,
+                            );
+                            const isMobile = /iphone|ipad|ios|android/i.test(
+                              label,
+                            );
+                            const isRevoking = revokingSessionId === s.id;
+                            return (
+                              <View key={s.id} style={sessionModalStyles.card}>
+                                <View style={sessionModalStyles.iconBox}>
+                                  <Text style={sessionModalStyles.iconGlyph}>
+                                    {isMobile ? '📱' : '💻'}
+                                  </Text>
+                                </View>
+                                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                                  <Text style={sessionModalStyles.deviceTitle}>
+                                    {label}
+                                  </Text>
+                                  <Text style={sessionModalStyles.metaText}>
+                                    Hoạt động{' '}
+                                    {relativeNoticeTime(
+                                      s.lastUsedAt ?? s.createdAt,
+                                    )}{' '}
+                                    · {formatSessionLoginDate(s.createdAt)}
+                                  </Text>
+                                </View>
+                                <Pressable
+                                  disabled={isRevoking || revokingAllSessions}
+                                  onPress={() => void revokeSession(s.id)}
+                                  style={sessionModalStyles.revokeBtn}
+                                >
+                                  <Text
+                                    style={sessionModalStyles.revokeBtnText}
+                                  >
+                                    {isRevoking ? 'Đang gỡ…' : 'Đăng xuất'}
+                                  </Text>
+                                </Pressable>
+                              </View>
+                            );
+                          })
+                        )}
+                      </View>
+                    </>
+                  );
+                })()
               )}
             </ScrollView>
           </Pressable>
@@ -744,3 +946,192 @@ export function Home({
     </View>
   );
 }
+
+const sessionModalStyles = StyleSheet.create({
+  body: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 20,
+    gap: 16,
+  },
+  section: {
+    gap: 8,
+  },
+  sectionHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+    color: '#856f5d',
+  },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 13,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: '#e6d9c9',
+    backgroundColor: '#ffffff',
+  },
+  cardCurrent: {
+    backgroundColor: '#eff8f3',
+    borderColor: '#bfe0cd',
+  },
+  iconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e6d6c3',
+    backgroundColor: '#f7efe5',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconBoxCurrent: {
+    backgroundColor: '#dff2e7',
+    borderColor: '#b7dcc6',
+  },
+  iconGlyph: {
+    fontSize: 17,
+  },
+  iconGlyphCurrent: {
+    fontSize: 17,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  deviceTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#2c2018',
+  },
+  livePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: '#dff2e7',
+    borderWidth: 1,
+    borderColor: '#b5dbc4',
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#1f8a55',
+  },
+  livePillText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#196841',
+  },
+  metaText: {
+    fontSize: 12,
+    color: '#7b6857',
+  },
+  revokeAllPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#e7bdb4',
+    backgroundColor: '#fff5f3',
+  },
+  revokeAllPillText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#b23124',
+  },
+  confirmBox: {
+    padding: 13,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#e7bdb4',
+    backgroundColor: '#fff7f5',
+    gap: 8,
+  },
+  confirmTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#2c2018',
+  },
+  confirmDesc: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#6e5b4c',
+  },
+  confirmActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 2,
+  },
+  confirmDangerBtn: {
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: '#b73527',
+  },
+  confirmDangerText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#ffffff',
+  },
+  confirmCancelBtn: {
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#ddd0c0',
+    backgroundColor: '#ffffff',
+  },
+  confirmCancelText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#4d3d30',
+  },
+  revokeBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#e2cfc0',
+    backgroundColor: '#fbf6ef',
+  },
+  revokeBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#8f3223',
+  },
+  safeEmptyCard: {
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#d8cab8',
+    backgroundColor: '#faf5ee',
+    gap: 4,
+  },
+  safeEmptyTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#1f7a4d',
+  },
+  safeEmptyDesc: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#786555',
+  },
+});

@@ -1,15 +1,42 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
+import {
+  CheckCircle2,
+  Laptop,
+  LogOut,
+  Monitor,
+  RotateCw,
+  ShieldAlert,
+  ShieldCheck,
+  Smartphone,
+  Tablet,
+  X,
+} from 'lucide-react';
+import { useTransientNotice } from '../../hooks/useTransientNotice';
 import * as api from '../../lib/api';
 import { messageSummary, type Message } from '../../lib/chat-model';
 import './workspace.css';
 
 export function WorkspaceDialog({
   title,
+  subtitle,
+  icon,
+  headerAction,
+  className,
   onClose,
   children,
 }: {
   title: string;
+  subtitle?: string;
+  icon?: ReactNode;
+  headerAction?: ReactNode;
+  className?: string;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -42,7 +69,7 @@ export function WorkspaceDialog({
   return createPortal(
     <dialog
       ref={ref}
-      className="workspace-dialog"
+      className={`workspace-dialog${className ? ` ${className}` : ''}`}
       aria-label={title}
       onCancel={(event) => {
         event.preventDefault();
@@ -50,82 +77,395 @@ export function WorkspaceDialog({
       }}
       onClose={closeDialog}
     >
-      <header>
-        <h2>{title}</h2>
-        <button type="button" onClick={closeDialog} aria-label="Đóng">
-          Đóng
-        </button>
+      <header className="workspace-dialog-header">
+        <div className="workspace-dialog-title-group">
+          {icon && <span className="workspace-dialog-icon">{icon}</span>}
+          <div>
+            <h2>{title}</h2>
+            {subtitle && (
+              <p className="workspace-dialog-subtitle">{subtitle}</p>
+            )}
+          </div>
+        </div>
+        <div className="workspace-dialog-header-actions">
+          {headerAction}
+          <button
+            type="button"
+            className="workspace-dialog-close"
+            onClick={closeDialog}
+            aria-label="Đóng hộp thoại"
+            title="Đóng"
+          >
+            <X size={18} />
+          </button>
+        </div>
       </header>
-      {children}
+      <div className="workspace-dialog-body">{children}</div>
     </dialog>,
     document.body,
   );
 }
+
+interface SessionItem {
+  id: string;
+  deviceName: string | null;
+  current: boolean;
+  createdAt: string;
+  lastUsedAt?: string;
+  expiresAt: string;
+}
+
+function formatSessionPresentation(rawName: string | null) {
+  const cleaned = (rawName ?? '').trim();
+  const normalized =
+    cleaned === 'Trình duyệt · iOS'
+      ? 'Trình duyệt di động · iPhone (iOS)'
+      : cleaned === 'Trình duyệt · Android'
+        ? 'Trình duyệt di động · Android'
+        : cleaned || 'Thiết bị không xác định';
+
+  const lower = normalized.toLowerCase();
+  const kind: 'mobile' | 'tablet' | 'laptop' | 'desktop' = /ipad|tablet/.test(
+    lower,
+  )
+    ? 'tablet'
+    : /iphone|ios|android|zalo|messenger/.test(lower)
+      ? 'mobile'
+      : /mac|macintosh/.test(lower)
+        ? 'laptop'
+        : 'desktop';
+
+  const platformTag = /pingpong android/i.test(normalized)
+    ? 'Ứng dụng Android'
+    : /pingpong desktop/i.test(normalized)
+      ? 'Ứng dụng Máy tính'
+      : /iphone|ipad|ios/i.test(normalized)
+        ? 'Thiết bị Apple'
+        : /android/i.test(normalized)
+          ? 'Thiết bị Android'
+          : 'Trình duyệt máy tính';
+
+  return { label: normalized, kind, platformTag };
+}
+
+function SessionDeviceGlyph({
+  kind,
+}: {
+  kind: 'mobile' | 'tablet' | 'laptop' | 'desktop';
+}) {
+  if (kind === 'mobile') return <Smartphone size={20} aria-hidden="true" />;
+  if (kind === 'tablet') return <Tablet size={20} aria-hidden="true" />;
+  if (kind === 'laptop') return <Laptop size={20} aria-hidden="true" />;
+  return <Monitor size={20} aria-hidden="true" />;
+}
+
+function formatRelativeActivity(iso?: string): string {
+  if (!iso) return 'Hoạt động gần đây';
+  const time = new Date(iso).getTime();
+  if (Number.isNaN(time)) return 'Hoạt động gần đây';
+  const diffSec = Math.max(0, Math.floor((Date.now() - time) / 1000));
+  if (diffSec < 90) return 'Vừa hoạt động';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `Hoạt động ${diffMin} phút trước`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `Hoạt động ${diffHour} giờ trước`;
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay < 30) return `Hoạt động ${diffDay} ngày trước`;
+  return `Hoạt động ${new Date(time).toLocaleDateString('vi-VN')}`;
+}
+
+function formatLoginTimestamp(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mo = String(date.getMonth() + 1).padStart(2, '0');
+  const yyyy = date.getFullYear();
+  return `${hh}:${mm} · ${dd}/${mo}/${yyyy}`;
+}
+
 export function SessionsPanel({
   onClose,
-  onExpired,
 }: {
   onClose: () => void;
-  onExpired: () => void;
+  onExpired?: () => void;
 }) {
-  const [items, setItems] = useState<
-    {
-      id: string;
-      deviceName: string | null;
-      current: boolean;
-      createdAt: string;
-      expiresAt: string;
-    }[]
-  >([]);
+  const [items, setItems] = useState<SessionItem[]>([]);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useTransientNotice();
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [revokingAll, setRevokingAll] = useState(false);
+  const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
   const [loading, setLoading] = useState(true);
-  async function load() {
+
+  const load = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setLoading(true);
+    setError('');
     try {
-      setItems(
-        (await api.authenticated<{ items: typeof items }>('/auth/sessions'))
-          .items,
+      const res = await api.authenticated<{ items: SessionItem[] }>(
+        '/auth/sessions',
       );
+      setItems(res.items);
     } catch (e) {
       setError(api.errorMessage(e));
     } finally {
       setLoading(false);
     }
-  }
-  useEffect(() => {
-    void load();
   }, []);
-  async function revoke(id: string, current: boolean) {
-    setBusy(true);
+
+  useEffect(() => {
+    void load(true);
+  }, [load]);
+
+  async function revokeSingle(session: SessionItem) {
+    if (session.current || revokingId || revokingAll) return;
+    setRevokingId(session.id);
     setError('');
     try {
-      await api.authenticated(`/auth/sessions/${id}`, undefined, 'DELETE');
-      if (current) onExpired();
-      else await load();
+      await api.authenticated(
+        `/auth/sessions/${session.id}`,
+        undefined,
+        'DELETE',
+      );
+      setItems((prev) => prev.filter((item) => item.id !== session.id));
+      const { label } = formatSessionPresentation(session.deviceName);
+      setNotice(`Đã đăng xuất từ xa khỏi ${label}.`);
     } catch (e) {
       setError(api.errorMessage(e));
     } finally {
-      setBusy(false);
+      setRevokingId(null);
     }
   }
+
+  async function revokeAllOthers() {
+    if (revokingAll || revokingId) return;
+    setRevokingAll(true);
+    setError('');
+    try {
+      const res = await api.authenticated<{
+        success: boolean;
+        revokedCount: number;
+      }>('/auth/sessions', undefined, 'DELETE');
+      setConfirmRevokeAll(false);
+      setItems((prev) => prev.filter((item) => item.current));
+      setNotice(
+        res.revokedCount > 0
+          ? `Đã đăng xuất khỏi tất cả ${res.revokedCount} thiết bị khác.`
+          : 'Không có thiết bị nào khác cần đăng xuất.',
+      );
+    } catch (e) {
+      setError(api.errorMessage(e));
+    } finally {
+      setRevokingAll(false);
+    }
+  }
+
+  const currentSession = items.find((s) => s.current) ?? null;
+  const otherSessions = items.filter((s) => !s.current);
+
   return (
-    <WorkspaceDialog title="Thiết bị đang đăng nhập" onClose={onClose}>
-      <p>Đăng xuất từ xa sẽ thu hồi quyền truy cập của phiên đã chọn.</p>
-      {error && <p role="alert">{error}</p>}
-      {loading && <p role="status">Đang tải…</p>}
-      {items.map((s) => (
-        <article className="workspace-card" key={s.id}>
-          <strong>
-            {s.deviceName || 'Thiết bị chưa đặt tên'}{' '}
-            {s.current && '· Phiên hiện tại'}
-          </strong>
-          <p>Đăng nhập: {new Date(s.createdAt).toLocaleString('vi-VN')}</p>
-          <p>Hết hạn: {new Date(s.expiresAt).toLocaleString('vi-VN')}</p>
-          <button disabled={busy} onClick={() => void revoke(s.id, s.current)}>
-            Đăng xuất{s.current ? ' thiết bị này' : ' từ xa'}
-          </button>
-        </article>
-      ))}
+    <WorkspaceDialog
+      className="sessions-dialog"
+      title="Thiết bị đang đăng nhập"
+      subtitle="Kiểm soát các thiết bị đang có quyền truy cập vào tài khoản PingPong của bạn."
+      icon={<ShieldCheck size={20} />}
+      headerAction={
+        <button
+          type="button"
+          className="workspace-dialog-icon-btn"
+          disabled={loading || revokingAll || Boolean(revokingId)}
+          onClick={() => void load(true)}
+          aria-label="Làm mới danh sách thiết bị"
+          title="Làm mới"
+        >
+          <RotateCw size={16} className={loading ? 'is-spinning' : ''} />
+        </button>
+      }
+      onClose={onClose}
+    >
+      {error && (
+        <div className="sessions-banner is-error" role="alert">
+          <ShieldAlert size={16} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {notice && (
+        <div className="sessions-banner is-success" role="status">
+          <CheckCircle2 size={16} />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      {loading && !items.length ? (
+        <div className="sessions-loading" role="status">
+          <RotateCw size={20} className="is-spinning" />
+          <span>Đang kiểm tra các phiên đăng nhập hoạt động…</span>
+        </div>
+      ) : (
+        <div className="sessions-stack">
+          {currentSession && (
+            <section
+              className="sessions-section"
+              aria-label="Thiết bị hiện tại"
+            >
+              <h3 className="sessions-section-label">Thiết bị này</h3>
+              {(() => {
+                const info = formatSessionPresentation(
+                  currentSession.deviceName,
+                );
+                return (
+                  <article className="session-card is-current">
+                    <span className="session-device-icon is-current">
+                      <SessionDeviceGlyph kind={info.kind} />
+                    </span>
+                    <div className="session-card-info">
+                      <div className="session-title-row">
+                        <strong>{info.label}</strong>
+                        <span className="session-live-pill">
+                          <i aria-hidden="true" />
+                          Đang sử dụng
+                        </span>
+                      </div>
+                      <p className="session-meta-line">
+                        <span>{info.platformTag}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          Đăng nhập{' '}
+                          {formatLoginTimestamp(currentSession.createdAt)}
+                        </span>
+                      </p>
+                    </div>
+                  </article>
+                );
+              })()}
+            </section>
+          )}
+
+          <section
+            className="sessions-section"
+            aria-label="Các phiên đăng nhập khác"
+          >
+            <div className="sessions-section-head">
+              <h3 className="sessions-section-label">
+                Thiết bị đã đăng nhập khác ({otherSessions.length})
+              </h3>
+              {otherSessions.length > 0 && !confirmRevokeAll && (
+                <button
+                  type="button"
+                  className="sessions-revoke-all-trigger"
+                  disabled={revokingAll || Boolean(revokingId)}
+                  onClick={() => setConfirmRevokeAll(true)}
+                >
+                  <LogOut size={14} />
+                  Đăng xuất tất cả thiết bị khác
+                </button>
+              )}
+            </div>
+
+            {confirmRevokeAll && otherSessions.length > 0 && (
+              <div
+                className="sessions-confirm-box"
+                role="region"
+                aria-label="Xác nhận đăng xuất hàng loạt"
+              >
+                <div className="sessions-confirm-text">
+                  <ShieldAlert size={17} />
+                  <div>
+                    <strong>
+                      Đăng xuất khỏi tất cả {otherSessions.length} thiết bị
+                      khác?
+                    </strong>
+                    <p>
+                      Mọi trình duyệt và điện thoại khác sẽ bị ngắt kết nối ngay
+                      lập tức. Thiết bị bạn đang dùng không bị ảnh hưởng.
+                    </p>
+                  </div>
+                </div>
+                <div className="sessions-confirm-actions">
+                  <button
+                    type="button"
+                    className="session-btn-danger"
+                    disabled={revokingAll}
+                    onClick={() => void revokeAllOthers()}
+                  >
+                    <LogOut size={14} />
+                    {revokingAll
+                      ? 'Đang thu hồi…'
+                      : 'Xác nhận đăng xuất tất cả'}
+                  </button>
+                  <button
+                    type="button"
+                    className="session-btn-ghost"
+                    disabled={revokingAll}
+                    onClick={() => setConfirmRevokeAll(false)}
+                  >
+                    Hủy
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {otherSessions.length === 0 ? (
+              <div className="sessions-safe-empty">
+                <span className="sessions-safe-icon">
+                  <ShieldCheck size={20} />
+                </span>
+                <div>
+                  <strong>Chỉ có thiết bị này đang đăng nhập</strong>
+                  <p>
+                    Tài khoản của bạn hiện không mở trên bất kỳ trình duyệt hay
+                    điện thoại nào khác.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="sessions-other-list">
+                {otherSessions.map((session) => {
+                  const info = formatSessionPresentation(session.deviceName);
+                  const isRevoking = revokingId === session.id;
+                  return (
+                    <article className="session-card" key={session.id}>
+                      <span className="session-device-icon">
+                        <SessionDeviceGlyph kind={info.kind} />
+                      </span>
+                      <div className="session-card-info">
+                        <div className="session-title-row">
+                          <strong>{info.label}</strong>
+                          <span className="session-platform-tag">
+                            {info.platformTag}
+                          </span>
+                        </div>
+                        <p className="session-meta-line">
+                          <span className="session-activity">
+                            {formatRelativeActivity(
+                              session.lastUsedAt ?? session.createdAt,
+                            )}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            Đăng nhập {formatLoginTimestamp(session.createdAt)}
+                          </span>
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="session-revoke-btn"
+                        disabled={isRevoking || revokingAll}
+                        onClick={() => void revokeSingle(session)}
+                      >
+                        <LogOut size={14} />
+                        <span>{isRevoking ? 'Đang gỡ…' : 'Đăng xuất'}</span>
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
     </WorkspaceDialog>
   );
 }
@@ -236,11 +576,13 @@ interface Poll {
 function PollCard({
   poll,
   userId,
+  canManage = false,
   onRefresh,
   base,
 }: {
   poll: Poll;
   userId: string;
+  canManage?: boolean;
   onRefresh: () => Promise<void>;
   base: string;
 }) {
@@ -298,7 +640,7 @@ function PollCard({
           {selected.length ? 'Lưu bình chọn' : 'Rút bình chọn'}
         </button>
       )}
-      {!poll.closedAt && poll.creatorId === userId && (
+      {!poll.closedAt && (poll.creatorId === userId || canManage) && (
         <button disabled={busy} onClick={() => void act(true)}>
           Đóng bình chọn
         </button>
@@ -310,12 +652,14 @@ function PollCard({
 export function GroupTools({
   conversationId,
   isGroup = true,
+  canManage = false,
   userId,
   onClose,
   onJumpToMessage,
 }: {
   conversationId: string;
   isGroup?: boolean;
+  canManage?: boolean;
   userId: string;
   onClose: () => void;
   onJumpToMessage?: (messageId: string) => void;
@@ -526,6 +870,7 @@ export function GroupTools({
               key={p.id}
               poll={p}
               userId={userId}
+              canManage={canManage}
               base={base}
               onRefresh={() => load()}
             />

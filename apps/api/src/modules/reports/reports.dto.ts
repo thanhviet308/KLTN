@@ -1,6 +1,7 @@
 import { IsDatabaseId } from '../../common/database-id';
 import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsIn,
   IsOptional,
   IsString,
@@ -46,4 +47,7 @@ export class ReviewReportDto {
   @MinLength(3)
   @MaxLength(2000)
   resolution!: string;
+  @IsOptional()
+  @IsBoolean()
+  resolveRelated?: boolean;
 }

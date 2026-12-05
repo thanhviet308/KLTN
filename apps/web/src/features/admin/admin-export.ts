@@ -197,16 +197,25 @@ export function exportReportsCsv(reports: AdminReportExportItem[]) {
     call: 'Cuộc gọi',
     conversation: 'Hội thoại',
   };
+  const userStatusLabels: Record<string, string> = {
+    active: 'Đang hoạt động',
+    blocked: 'Đã khóa',
+    deleted: 'Đã xóa mềm',
+  };
   const rows: unknown[][] = [
     [
       'Mã báo cáo',
       'Thời gian gửi',
       'Loại đối tượng',
       'ID đối tượng',
+      'Người bị báo cáo / Chủ nội dung',
+      'Email đối tượng',
+      'Trạng thái tài khoản đối tượng',
+      'Người gửi báo cáo',
       'ID người báo cáo',
       'Lý do báo cáo',
-      'Trạng thái',
-      'ID người xử lý',
+      'Trạng thái báo cáo',
+      'Người xử lý',
       'Kết luận xử lý',
     ],
     ...reports.map((r) => [
@@ -214,10 +223,20 @@ export function exportReportsCsv(reports: AdminReportExportItem[]) {
       formatDateTime(r.createdAt),
       targetLabels[r.targetType] ?? r.targetType,
       r.targetId,
+      r.subjectUser?.displayName ?? '—',
+      r.subjectUser?.email ?? '—',
+      r.subjectUser
+        ? (userStatusLabels[r.subjectUser.status] ?? r.subjectUser.status)
+        : '—',
+      r.reporterProfile
+        ? `${r.reporterProfile.displayName} (${r.reporterProfile.email})`
+        : '—',
       r.reporterId,
       r.reason,
       statusLabels[r.status] ?? r.status,
-      r.reviewerId ?? '—',
+      r.reviewerProfile
+        ? `${r.reviewerProfile.displayName} (${r.reviewerProfile.email})`
+        : (r.reviewerId ?? '—'),
       r.resolution ?? '—',
     ]),
   ];

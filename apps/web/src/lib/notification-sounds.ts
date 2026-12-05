@@ -52,7 +52,18 @@ export function installAudioUnlock() {
   };
 }
 
+interface DesktopWindowHook {
+  flashWindow?: () => void;
+  revealForIncomingCall?: () => void;
+}
+
+function desktopHook(): DesktopWindowHook | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (window as { pingpongDesktop?: DesktopWindowHook }).pingpongDesktop;
+}
+
 export async function playMessageSound() {
+  desktopHook()?.flashWindow?.();
   const audio = await readyContext();
   if (!audio) return;
   tone(audio, 660, 0, 0.09, 0.07);
@@ -60,6 +71,7 @@ export async function playMessageSound() {
 }
 
 export function startIncomingCallRingtone() {
+  desktopHook()?.revealForIncomingCall?.();
   let stopped = false;
   const ring = async () => {
     const audio = await readyContext();

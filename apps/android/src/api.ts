@@ -415,6 +415,27 @@ export async function uploadChatFile(
   }
 }
 
+export async function uploadReportEvidence(
+  reportId: string,
+  file: { uri: string; name: string },
+) {
+  const query = queryString({ fileName: file.name || 'evidence.jpg' });
+  const path = `/reports/${reportId}/evidence?${query}`;
+  const payload: LocalUpload = {
+    uri: file.uri,
+    name: file.name || 'evidence.jpg',
+    mimeType: 'application/octet-stream',
+  };
+  const attempted = await accessToken();
+  try {
+    return await uploadAttempt<{ attached: boolean }>(path, attempted, payload);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 401) throw error;
+    if (access === attempted) await refresh();
+    return uploadAttempt<{ attached: boolean }>(path, access!, payload);
+  }
+}
+
 async function downloadAttempt(
   path: string,
   bearer: string,

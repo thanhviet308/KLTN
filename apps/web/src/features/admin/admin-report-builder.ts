@@ -144,6 +144,21 @@ export interface AdminReportExportItem {
   reviewerId: string | null;
   resolution: string | null;
   createdAt: string;
+  reporterProfile?: {
+    displayName: string;
+    email: string;
+  } | null;
+  reviewerProfile?: {
+    displayName: string;
+    email: string;
+  } | null;
+  subjectUser?: {
+    id: string;
+    displayName: string;
+    email: string;
+    status: 'active' | 'blocked' | 'deleted';
+    totalReports?: number;
+  } | null;
 }
 
 export function formatBytes(value: string | number | undefined) {
