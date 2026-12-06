@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   BackHandler,
   Modal,
   Pressable,
@@ -13,6 +14,7 @@ import * as api from '../../api';
 import { Avatar, Brand } from '../../components/Common';
 import { NavIcon, UiGlyph } from '../../components/Icons';
 import { type Peer, type Presence } from '../../presence';
+import { acquireChatSocket } from '../../realtime';
 import { styles } from '../../styles';
 import { AccountScreen } from './AccountScreen';
 import { AutoReplyModal } from './AutoReplyModal';
@@ -93,6 +95,7 @@ export function Home({
   active = true,
   presence,
   user,
+  openBusinessToken,
   onUser,
   onOpen,
   onPreload,
@@ -101,6 +104,7 @@ export function Home({
   active?: boolean;
   presence: Record<string, Presence>;
   user: api.User;
+  openBusinessToken?: number;
   onUser: (user: api.User) => void;
   onOpen: (conversation: api.Conversation, messageId?: string) => void;
   onPreload: (conversation: api.Conversation) => void;
@@ -112,6 +116,10 @@ export function Home({
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [autoReplyOpen, setAutoReplyOpen] = useState(false);
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
+  const [businessSignal, setBusinessSignal] = useState<{
+    seq: number;
+    orderCode?: string;
+  }>({ seq: 0 });
   const isProBusiness = Boolean(user.isBusiness || user.businessTier === 'pro');
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [sessions, setSessions] = useState<SessionDevice[]>([]);
@@ -127,17 +135,83 @@ export function Home({
   const [noticeFilterUnread, setNoticeFilterUnread] = useState(false);
   const [noticesLoading, setNoticesLoading] = useState(false);
 
+  const userRef = useRef(user);
+  userRef.current = user;
+  const onUserRef = useRef(onUser);
+  onUserRef.current = onUser;
+
   useEffect(() => {
-    const timer = setTimeout(() => {
+    let alive = true;
+    const refreshProfile = () => {
       void api
         .me()
-        .then(onUser)
+        .then(fresh => {
+          if (alive) onUserRef.current(fresh);
+        })
         .catch(next => {
-          if (next instanceof api.ApiError && next.status === 401) onExpired();
+          if (alive && next instanceof api.ApiError && next.status === 401)
+            onExpired();
         });
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [onExpired, onUser]);
+    };
+    const timer = setTimeout(refreshProfile, 500);
+    const interval = setInterval(() => {
+      if (AppState.currentState === 'active') refreshProfile();
+    }, 60000);
+    const appStateSub = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        refreshProfile();
+        setBusinessSignal(prev => ({ seq: prev.seq + 1 }));
+      }
+    });
+    const socket = acquireChatSocket(onExpired);
+    const offBusiness = socket.on(
+      'account:business-updated',
+      (event?: {
+        userId?: string;
+        tier?: 'lite' | 'pro' | null;
+        isBusiness?: boolean;
+        orderCode?: string;
+      }) => {
+        if (!alive || !event) return;
+        if (
+          typeof event.userId === 'string' &&
+          event.userId.toLowerCase() !== userRef.current.id.toLowerCase()
+        ) {
+          return;
+        }
+        if (event.tier !== undefined) {
+          const nextTier = event.tier ?? undefined;
+          const nextPro = event.tier === 'pro';
+          const cur = userRef.current;
+          if (cur.isBusiness !== nextPro || cur.businessTier !== nextTier) {
+            onUserRef.current({
+              ...cur,
+              isBusiness: nextPro,
+              businessTier: nextTier,
+            });
+          }
+        }
+        setBusinessSignal(prev => ({
+          seq: prev.seq + 1,
+          orderCode: event.orderCode,
+        }));
+        refreshProfile();
+      },
+    );
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      clearInterval(interval);
+      appStateSub.remove();
+      offBusiness();
+      socket.release();
+    };
+  }, [onExpired, user.id]);
+
+  useEffect(() => {
+    if (!openBusinessToken) return;
+    setTab('account');
+  }, [openBusinessToken]);
 
   useEffect(() => {
     if (!isProBusiness) {
@@ -459,6 +533,8 @@ export function Home({
               onUser={onUser}
               onOpenSessions={() => void openSessions()}
               autoReplyEnabled={autoReplyEnabled}
+              businessSignal={businessSignal}
+              openBusinessToken={openBusinessToken}
               onOpenAutoReply={
                 isProBusiness ? () => setAutoReplyOpen(true) : undefined
               }

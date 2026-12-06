@@ -23,13 +23,10 @@ export function MessageMedia({
   mine,
   transcribing = false,
   transcribed = false,
-  callSummarizing = false,
-  callSummarized = false,
   onLoad,
   onOpen,
   onPlay,
   onTranscribe,
-  onSummarizeCall,
 }: {
   message: api.Message;
   localPath?: string;
@@ -38,13 +35,10 @@ export function MessageMedia({
   mine: boolean;
   transcribing?: boolean;
   transcribed?: boolean;
-  callSummarizing?: boolean;
-  callSummarized?: boolean;
   onLoad: () => void;
   onOpen: () => void;
   onPlay: () => void;
   onTranscribe?: () => void;
-  onSummarizeCall?: () => void;
 }) {
   const attempted = useRef(false);
   useEffect(() => {
@@ -74,11 +68,6 @@ export function MessageMedia({
           : status === 'cancelled'
             ? 'Cuộc gọi đã hủy'
             : 'Cuộc gọi đã kết thúc';
-    const canSummarize =
-      status === 'ended' &&
-      !!message.content?.summaryAvailable &&
-      !!onSummarizeCall &&
-      !callSummarized;
     return (
       <View style={styles.callMediaWrap}>
         <View style={styles.callMediaRow}>
@@ -109,28 +98,6 @@ export function MessageMedia({
             </Text>
           </View>
         </View>
-        {canSummarize && (
-          <Pressable
-            accessibilityRole="button"
-            disabled={callSummarizing}
-            onPress={onSummarizeCall}
-            style={({ pressed }) => [
-              styles.callSummaryButton,
-              mine && styles.callSummaryButtonMine,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.callSummaryButtonText,
-                mine && styles.callSummaryButtonTextMine,
-              ]}
-            >
-              {callSummarizing ? 'Đang tóm tắt…' : '✨ Tóm tắt AI'}
-            </Text>
-          </Pressable>
-        )}
       </View>
     );
   }

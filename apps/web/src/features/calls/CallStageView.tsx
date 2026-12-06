@@ -13,7 +13,6 @@ import {
   PhoneOff,
   PictureInPicture2,
   Shrink,
-  Sparkles,
   SwitchCamera,
   Video,
   VideoOff,
@@ -201,7 +200,6 @@ export interface CallStageViewProps {
   error: string;
   reconnecting: boolean;
   elapsedSeconds: number;
-  summaryAvailable: boolean;
   microphone: boolean;
   camera: boolean;
   canSwitchCamera: boolean;
@@ -252,7 +250,6 @@ export function CallStageView({
   error,
   reconnecting,
   elapsedSeconds,
-  summaryAvailable,
   microphone,
   camera,
   canSwitchCamera,
@@ -381,15 +378,6 @@ export function CallStageView({
                   >
                     <MicOff size={11} />
                     <span>Tắt mic</span>
-                  </span>
-                )}
-                {summaryAvailable && !isMinimized && (
-                  <span
-                    className="call-ai-chip"
-                    title="Có thể dùng AI tóm tắt theo yêu cầu sau cuộc gọi"
-                  >
-                    <Sparkles size={11} />
-                    <span>AI tóm tắt</span>
                   </span>
                 )}
               </small>

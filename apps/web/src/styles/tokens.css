@@ -1,0 +1,34 @@
+/* Centralized PingPong Web & Desktop design tokens and viewport scaling */
+:root {
+  --ui-zoom: 1.06;
+  --app-h: calc(100dvh / 1.06);
+
+  /* Warm Sand & Terracotta core palette */
+  --pp-bg-canvas: #faf7f0;
+  --pp-bg-surface: #fffdf9;
+  --pp-bg-subtle: #f6efe4;
+  --pp-border: #e5d8c8;
+  --pp-border-strong: #d4c1ab;
+  --pp-text-primary: #2d1d11;
+  --pp-text-secondary: #6f5846;
+  --pp-text-muted: #9c8977;
+  --pp-accent: #b75020;
+  --pp-accent-hover: #9f4217;
+  --pp-sage: #165b36;
+  --pp-danger: #9f2920;
+}
+
+html {
+  zoom: var(--ui-zoom);
+}
+
+@media (max-width: 900px) {
+  :root {
+    --ui-zoom: 1;
+    --app-h: 100dvh;
+  }
+
+  html {
+    zoom: 1;
+  }
+}

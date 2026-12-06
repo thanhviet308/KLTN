@@ -152,10 +152,9 @@ export function QuickRepliesModal({
         <Pressable style={qrStyles.card} onPress={() => {}}>
           <View style={qrStyles.header}>
             <View>
-              <Text style={qrStyles.title}>Tin nhắn nhanh (/)</Text>
+              <Text style={qrStyles.title}>Tin nhắn nhanh</Text>
               <Text style={qrStyles.subtitle}>
-                Đã lưu {templates.length}/{limit} mẫu · Gõ / trong ô chat để gợi
-                ý
+                Đã lưu {templates.length}/{limit} mẫu câu trả lời
               </Text>
             </View>
             <Pressable
@@ -204,7 +203,7 @@ export function QuickRepliesModal({
                     setShortcut(v);
                     setFormError('');
                   }}
-                  placeholder="Phím tắt (vd: stk, diachi)"
+                  placeholder="Từ khóa gợi nhớ (vd: stk, diachi)"
                   placeholderTextColor="#8c7662"
                   style={qrStyles.input}
                   value={shortcut}

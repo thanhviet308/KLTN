@@ -1,5 +1,8 @@
-import { BusinessPanel } from './BusinessPanel';
 import { AutoReplyDialog } from './AutoReplySection';
+import {
+  ProfileSettingsPanel,
+  type ProfileSection,
+} from './ProfileSettingsPanel';
 import { useTransientNotice } from '../../hooks/useTransientNotice';
 import '../../styles/workspace.css';
 import '../../styles/workspace-sand.css';
@@ -9,34 +12,16 @@ import { UnfriendDialog } from './UnfriendDialog';
 import { SessionsPanel } from '../workspace/WorkspacePanels';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
-  Calendar,
-  Camera,
-  Check,
-  ChevronRight,
   Clock,
-  Copy,
-  Crown,
   Download,
-  IdCard,
-  KeyRound,
   LogOut,
-  Mail,
-  Monitor,
   MonitorSmartphone,
   ShieldCheck,
-  Sparkles,
-  Trash2,
-  Upload,
   UserCog,
-  UserPen,
 } from 'lucide-react';
 import * as api from '../../lib/api';
+import { acquireChatSocket } from '../../lib/realtime';
 import { Conversations } from '../conversations/Conversations';
-import {
-  MAX_AVATAR_SOURCE_BYTES,
-  prepareAvatarDataUrl,
-} from '../chat/image-upload';
 import { AiChatbox } from '../ai/AiChatbox';
 import { NotificationCenter } from '../notifications/NotificationCenter';
 import type { NotificationDestination } from '../notifications/notification-model';
@@ -111,6 +96,10 @@ export function Home({
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [autoReplyOpen, setAutoReplyOpen] = useState(false);
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
+  const [businessSignal, setBusinessSignal] = useState<{
+    seq: number;
+    orderCode?: string;
+  }>({ seq: 0 });
   const isProBusiness = user.businessTier === 'pro' || Boolean(user.isBusiness);
   const [tab, setTab] = useState<Tab>('conversations');
   const [aiChatOpen, setAiChatOpen] = useState(false);
@@ -122,17 +111,11 @@ export function Home({
   }, [unreadCount]);
   const presence = usePresence(user.id);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [profileSection, setProfileSection] = useState<
-    'avatar' | 'name' | 'password' | 'details' | 'business' | null
-  >(null);
-  function selectProfileSection(section: typeof profileSection) {
+  const [profileSection, setProfileSection] = useState<ProfileSection>(null);
+  function selectProfileSection(section: ProfileSection) {
     setProfileSection(section);
     setError('');
     setNotice('');
-    setName(user.displayName);
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
   }
   const accountArea = useRef<HTMLDivElement>(null);
   const accountButton = useRef<HTMLButtonElement>(null);
@@ -160,13 +143,7 @@ export function Home({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useTransientNotice();
-  const [name, setName] = useState(user.displayName);
   const [confirm, setConfirm] = useState<Row>();
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [copiedAccountId, setCopiedAccountId] = useState(false);
-  const avatarInputRef = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
   const tabCache = useRef(
     new Map<Tab, { rows: Row[]; cursor: string | null; loadedAt: number }>(),
@@ -181,10 +158,66 @@ export function Home({
       generation.current++;
     };
   }, []);
-  useEffect(() => {
-    setName(user.displayName);
-  }, [user.displayName]);
   useEffect(() => installAudioUnlock(), []);
+  const userRef = useRef(user);
+  userRef.current = user;
+  const onUserRef = useRef(onUser);
+  onUserRef.current = onUser;
+  const inBusinessSectionRef = useRef(false);
+  inBusinessSectionRef.current =
+    tab === 'profile' && profileSection === 'business';
+  useEffect(() => {
+    let stopped = false;
+    const hub = acquireChatSocket(user.id);
+    const client = hub.socket;
+    const onBusinessUpdated = (event?: {
+      userId?: string;
+      tier?: 'lite' | 'pro' | null;
+      isBusiness?: boolean;
+      orderCode?: string;
+    }) => {
+      if (stopped || !event) return;
+      if (
+        typeof event.userId === 'string' &&
+        event.userId.toLowerCase() !== user.id.toLowerCase()
+      ) {
+        return;
+      }
+      if (event.tier !== undefined) {
+        const nextTier = event.tier ?? undefined;
+        const nextPro = event.tier === 'pro';
+        const cur = userRef.current;
+        if (cur.isBusiness !== nextPro || cur.businessTier !== nextTier) {
+          onUserRef.current({
+            ...cur,
+            isBusiness: nextPro,
+            businessTier: nextTier,
+          });
+        }
+      }
+      setBusinessSignal((prev) => ({
+        seq: prev.seq + 1,
+        orderCode: event.orderCode,
+      }));
+      if (!inBusinessSectionRef.current) {
+        setNotice(
+          'Thanh toán thành công — Đã kích hoạt gói PingPong Business!',
+        );
+      }
+      void api
+        .me()
+        .then((fresh) => {
+          if (!stopped) onUserRef.current(fresh);
+        })
+        .catch(() => {});
+    };
+    client.on('account:business-updated', onBusinessUpdated);
+    return () => {
+      stopped = true;
+      client.off('account:business-updated', onBusinessUpdated);
+      hub.release();
+    };
+  }, [user.id, setNotice]);
   useEffect(() => {
     if (!isProBusiness) {
       setAutoReplyEnabled(false);
@@ -720,6 +753,10 @@ export function Home({
               onUnreadCount={setUnreadCount}
               aiChatOpen={aiChatOpen}
               onToggleAiChat={() => setAiChatOpen((prev) => !prev)}
+              onOpenBusiness={() => {
+                setTab('profile');
+                selectProfileSection('business');
+              }}
               onOpenAutoReply={
                 isProBusiness ? () => setAutoReplyOpen(true) : undefined
               }
@@ -727,745 +764,22 @@ export function Home({
             />
           </div>
           {tab === 'conversations' ? null : tab === 'profile' ? (
-            <section className="profile-panel account-hub">
-              {profileSection === null ? (
-                <div className="account-hub-stack">
-                  <div className="account-hero-card">
-                    <div className="account-hero-main">
-                      <div className="account-hero-avatar-wrap">
-                        <span className="peer-avatar account-hero-avatar">
-                          <Avatar peer={user} />
-                        </span>
-                        <button
-                          type="button"
-                          className="account-avatar-edit-badge"
-                          disabled={busy}
-                          onClick={() => selectProfileSection('avatar')}
-                          aria-label="Thay đổi ảnh đại diện"
-                          title="Đổi ảnh đại diện"
-                        >
-                          <Camera size={14} aria-hidden="true" />
-                        </button>
-                      </div>
-                      <div className="account-hero-copy">
-                        <div className="account-hero-name-row">
-                          <h2>{user.displayName}</h2>
-                        </div>
-                        <p className="account-hero-email">{user.email}</p>
-                        <div className="account-hero-pills">
-                          {isProBusiness ? (
-                            <span className="account-pill is-pro">
-                              <Crown size={13} aria-hidden="true" />
-                              Business Pro
-                            </span>
-                          ) : user.businessTier === 'lite' ? (
-                            <span className="account-pill is-lite">
-                              <Sparkles size={13} aria-hidden="true" />
-                              Business Lite
-                            </span>
-                          ) : (
-                            <span className="account-pill">
-                              Thành viên tiêu chuẩn
-                            </span>
-                          )}
-                          {user.role === 'admin' && (
-                            <span className="account-pill is-admin">
-                              <ShieldCheck size={13} aria-hidden="true" />
-                              Quản trị viên
-                            </span>
-                          )}
-                          <span className="account-pill is-muted">
-                            <Calendar size={13} aria-hidden="true" />
-                            Tham gia{' '}
-                            {new Intl.DateTimeFormat('vi-VN').format(
-                              new Date(user.createdAt),
-                            )}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="account-hero-actions">
-                      <button
-                        type="button"
-                        className="account-hero-btn"
-                        disabled={busy}
-                        onClick={() => selectProfileSection('name')}
-                      >
-                        <UserPen size={15} aria-hidden="true" />
-                        Sửa tên
-                      </button>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="account-business-spotlight"
-                    disabled={busy}
-                    onClick={() => selectProfileSection('business')}
-                  >
-                    <span className="account-spotlight-icon">
-                      <Crown size={22} aria-hidden="true" />
-                    </span>
-                    <span className="account-spotlight-copy">
-                      <strong>
-                        PingPong Business
-                        {isProBusiness ? (
-                          <span className="account-spotlight-tag">
-                            Đang dùng Pro
-                          </span>
-                        ) : user.businessTier === 'lite' ? (
-                          <span className="account-spotlight-tag">
-                            Đang dùng Lite
-                          </span>
-                        ) : (
-                          <span className="account-spotlight-tag">
-                            Lite &amp; Pro
-                          </span>
-                        )}
-                      </strong>
-                      <small>
-                        {isProBusiness
-                          ? 'Đang kích hoạt đặc quyền cộng đồng 1.000 người, tệp 50 MB và phản hồi tự động ngoài giờ.'
-                          : 'Mở khóa cộng đồng tới 1.000 thành viên, gửi tệp lớn 50 MB, tin nhắn nhanh & tự động trả lời.'}
-                      </small>
-                    </span>
-                    <span
-                      className="account-spotlight-arrow"
-                      aria-hidden="true"
-                    >
-                      <ChevronRight size={20} />
-                    </span>
-                  </button>
-
-                  <div className="account-group">
-                    <h3 className="account-group-title">Hồ sơ cá nhân</h3>
-                    <div className="account-grid">
-                      <button
-                        type="button"
-                        className="account-card-tile"
-                        disabled={busy}
-                        onClick={() => selectProfileSection('avatar')}
-                      >
-                        <span className="account-tile-icon tone-peach">
-                          <Camera size={19} aria-hidden="true" />
-                        </span>
-                        <span className="account-tile-copy">
-                          <strong>Ảnh đại diện</strong>
-                          <small>
-                            {user.avatarUrl
-                              ? 'Đang dùng ảnh cá nhân · Nhấn để đổi hoặc gỡ'
-                              : 'Đang dùng chữ cái mặc định · Tải ảnh lên'}
-                          </small>
-                        </span>
-                        <ChevronRight
-                          size={18}
-                          className="account-tile-chevron"
-                          aria-hidden="true"
-                        />
-                      </button>
-
-                      <button
-                        type="button"
-                        className="account-card-tile"
-                        disabled={busy}
-                        onClick={() => selectProfileSection('name')}
-                      >
-                        <span className="account-tile-icon tone-sand">
-                          <UserPen size={19} aria-hidden="true" />
-                        </span>
-                        <span className="account-tile-copy">
-                          <strong>Tên hiển thị</strong>
-                          <small>Hiện tại: {user.displayName}</small>
-                        </span>
-                        <ChevronRight
-                          size={18}
-                          className="account-tile-chevron"
-                          aria-hidden="true"
-                        />
-                      </button>
-
-                      <button
-                        type="button"
-                        className="account-card-tile"
-                        disabled={busy}
-                        onClick={() => selectProfileSection('details')}
-                      >
-                        <span className="account-tile-icon tone-sage">
-                          <IdCard size={19} aria-hidden="true" />
-                        </span>
-                        <span className="account-tile-copy">
-                          <strong>Thông tin tài khoản</strong>
-                          <small>
-                            {user.email} · Mã định danh &amp; ngày tạo
-                          </small>
-                        </span>
-                        <ChevronRight
-                          size={18}
-                          className="account-tile-chevron"
-                          aria-hidden="true"
-                        />
-                      </button>
-
-                      {isProBusiness && (
-                        <button
-                          type="button"
-                          className="account-card-tile"
-                          disabled={busy}
-                          onClick={() => setAutoReplyOpen(true)}
-                        >
-                          <span className="account-tile-icon tone-gold">
-                            <Clock size={19} aria-hidden="true" />
-                          </span>
-                          <span className="account-tile-copy">
-                            <strong>
-                              Phản hồi tự động &amp; Lễ tân AI
-                              <span
-                                className={`account-inline-status ${autoReplyEnabled ? 'is-on' : ''}`}
-                              >
-                                {autoReplyEnabled ? 'Đang bật' : 'Đang tắt'}
-                              </span>
-                            </strong>
-                            <small>
-                              Lịch trực 24/7 và tư vấn tự động theo tri thức cửa
-                              hàng
-                            </small>
-                          </span>
-                          <ChevronRight
-                            size={18}
-                            className="account-tile-chevron"
-                            aria-hidden="true"
-                          />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="account-group">
-                    <h3 className="account-group-title">
-                      Bảo mật &amp; Phiên đăng nhập
-                    </h3>
-                    <div className="account-grid">
-                      <button
-                        type="button"
-                        className="account-card-tile"
-                        disabled={busy}
-                        onClick={() => selectProfileSection('password')}
-                      >
-                        <span className="account-tile-icon tone-terracotta">
-                          <KeyRound size={19} aria-hidden="true" />
-                        </span>
-                        <span className="account-tile-copy">
-                          <strong>Đổi mật khẩu</strong>
-                          <small>
-                            Cập nhật mật khẩu và đăng xuất khỏi các thiết bị cũ
-                          </small>
-                        </span>
-                        <ChevronRight
-                          size={18}
-                          className="account-tile-chevron"
-                          aria-hidden="true"
-                        />
-                      </button>
-
-                      <button
-                        type="button"
-                        className="account-card-tile"
-                        disabled={busy}
-                        onClick={() => setSessionsOpen(true)}
-                      >
-                        <span className="account-tile-icon tone-sage">
-                          <MonitorSmartphone size={19} aria-hidden="true" />
-                        </span>
-                        <span className="account-tile-copy">
-                          <strong>Thiết bị đang đăng nhập</strong>
-                          <small>
-                            Kiểm tra lịch sử truy cập và đăng xuất từ xa
-                          </small>
-                        </span>
-                        <ChevronRight
-                          size={18}
-                          className="account-tile-chevron"
-                          aria-hidden="true"
-                        />
-                      </button>
-                    </div>
-
-                    {runningInDesktop ? (
-                      <div
-                        className="account-desktop-banner is-active"
-                        role="status"
-                      >
-                        <span className="account-tile-icon tone-sage">
-                          <Monitor size={19} aria-hidden="true" />
-                        </span>
-                        <span className="account-tile-copy">
-                          <strong>
-                            Đang chạy trên PingPong Desktop
-                            <span className="account-inline-status is-on">
-                              Ứng dụng Máy tính
-                            </span>
-                          </strong>
-                          <small>
-                            Hỗ trợ thu nhỏ xuống khay hệ thống Windows, huy hiệu
-                            tin nhắn chưa đọc và gọi thoại/video tối ưu.
-                          </small>
-                        </span>
-                      </div>
-                    ) : (
-                      <a
-                        className="account-desktop-banner"
-                        href={api.DESKTOP_DOWNLOAD_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <span className="account-tile-icon tone-peach">
-                          <Monitor size={19} aria-hidden="true" />
-                        </span>
-                        <span className="account-tile-copy">
-                          <strong>
-                            Tải PingPong cho Windows
-                            <span className="account-inline-status">
-                              Bản cài đặt .exe
-                            </span>
-                          </strong>
-                          <small>
-                            Chạy nền khay hệ thống, đồng bộ tin nhắn tức thì và
-                            gọi video ổn định như ứng dụng máy tính độc lập.
-                          </small>
-                        </span>
-                        <span className="account-desktop-cta">
-                          <Download size={15} aria-hidden="true" />
-                          <span>Tải về</span>
-                        </span>
-                      </a>
-                    )}
-
-                    <button
-                      type="button"
-                      className="account-logout-bar"
-                      disabled={busy}
-                      onClick={() => void action(onLogout, '', false)}
-                    >
-                      <LogOut size={16} aria-hidden="true" />
-                      <span>Đăng xuất khỏi thiết bị này</span>
-                    </button>
-                  </div>
-                </div>
-              ) : profileSection !== 'business' ? (
-                <button
-                  type="button"
-                  className="account-back-btn"
-                  disabled={busy}
-                  onClick={() => selectProfileSection(null)}
-                >
-                  <ArrowLeft size={16} aria-hidden="true" />
-                  <span>Quay lại Tài khoản</span>
-                </button>
-              ) : null}
-
-              {profileSection === 'business' && (
-                <BusinessPanel
-                  user={user}
-                  onBack={() => selectProfileSection(null)}
-                  onOpenAutoReply={() => setAutoReplyOpen(true)}
-                  onPaid={(tier) => {
-                    const nextPro = tier === 'pro';
-                    if (
-                      user.isBusiness !== nextPro ||
-                      user.businessTier !== (tier ?? undefined)
-                    ) {
-                      onUser({
-                        ...user,
-                        isBusiness: nextPro,
-                        businessTier: tier ?? undefined,
-                      });
-                    }
-                  }}
-                />
-              )}
-
-              {profileSection === 'avatar' && (
-                <div className="account-detail-card">
-                  <div className="account-detail-head">
-                    <span className="account-tile-icon tone-peach">
-                      <Camera size={20} aria-hidden="true" />
-                    </span>
-                    <div>
-                      <h2>Ảnh đại diện</h2>
-                      <p>
-                        Ảnh hiển thị trên hồ sơ cá nhân, danh bạ và mọi cuộc trò
-                        chuyện của bạn.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="account-avatar-stage">
-                    <span className="peer-avatar profile-photo account-stage-photo">
-                      <Avatar peer={user} />
-                    </span>
-                    <div className="account-avatar-stage-info">
-                      <strong>{user.displayName}</strong>
-                      <small>
-                        Hỗ trợ PNG, JPEG, WebP hoặc BMP (tối đa 15 MB) · Tự động
-                        căn vuông &amp; tối ưu độ nét.
-                      </small>
-                      <input
-                        ref={avatarInputRef}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp,image/bmp"
-                        hidden
-                        disabled={busy}
-                        onChange={(event) => {
-                          const file = event.target.files?.[0];
-                          event.target.value = '';
-                          if (!file) return;
-                          if (file.size > MAX_AVATAR_SOURCE_BYTES) {
-                            setError('Ảnh quá lớn (hỗ trợ tối đa 15 MB).');
-                            return;
-                          }
-                          void action(
-                            async () => {
-                              let image: string;
-                              try {
-                                image = await prepareAvatarDataUrl(file);
-                              } catch (err) {
-                                const code =
-                                  err instanceof Error ? err.message : '';
-                                if (code === 'AVATAR_SOURCE_TOO_LARGE') {
-                                  throw new Error(
-                                    'Ảnh quá lớn (hỗ trợ tối đa 15 MB).',
-                                    { cause: err },
-                                  );
-                                }
-                                if (code === 'AVATAR_UNSUPPORTED_FORMAT') {
-                                  throw new Error(
-                                    'Vui lòng chọn tệp ảnh hợp lệ (PNG, JPEG, WebP hoặc BMP).',
-                                    { cause: err },
-                                  );
-                                }
-                                throw new Error(
-                                  'Không thể xử lý ảnh này. Hãy thử một ảnh PNG, JPEG hoặc WebP khác.',
-                                  { cause: err },
-                                );
-                              }
-                              const result = await api.authenticated<{
-                                user: api.User;
-                              }>('/users/me/avatar', { image }, 'PATCH');
-                              onUser(result.user);
-                            },
-                            'Đã đổi ảnh đại diện.',
-                            false,
-                          );
-                        }}
-                      />
-                      <div className="account-avatar-buttons">
-                        <button
-                          type="button"
-                          className="primary"
-                          disabled={busy}
-                          onClick={() => avatarInputRef.current?.click()}
-                        >
-                          <Upload size={16} aria-hidden="true" />
-                          {busy ? 'Đang tải lên…' : 'Chọn ảnh mới'}
-                        </button>
-                        {user.avatarUrl && (
-                          <button
-                            type="button"
-                            className="secondary account-danger-soft"
-                            disabled={busy}
-                            onClick={() =>
-                              void action(
-                                async () => {
-                                  const result = await api.authenticated<{
-                                    user: api.User;
-                                  }>('/users/me/avatar', undefined, 'DELETE');
-                                  onUser(result.user);
-                                },
-                                'Đã gỡ ảnh đại diện.',
-                                false,
-                              )
-                            }
-                          >
-                            <Trash2 size={15} aria-hidden="true" />
-                            Gỡ ảnh hiện tại
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {profileSection === 'name' && (
-                <div className="account-detail-card">
-                  <div className="account-detail-head">
-                    <span className="account-tile-icon tone-sand">
-                      <UserPen size={20} aria-hidden="true" />
-                    </span>
-                    <div>
-                      <h2>Tên hiển thị</h2>
-                      <p>
-                        Tên hiển thị giúp bạn bè và đồng nghiệp dễ dàng tìm thấy
-                        bạn trên PingPong.
-                      </p>
-                    </div>
-                  </div>
-                  <form
-                    className="account-clean-form"
-                    noValidate
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!name.trim() || name.trim().length > 100) {
-                        setError('Tên hiển thị cần từ 1 đến 100 ký tự.');
-                        return;
-                      }
-                      void action(
-                        async () => {
-                          const result = await api.authenticated<{
-                            user: api.User;
-                          }>(
-                            '/users/me',
-                            { displayName: name.trim() },
-                            'PATCH',
-                          );
-                          onUser(result.user);
-                        },
-                        'Đã lưu tên hiển thị.',
-                        false,
-                      );
-                    }}
-                  >
-                    <label>
-                      <span>
-                        Tên hiển thị của bạn
-                        <small>{name.trim().length}/100 ký tự</small>
-                      </span>
-                      <input
-                        value={name}
-                        maxLength={100}
-                        disabled={busy}
-                        placeholder="Nhập tên hiển thị…"
-                        onChange={(e) => setName(e.target.value)}
-                      />
-                    </label>
-                    <div className="account-form-actions">
-                      <button
-                        className="primary"
-                        disabled={busy || name.trim() === user.displayName}
-                      >
-                        {busy ? 'Đang lưu…' : 'Lưu thay đổi'}
-                      </button>
-                      {name !== user.displayName && (
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={busy}
-                          onClick={() => setName(user.displayName)}
-                        >
-                          Khôi phục
-                        </button>
-                      )}
-                    </div>
-                  </form>
-                </div>
-              )}
-
-              {profileSection === 'password' && (
-                <div className="account-detail-card">
-                  <div className="account-detail-head">
-                    <span className="account-tile-icon tone-terracotta">
-                      <KeyRound size={20} aria-hidden="true" />
-                    </span>
-                    <div>
-                      <h2>Đổi mật khẩu</h2>
-                      <p>
-                        Sử dụng mật khẩu tối thiểu 8 ký tự để bảo vệ tài khoản
-                        an toàn.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="account-security-note">
-                    <ShieldCheck size={17} aria-hidden="true" />
-                    <span>
-                      Sau khi đổi mật khẩu thành công, hệ thống sẽ tự động đăng
-                      xuất trên toàn bộ thiết bị đang đăng nhập.
-                    </span>
-                  </div>
-                  <form
-                    className="account-clean-form"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      if (newPassword !== confirmPassword) {
-                        setError('Mật khẩu xác nhận chưa khớp.');
-                        return;
-                      }
-                      void action(
-                        async () => {
-                          await api.authenticated('/auth/change-password', {
-                            currentPassword,
-                            newPassword,
-                            confirmPassword,
-                          });
-                          setCurrentPassword('');
-                          setNewPassword('');
-                          setConfirmPassword('');
-                          api.clearSession();
-                          await onLogout();
-                        },
-                        '',
-                        false,
-                      );
-                    }}
-                  >
-                    <label>
-                      <span>Mật khẩu hiện tại</span>
-                      <input
-                        type="password"
-                        autoComplete="current-password"
-                        required
-                        maxLength={128}
-                        disabled={busy}
-                        placeholder="Nhập mật khẩu đang dùng…"
-                        value={currentPassword}
-                        onChange={(event) =>
-                          setCurrentPassword(event.target.value)
-                        }
-                      />
-                    </label>
-                    <label>
-                      <span>Mật khẩu mới</span>
-                      <input
-                        type="password"
-                        autoComplete="new-password"
-                        required
-                        minLength={8}
-                        maxLength={128}
-                        disabled={busy}
-                        placeholder="Tối thiểu 8 ký tự…"
-                        value={newPassword}
-                        onChange={(event) => setNewPassword(event.target.value)}
-                      />
-                    </label>
-                    <label>
-                      <span>Xác nhận mật khẩu mới</span>
-                      <input
-                        type="password"
-                        autoComplete="new-password"
-                        required
-                        minLength={8}
-                        maxLength={128}
-                        disabled={busy}
-                        placeholder="Nhập lại mật khẩu mới…"
-                        value={confirmPassword}
-                        onChange={(event) =>
-                          setConfirmPassword(event.target.value)
-                        }
-                      />
-                    </label>
-                    <div className="account-form-actions">
-                      <button className="primary" disabled={busy}>
-                        {busy ? 'Đang cập nhật…' : 'Cập nhật mật khẩu'}
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              )}
-
-              {profileSection === 'details' && (
-                <div className="account-detail-card">
-                  <div className="account-detail-head">
-                    <span className="account-tile-icon tone-sage">
-                      <IdCard size={20} aria-hidden="true" />
-                    </span>
-                    <div>
-                      <h2>Thông tin tài khoản</h2>
-                      <p>
-                        Chi tiết định danh và trạng thái gói dịch vụ của tài
-                        khoản PingPong.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="account-info-grid">
-                    <div className="account-info-item">
-                      <span className="account-info-label">
-                        <UserCog size={14} aria-hidden="true" />
-                        Tên hiển thị
-                      </span>
-                      <strong>{user.displayName}</strong>
-                    </div>
-                    <div className="account-info-item">
-                      <span className="account-info-label">
-                        <Mail size={14} aria-hidden="true" />
-                        Địa chỉ Email
-                      </span>
-                      <strong>{user.email}</strong>
-                    </div>
-                    <div className="account-info-item">
-                      <span className="account-info-label">
-                        <Crown size={14} aria-hidden="true" />
-                        Gói tài khoản
-                      </span>
-                      <strong>
-                        {isProBusiness
-                          ? 'PingPong Business Pro'
-                          : user.businessTier === 'lite'
-                            ? 'PingPong Business Lite'
-                            : 'Tiêu chuẩn (Miễn phí)'}
-                      </strong>
-                    </div>
-                    <div className="account-info-item">
-                      <span className="account-info-label">
-                        <Calendar size={14} aria-hidden="true" />
-                        Ngày tham gia
-                      </span>
-                      <strong>
-                        {new Intl.DateTimeFormat('vi-VN', {
-                          dateStyle: 'long',
-                        }).format(new Date(user.createdAt))}
-                      </strong>
-                    </div>
-                    <div className="account-info-item is-full">
-                      <span className="account-info-label">
-                        <ShieldCheck size={14} aria-hidden="true" />
-                        Mã định danh tài khoản (UUID)
-                      </span>
-                      <div className="account-uuid-row">
-                        <code>{user.id}</code>
-                        <button
-                          type="button"
-                          className="secondary account-copy-btn"
-                          onClick={() => {
-                            void navigator.clipboard
-                              ?.writeText(user.id)
-                              .then(() => {
-                                setCopiedAccountId(true);
-                                window.setTimeout(
-                                  () => setCopiedAccountId(false),
-                                  2000,
-                                );
-                              })
-                              .catch(() => {});
-                          }}
-                        >
-                          {copiedAccountId ? (
-                            <>
-                              <Check size={14} aria-hidden="true" />
-                              Đã sao chép
-                            </>
-                          ) : (
-                            <>
-                              <Copy size={14} aria-hidden="true" />
-                              Sao chép
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </section>
+            <ProfileSettingsPanel
+              user={user}
+              busy={busy}
+              isProBusiness={isProBusiness}
+              autoReplyEnabled={autoReplyEnabled}
+              runningInDesktop={runningInDesktop}
+              businessSignal={businessSignal}
+              section={profileSection}
+              onSelectSection={selectProfileSection}
+              onOpenAutoReply={() => setAutoReplyOpen(true)}
+              onOpenSessions={() => setSessionsOpen(true)}
+              onUser={onUser}
+              onLogout={onLogout}
+              onError={setError}
+              onAction={action}
+            />
           ) : (
             <>
               {tab === 'search' && (

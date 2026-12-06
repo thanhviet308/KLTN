@@ -608,11 +608,18 @@
   background: #f3eee6;
   border-color: transparent;
   border-radius: 13px;
+  padding-left: 12px;
+  gap: 7px;
+}
+
+.home-shell .thread-search svg {
+  flex-shrink: 0;
 }
 
 .home-shell .thread-search input {
   color: var(--ink);
   font-size: 14px;
+  min-height: 40px;
 }
 
 .home-shell .thread-list li {
@@ -711,39 +718,129 @@
   border-bottom-left-radius: 18px;
 }
 
-.home-shell .spam-warning {
-  display: flex;
+.home-shell .spam-warning,
+.spam-warning {
+  display: inline-flex;
+  flex-direction: column;
   align-items: flex-start;
-  gap: 9px;
-  max-width: min(440px, 78vw);
-  margin-top: 5px;
-  padding: 10px 12px;
-  border: 1px solid #e3a36f;
-  border-radius: 12px;
-  background: #fff1df;
+  width: fit-content;
+  max-width: min(400px, 100%);
+  margin-top: 4px;
+  border: 1px solid #e7ba93;
+  border-radius: 14px;
+  background: #fff6ec;
   color: #7d3518;
-  box-shadow: 0 7px 18px #7d351810;
 }
 
-.home-shell .spam-warning svg {
+.home-shell .spam-warning:not(.is-expanded),
+.spam-warning:not(.is-expanded) {
+  border-radius: 999px;
+}
+
+.home-shell .spam-warning-toggle,
+.spam-warning-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  min-height: 24px;
+  margin: 0;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.home-shell .spam-warning-toggle:hover,
+.spam-warning-toggle:hover {
+  background: rgb(183 80 32 / 7%);
+}
+
+.home-shell .spam-warning-toggle:focus-visible,
+.spam-warning-toggle:focus-visible {
+  outline: 2px solid #b53427;
+  outline-offset: 2px;
+}
+
+.home-shell .spam-warning-toggle > svg,
+.spam-warning-toggle > svg {
   flex: 0 0 auto;
-  margin-top: 1px;
+  color: #b8421b;
 }
 
-.home-shell .spam-warning span {
-  display: grid;
-  gap: 3px;
+.home-shell .spam-warning-label,
+.spam-warning-label {
+  font-weight: 700;
+  color: #782d13;
 }
 
-.home-shell .spam-warning strong {
-  color: #713015;
-  font-size: 12px;
-}
-
-.home-shell .spam-warning small {
-  color: #82563d;
+.home-shell .spam-warning-more,
+.spam-warning-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 5px;
+  margin-left: 1px;
+  border-left: 1px solid rgb(125 53 24 / 20%);
+  color: #8c4526;
   font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.home-shell .spam-warning-chevron,
+.spam-warning-chevron {
+  transition: transform 150ms ease;
+}
+
+.home-shell .spam-warning-chevron.is-open,
+.spam-warning-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.home-shell .spam-warning-details,
+.spam-warning-details {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 11px 9px;
+  border-top: 1px solid rgb(125 53 24 / 12%);
+  font-size: 11.5px;
   line-height: 1.45;
+}
+
+.home-shell .spam-warning-meta,
+.spam-warning-meta {
+  color: #713015;
+  font-size: 11.5px;
+}
+
+.home-shell .spam-warning-reasons,
+.spam-warning-reasons {
+  margin: 0;
+  padding-left: 16px;
+  color: #6e1f18;
+  font-weight: 600;
+}
+
+.home-shell .spam-warning-reasons li,
+.spam-warning-reasons li {
+  margin: 1px 0;
+}
+
+.home-shell .spam-warning-tip,
+.spam-warning-tip {
+  color: #82503b;
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 .home-shell .chat-message.mine .message-body {
@@ -3017,6 +3114,7 @@
   flex-wrap: nowrap;
   gap: 3px;
   padding: 3px;
+  margin-bottom: 8px;
 }
 
 .home-shell .thread-filters button {
@@ -3034,7 +3132,7 @@
 
 .home-shell .thread-search input,
 .home-shell .thread-sidebar-heading + .thread-search input {
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .home-shell .thread-tools .retry {
@@ -3056,8 +3154,8 @@
 }
 
 .home-shell .note-bubble {
-  bottom: 57px;
-  max-width: 70px;
+  bottom: 65px;
+  max-width: 72px;
   font-size: 10.5px;
 }
 
@@ -3876,6 +3974,7 @@
 
 .home-shell .thread-sidebar-heading {
   gap: 8px;
+  margin-bottom: 10px;
 }
 
 .home-shell .thread-sidebar-heading h2 {
@@ -4120,19 +4219,19 @@
 }
 
 .home-shell .chat-request-banner.is-risky {
-  border-top-color: #eab9ae;
-  background: #fff9f7;
+  border-color: #ecc4ba;
+  background: #fffaf8;
 }
 
 .home-shell .chat-request-ai-shield {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  margin-top: 10px;
-  padding: 10px 13px;
-  border-radius: 12px;
-  font-size: 12.5px;
-  line-height: 1.45;
+  gap: 9px;
+  margin-top: 2px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .home-shell .chat-request-ai-shield svg {
@@ -4190,21 +4289,41 @@
   font-size: 12px;
 }
 
-.home-shell .spam-warning.is-high {
-  border-color: #eab4a8;
-  background: #fff1ee;
+.home-shell .spam-warning.is-high,
+.spam-warning.is-high {
+  border-color: #ebb6aa;
+  background: #fff2ef;
+  color: #7d2219;
 }
 
-.home-shell .spam-warning strong em {
-  font-style: normal;
-  font-weight: 700;
-  opacity: 0.85;
+.home-shell .spam-warning.is-high .spam-warning-toggle > svg,
+.spam-warning.is-high .spam-warning-toggle > svg {
+  color: #c23022;
 }
 
-.home-shell .spam-warning .spam-reason {
-  display: block;
-  font-weight: 700;
-  margin-bottom: 2px;
+.home-shell .spam-warning.is-high .spam-warning-label,
+.spam-warning.is-high .spam-warning-label,
+.home-shell .spam-warning.is-high .spam-warning-meta,
+.spam-warning.is-high .spam-warning-meta {
+  color: #8f1d14;
+}
+
+.home-shell .spam-warning.is-high .spam-warning-more,
+.spam-warning.is-high .spam-warning-more {
+  border-left-color: rgb(181 52 39 / 22%);
+  color: #8c281e;
+}
+
+.home-shell .spam-warning.is-high .spam-warning-details,
+.spam-warning.is-high .spam-warning-details {
+  border-top-color: rgb(181 52 39 / 14%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spam-warning-chevron,
+  .chat-request-ai-chevron {
+    transition: none;
+  }
 }
 
 .home-shell .message-auto-reply-tag {

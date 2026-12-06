@@ -1,5 +1,5 @@
 import { gunzipSync } from 'node:zlib';
-import { LINEAR_SVM_GZIP_BASE64 } from './linear-svm-weights';
+import weights from './linear-svm-weights.json';
 
 interface LoadedLinearSvm {
   modelName: string;
@@ -15,7 +15,7 @@ let cachedModel: LoadedLinearSvm | null = null;
 
 function loadModel(): LoadedLinearSvm {
   if (cachedModel) return cachedModel;
-  const raw = gunzipSync(Buffer.from(LINEAR_SVM_GZIP_BASE64, 'base64'));
+  const raw = gunzipSync(Buffer.from(weights.gzipBase64, 'base64'));
   const headerLen = raw.readUInt32LE(0);
   const headerStart = 4;
   const headerEnd = headerStart + headerLen;

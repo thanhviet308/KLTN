@@ -1,5 +1,6 @@
 import { GROUP_MEMBER_LIMIT } from '../../../../../packages/contracts/src/group-size';
 import { GroupInfoMenu } from './GroupInfoMenu';
+import { GroupQrCard } from './GroupQrCard';
 import { InviteFriendPicker } from './InviteFriendPicker';
 import { useTransientNotice } from '../../hooks/useTransientNotice';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -20,12 +21,17 @@ import {
   messageSummary,
   type History,
   type Message,
-  type ScamRiskInfo,
 } from '../../lib/chat-model';
 import { CallExperience, type StartCall } from '../calls/CallExperience';
 import { playMessageSound } from '../../lib/notification-sounds';
 import { SharedMediaDialog } from './SharedMediaDialog';
-import { Clock, MoreHorizontal, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  Clock,
+  Crown,
+  MoreHorizontal,
+  Sparkles,
+} from 'lucide-react';
 import { GroupTools, MessageSearch } from '../workspace/WorkspacePanels';
 import type { Peer, Page } from '../../lib/types';
 import {
@@ -53,6 +59,7 @@ export function Conversations({
   onUnreadCount,
   aiChatOpen = false,
   onToggleAiChat,
+  onOpenBusiness,
   onOpenAutoReply,
   autoReplyEnabled = false,
 }: {
@@ -64,6 +71,7 @@ export function Conversations({
   onUnreadCount?: (count: number) => void;
   aiChatOpen?: boolean;
   onToggleAiChat?: () => void;
+  onOpenBusiness?: () => void;
   onOpenAutoReply?: () => void;
   autoReplyEnabled?: boolean;
 }) {
@@ -123,7 +131,6 @@ export function Conversations({
       body?: string;
       createdAt?: string;
       direction?: 'incoming' | 'outgoing';
-      risk?: ScamRiskInfo | null;
     }[]
   >([]);
   const [friendsLoading, setFriendsLoading] = useState(true);
@@ -141,11 +148,13 @@ export function Conversations({
     .sort((a, b) => a.displayName.localeCompare(b.displayName, 'vi'));
   const [creating, setCreating] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  const [confirmCommunityUpgrade, setConfirmCommunityUpgrade] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const headerMenuButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     setHeaderMenuOpen(false);
-  }, [selected?.id]);
+    setConfirmCommunityUpgrade(false);
+  }, [selected?.id, showInfo]);
   function toggleWorkspacePanel(panel: 'search' | 'group') {
     if (showInfo) {
       setShowInfo(false);
@@ -273,7 +282,6 @@ export function Conversations({
   const [type, setType] = useState<'direct' | 'group'>('direct');
   const [title, setTitle] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
-  const [qr, setQr] = useState<{ id: string; image: string; url: string }>();
   const [joinToken, setJoinToken] = useState(() =>
     new URLSearchParams(location.hash.slice(1)).get('join'),
   );
@@ -339,7 +347,6 @@ export function Conversations({
   const [confirmation, setConfirmation] = useState<{
     slot: string;
     conversationId: string;
-    revokeInvite?: boolean;
     label: string;
     text: string;
     path: string;
@@ -1109,10 +1116,6 @@ export function Conversations({
                   const wasLeave = !!confirmation.leave;
                   const targetId = selected.id;
                   cancelConfirmation();
-                  if (confirmation.revokeInvite) {
-                    setQr(undefined);
-                    return;
-                  }
                   if (wasLeave) {
                     setItems((previous) =>
                       previous.filter((item) => item.id !== targetId),
@@ -1133,15 +1136,13 @@ export function Conversations({
                   }
                   await list();
                 },
-                confirmation.revokeInvite
-                  ? 'Đã hủy liên kết cũ.'
-                  : confirmation.clearHistory
-                    ? 'Đã xóa lịch sử trò chuyện phía bạn.'
-                    : confirmation.dissolve
-                      ? confirmation.dissolveCommunity
-                        ? 'Đã giải tán cộng đồng và hoàn lại suất Business.'
-                        : 'Đã giải tán nhóm.'
-                      : 'Đã cập nhật hội thoại.',
+                confirmation.clearHistory
+                  ? 'Đã xóa lịch sử trò chuyện phía bạn.'
+                  : confirmation.dissolve
+                    ? confirmation.dissolveCommunity
+                      ? 'Đã giải tán cộng đồng và khôi phục hạn mức Business.'
+                      : 'Đã giải tán nhóm.'
+                    : 'Đã cập nhật hội thoại.',
               )
             }
           >
@@ -1347,22 +1348,7 @@ export function Conversations({
                       <Avatar peer={req.user} />
                     </span>
                     <span className="thread-summary">
-                      <strong className="thread-title-row">
-                        <span className="thread-title-text">
-                          {req.user.displayName}
-                        </span>
-                        {req.risk?.suspicious && (
-                          <span
-                            className="thread-risk-pill"
-                            title={
-                              req.risk.categoryLabel ??
-                              'Tin nhắn chờ có dấu hiệu rủi ro'
-                            }
-                          >
-                            Cảnh báo AI
-                          </span>
-                        )}
-                      </strong>
+                      <strong>{req.user.displayName}</strong>
                       <div className="thread-preview-row">
                         <small>{req.body ?? 'Tin nhắn chờ mới'}</small>
                       </div>
@@ -1935,47 +1921,154 @@ export function Conversations({
             className="conversation-details"
             aria-label="Thông tin cuộc trò chuyện"
           >
-            <button
-              type="button"
-              className="secondary details-back"
-              onClick={() => setShowInfo(false)}
-            >
-              ← Quay lại trò chuyện
-            </button>
-            <h2 className="conversation-info-name">
-              {isGroup ? heading : 'Thông tin cuộc trò chuyện'}
-            </h2>
-            <p className="intro">
-              {isGroup
-                ? `${members.length}/${selected.memberLimit ?? GROUP_MEMBER_LIMIT} thành viên · ${roles[selected.membership.role]}`
-                : 'Trò chuyện riêng'}{' '}
-            </p>
+            <div className="conversation-details-topbar">
+              <button
+                type="button"
+                className="secondary details-back"
+                onClick={() => setShowInfo(false)}
+              >
+                <ArrowLeft size={15} aria-hidden="true" />
+                <span>Quay lại trò chuyện</span>
+              </button>
+            </div>
+
+            <div className="conversation-details-hero">
+              <span className="conversation-details-avatar">
+                <Avatar
+                  peer={
+                    selected.peer ?? {
+                      id: selected.id,
+                      displayName: heading ?? 'Nhóm',
+                    }
+                  }
+                />
+              </span>
+              <div className="conversation-details-identity">
+                <h2 className="conversation-info-name">
+                  {isGroup
+                    ? heading
+                    : (selected.peer?.displayName ??
+                      'Thông tin cuộc trò chuyện')}
+                </h2>
+                <div className="conversation-details-badges">
+                  {isGroup ? (
+                    <>
+                      <span className="details-meta-pill">
+                        {members.length}/
+                        {selected.memberLimit ?? GROUP_MEMBER_LIMIT} thành viên
+                      </span>
+                      <span className="details-meta-pill is-role">
+                        {roles[selected.membership.role]}
+                      </span>
+                      {(selected.memberLimit ?? GROUP_MEMBER_LIMIT) >
+                        GROUP_MEMBER_LIMIT && (
+                        <span className="details-meta-pill is-community">
+                          <Crown size={12} aria-hidden="true" />
+                          <span>Cộng đồng Business</span>
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="details-meta-pill">Trò chuyện riêng</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
             {owner &&
-              Boolean(user.isBusiness || user.businessTier) &&
               (selected.memberLimit ?? GROUP_MEMBER_LIMIT) ===
-                GROUP_MEMBER_LIMIT && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="secondary"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        'Dùng suất PingPong Business cho cộng đồng này (tối đa 1.000 người)?',
-                      )
-                    )
-                      void run(async () => {
-                        const result = await api.authenticated<{
-                          conversation: Conversation;
-                        }>(`/conversations/${selected.id}/community`, {});
-                        applyCustomization(result.conversation);
-                        await detail(selected.id);
-                      }, 'Đã nâng cấp lên cộng đồng.');
-                  }}
-                >
-                  Nâng cấp lên cộng đồng
-                </button>
-              )}
+                GROUP_MEMBER_LIMIT &&
+              (() => {
+                const hasBusiness = Boolean(
+                  user.isBusiness || user.businessTier,
+                );
+                return (
+                  <div className="community-upgrade-card">
+                    <div className="community-upgrade-main">
+                      <span
+                        className="community-upgrade-icon"
+                        aria-hidden="true"
+                      >
+                        <Crown size={18} />
+                      </span>
+                      <div className="community-upgrade-copy">
+                        <div className="community-upgrade-title-row">
+                          <strong>Nâng cấp lên Cộng đồng</strong>
+                          {!hasBusiness && (
+                            <span className="community-upgrade-badge">
+                              Business
+                            </span>
+                          )}
+                        </div>
+                        <p>
+                          {hasBusiness
+                            ? 'Mở rộng giới hạn nhóm lên tới 1.000 thành viên với đặc quyền PingPong Business.'
+                            : 'Đăng ký PingPong Business để mở rộng giới hạn nhóm từ 100 lên tới 1.000 thành viên.'}
+                        </p>
+                      </div>
+                      {!confirmCommunityUpgrade && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className="community-upgrade-cta"
+                          onClick={() => {
+                            if (hasBusiness) {
+                              setConfirmCommunityUpgrade(true);
+                            } else {
+                              setShowInfo(false);
+                              onOpenBusiness?.();
+                            }
+                          }}
+                        >
+                          {hasBusiness ? 'Nâng cấp' : 'Xem gói Business'}
+                        </button>
+                      )}
+                    </div>
+                    {hasBusiness && confirmCommunityUpgrade && (
+                      <div
+                        className="community-upgrade-confirm"
+                        role="region"
+                        aria-label="Xác nhận nâng cấp cộng đồng"
+                      >
+                        <span>
+                          Kích hoạt chế độ Cộng đồng (tối đa 1.000 thành viên)
+                          cho nhóm này theo hạn mức gói Business của bạn?
+                        </span>
+                        <div className="community-upgrade-confirm-actions">
+                          <button
+                            type="button"
+                            className="community-upgrade-cta"
+                            disabled={busy}
+                            onClick={() =>
+                              void run(async () => {
+                                const result = await api.authenticated<{
+                                  conversation: Conversation;
+                                }>(
+                                  `/conversations/${selected.id}/community`,
+                                  {},
+                                );
+                                applyCustomization(result.conversation);
+                                setConfirmCommunityUpgrade(false);
+                                await detail(selected.id);
+                              }, 'Đã nâng cấp lên cộng đồng.')
+                            }
+                          >
+                            {busy ? 'Đang nâng cấp…' : 'Xác nhận nâng cấp'}
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={busy}
+                            onClick={() => setConfirmCommunityUpgrade(false)}
+                          >
+                            Hủy
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             <GroupInfoMenu
               key={selected.id}
               group={isGroup}
@@ -2122,76 +2215,14 @@ export function Conversations({
                 invite: () => (
                   <>
                     {isGroup && (
-                      <div className="invite-panel">
-                        <button
-                          className="secondary"
-                          disabled={busy}
-                          onClick={() =>
-                            void run(async () => {
-                              const { image, url } = await api.authenticated<{
-                                url: string;
-                                image: string;
-                              }>(`/conversations/${selected.id}/invite`, {});
-                              setQr({ id: selected.id, image, url });
-                            })
-                          }
-                        >
-                          Mã QR, link tham gia nhóm
-                        </button>
-                        {qr?.id === selected.id && (
-                          <figure>
-                            <img
-                              src={qr.image}
-                              width="220"
-                              height="220"
-                              alt="Mã QR mời vào nhóm"
-                            />
-                            <figcaption>
-                              Quét mã hoặc mở liên kết để tham gia nhóm.
-                            </figcaption>
-                            <input
-                              aria-label="Liên kết tham gia nhóm"
-                              readOnly
-                              value={qr.url}
-                              onFocus={(e) => e.target.select()}
-                            />
-                            <button
-                              onClick={() =>
-                                void run(
-                                  () => navigator.clipboard.writeText(qr.url),
-                                  'Đã sao chép liên kết.',
-                                )
-                              }
-                            >
-                              Sao chép liên kết
-                            </button>
-                            <a href={qr.image} download="ma-qr-nhom.png">
-                              Tải mã QR
-                            </a>
-                            {owner && (
-                              <button
-                                disabled={busy}
-                                onClick={(event) => {
-                                  confirmTrigger.current = event.currentTarget;
-                                  setError('');
-                                  setConfirmation({
-                                    slot: 'qr',
-                                    conversationId: selected.id,
-                                    revokeInvite: true,
-                                    label: 'Hủy liên kết',
-                                    text: 'Mã QR và liên kết đã gửi sẽ hết hiệu lực.',
-                                    path: `/conversations/${selected.id}/invite`,
-                                    method: 'DELETE',
-                                  });
-                                }}
-                              >
-                                Hủy liên kết hiện tại
-                              </button>
-                            )}
-                            {confirmationAt('qr')}
-                          </figure>
-                        )}
-                      </div>
+                      <GroupQrCard
+                        conversationId={selected.id}
+                        groupName={conversationTitle(selected, directNames)}
+                        memberCount={members.length}
+                        canReset={manager}
+                        onNotice={setNotice}
+                        onError={fail}
+                      />
                     )}
                     {manager && (
                       <div className="invite-panel">
@@ -2284,6 +2315,14 @@ export function Conversations({
                       isBusiness={Boolean(
                         user.isBusiness || user.businessTier === 'pro',
                       )}
+                      onOpenBusiness={
+                        onOpenBusiness
+                          ? () => {
+                              setShowInfo(false);
+                              onOpenBusiness();
+                            }
+                          : undefined
+                      }
                       onSave={(path, body) =>
                         run(async () => {
                           let result: { conversation: Conversation };
@@ -2362,7 +2401,7 @@ export function Conversations({
                                     ? 'Giải tán cộng đồng'
                                     : 'Giải tán nhóm',
                                   text: isCommunity
-                                    ? 'Giải tán cộng đồng này? Mọi thành viên sẽ không còn truy cập được, liên kết mời sẽ bị hủy và suất cộng đồng Business sẽ được hoàn lại cho tài khoản của bạn.'
+                                    ? 'Giải tán cộng đồng này? Mọi thành viên sẽ không còn truy cập được, liên kết mời sẽ bị hủy và hạn mức cộng đồng Business sẽ được khôi phục cho tài khoản của bạn.'
                                     : 'Giải tán nhóm này? Mọi thành viên sẽ không còn truy cập được và liên kết mời cũ sẽ bị hủy.',
                                   path: `/conversations/${selected.id}`,
                                   method: 'DELETE',

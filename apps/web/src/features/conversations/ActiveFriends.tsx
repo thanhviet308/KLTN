@@ -754,13 +754,29 @@ export function ActiveFriends({
       .catch(() => setPlaying(undefined));
   }
   useEffect(() => () => audio.current?.pause(), []);
+  const visibleNotes = [
+    ...(mine ? [mine] : []),
+    ...shown.flatMap((entry) => (entry.note ? [entry.note] : [])),
+  ];
+  const hasTallNote = visibleNotes.some(
+    (item) => Boolean(item.musicTitle) || item.body.trim().length > 14,
+  );
+  const hasActiveNote = visibleNotes.length > 0;
   return (
     <section
       className="active-friends"
       aria-label="Ghi chú và bạn bè đang hoạt động"
     >
       {!loading && !unavailable && (
-        <ul className="active-friends-list notes-list">
+        <ul
+          className={`active-friends-list notes-list${
+            hasTallNote
+              ? ' has-tall-note'
+              : hasActiveNote
+                ? ' has-active-note'
+                : ''
+          }`}
+        >
           <li className="note-person mine">
             <button
               type="button"

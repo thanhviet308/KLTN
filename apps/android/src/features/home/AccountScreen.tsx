@@ -1,4 +1,5 @@
 import { BusinessPanel } from './BusinessPanel';
+import type { BusinessCheckoutSignal } from '@chat/contracts';
 import React, { useState } from 'react';
 import {
   Alert,
@@ -23,6 +24,8 @@ export function AccountScreen({
   onOpenAutoReply,
   onOpenSessions,
   autoReplyEnabled,
+  businessSignal,
+  openBusinessToken,
 }: {
   user: api.User;
   onUser: (user: api.User) => void;
@@ -31,10 +34,12 @@ export function AccountScreen({
   onOpenAutoReply?: () => void;
   onOpenSessions?: () => void;
   autoReplyEnabled?: boolean;
+  businessSignal?: BusinessCheckoutSignal;
+  openBusinessToken?: number;
 }) {
   const [section, setSection] = useState<
     'main' | 'name' | 'password' | 'details' | 'business'
-  >('main');
+  >(() => (openBusinessToken ? 'business' : 'main'));
   const [name, setName] = useState(user.displayName);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -45,6 +50,13 @@ export function AccountScreen({
 
   const isProBusiness = Boolean(user.isBusiness || user.businessTier === 'pro');
   const isLiteBusiness = user.businessTier === 'lite';
+
+  React.useEffect(() => {
+    if (!openBusinessToken) return;
+    setSection('business');
+    setError('');
+    setNotice('');
+  }, [openBusinessToken]);
 
   async function run(work: () => Promise<void>, success: string) {
     if (busy) return;
@@ -451,6 +463,7 @@ export function AccountScreen({
           {section === 'business' ? (
             <BusinessPanel
               user={user}
+              signal={businessSignal}
               onOpenAutoReply={onOpenAutoReply}
               onPaid={tier => {
                 const nextPro = tier === 'pro';
@@ -659,9 +672,7 @@ export function AccountScreen({
               )}
 
               <View style={accStyles.infoBox}>
-                <Text style={accStyles.infoBoxLabel}>
-                  MÃ ĐỊNH DANH TÀI KHOẢN (UUID · GIỮ ĐỂ SAO CHÉP)
-                </Text>
+                <Text style={accStyles.infoBoxLabel}>MÃ TÀI KHOẢN</Text>
                 <Text selectable style={accStyles.infoBoxCode}>
                   {user.id}
                 </Text>

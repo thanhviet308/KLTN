@@ -13,14 +13,14 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = ROOT.parents[1]
 MODEL_PATH = ROOT / "artifacts" / "best_spam_model.joblib"
 METADATA_PATH = ROOT / "artifacts" / "model_metadata.json"
-OUT_TS_PATH = (
+OUT_JSON_PATH = (
     REPO_ROOT
     / "apps"
     / "api"
     / "src"
     / "modules"
     / "messages"
-    / "linear-svm-weights.ts"
+    / "linear-svm-weights.json"
 )
 
 
@@ -63,17 +63,10 @@ def main() -> None:
     compressed = gzip.compress(raw_payload, compresslevel=9, mtime=0)
     b64 = base64.b64encode(compressed).decode("ascii")
 
-    lines = [b64[i : i + 100] for i in range(0, len(b64), 100)]
-    ts_source = (
-        "// Auto-generated from ml/spam_detection/artifacts/best_spam_model.joblib\n"
-        "// Regenerate with: python ml/spam_detection/src/export_ts_model.py\n"
-        "export const LINEAR_SVM_GZIP_BASE64 =\n"
-        + " +\n".join(f"  '{line}'" for line in lines)
-        + ";\n"
-    )
-    OUT_TS_PATH.write_text(ts_source, encoding="utf-8")
+    json_payload = json.dumps({"gzipBase64": b64}, indent=2) + "\n"
+    OUT_JSON_PATH.write_text(json_payload, encoding="utf-8")
     print(
-        f"Exported {n_features} features ({len(compressed) / 1024:.1f} KB gzip) -> {OUT_TS_PATH}"
+        f"Exported {n_features} features ({len(compressed) / 1024:.1f} KB gzip) -> {OUT_JSON_PATH}"
     )
 
 

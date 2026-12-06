@@ -6,10 +6,7 @@ import {
   SlidersHorizontal,
   Shield,
 } from 'lucide-react';
-import {
-  groupInfoSections,
-  type GroupInfoSection,
-} from '../../../../../packages/contracts/src/group-info-sections';
+import { groupInfoSections, type GroupInfoSection } from '@chat/contracts';
 
 const icons = {
   members: Users,

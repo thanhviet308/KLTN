@@ -10,40 +10,47 @@ import {
   tierLabel,
   useBusinessCheckout,
   type BusinessBilling,
+  type BusinessCheckoutSignal,
   type BusinessTier,
-} from '../../../../../packages/contracts/src/use-business-checkout';
+} from '@chat/contracts';
 
 const FREE_PERKS = [
   'Nhóm tối đa 100 thành viên',
   'Gửi tệp tối đa 10 MB',
-  '3 mẫu tin nhắn nhanh (/)',
+  '3 mẫu tin nhắn nhanh',
   '6 nền đoạn chat cơ bản',
 ];
 
 const LITE_PERKS = [
   '1 cộng đồng (tối đa 1.000 người)',
   'Gửi tệp lớn tới 25 MB',
-  '15 mẫu tin nhắn nhanh (/)',
+  '15 mẫu tin nhắn nhanh',
 ];
 
 const PRO_PERKS = [
   '5 cộng đồng (1.000 người / nhóm)',
   'Phản hồi tự động ngoài giờ',
   'Gửi tệp lớn tới 50 MB',
-  '50 mẫu tin nhắn nhanh (/)',
+  '50 mẫu tin nhắn nhanh',
   '3 nền đoạn chat độc quyền',
 ];
 
 export function BusinessPanel({
   user,
+  signal,
   onPaid,
   onOpenAutoReply,
 }: {
   user?: api.User;
+  signal?: BusinessCheckoutSignal;
   onPaid?: (tier: BusinessTier | null) => void;
   onOpenAutoReply?: () => void;
 }) {
-  const checkout = useBusinessCheckout(api.authenticated, api.errorMessage);
+  const checkout = useBusinessCheckout(
+    api.authenticated,
+    api.errorMessage,
+    signal,
+  );
   const { status, order } = checkout;
   const [billing, setBilling] = useState<BusinessBilling>('yearly');
 

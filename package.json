@@ -17,7 +17,6 @@
     "trailingComma": "all"
   },
   "scripts": {
-    "test:call-summary": "npm run build --workspace=@chat/api && node --test apps/api/tests/call-summary.test.cjs apps/web/tests/call-recorder.test.mjs",
     "dev:web": "npm run dev --workspace=@chat/web",
     "dev:desktop": "npm run dev --workspace=@chat/desktop",
     "start:desktop": "npm run start --workspace=@chat/desktop",

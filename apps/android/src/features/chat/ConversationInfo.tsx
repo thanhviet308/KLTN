@@ -1,13 +1,12 @@
 import {
+  GROUP_MEMBER_LIMIT,
   groupInfoSections,
   type GroupInfoSection,
-} from '../../../../../packages/contracts/src/group-info-sections';
-import { GROUP_MEMBER_LIMIT } from '../../../../../packages/contracts/src/group-size';
+} from '@chat/contracts';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Image,
-  Share,
   Pressable,
   ScrollView,
   Text,
@@ -48,6 +47,7 @@ export function ConversationInfo({
   members,
   user,
   onClose,
+  onOpenBusiness,
   onClearHistory,
   onExpired,
   onLeave,
@@ -63,6 +63,7 @@ export function ConversationInfo({
   members: ConversationMember[];
   user: api.User;
   onClose: () => void;
+  onOpenBusiness?: () => void;
   onClearHistory: (clearedAfterSequence: string) => void;
   onExpired: () => void;
   onLeave: () => void;
@@ -72,7 +73,8 @@ export function ConversationInfo({
   onNicknamesChange?: (nicknames: Record<string, string>) => void;
 }) {
   const [openSection, setOpenSection] = useState<GroupInfoSection>();
-  const [qr, setQr] = useState<{ id: string; image: string; url: string }>();
+  const [qr, setQr] = useState<{ id: string; image: string }>();
+  const [qrLoading, setQrLoading] = useState(false);
   const [rename, setRename] = useState(currentTitle);
   const [targetMemberId, setTargetMemberId] = useState(
     members[0]?.id ?? user.id,
@@ -112,6 +114,33 @@ export function ConversationInfo({
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (!isGroup || openSection !== 'invite' || qr?.id === conversation.id)
+      return;
+    let cancelled = false;
+    setQrLoading(true);
+    void api
+      .authenticated<{ image: string }>(
+        `/conversations/${conversation.id}/invite`,
+        {},
+      )
+      .then(res => {
+        if (!cancelled) setQr({ id: conversation.id, image: res.image });
+      })
+      .catch(next => {
+        if (!cancelled) {
+          if (next instanceof api.ApiError && next.status === 401) onExpired();
+          else setError(api.errorMessage(next));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setQrLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [conversation.id, isGroup, onExpired, openSection, qr?.id]);
 
   const activeTargetMember =
     members.find(m => m.id === targetMemberId) ?? members[0];
@@ -316,51 +345,154 @@ export function ConversationInfo({
     invite: () => (
       <>
         {isGroup && (
-          <View style={styles.infoCard}>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={() =>
-                void run(
-                  async () => {
-                    const { image, url } = await api.authenticated<{
-                      url: string;
-                      image: string;
-                    }>(`/conversations/${conversation.id}/invite`, {});
-                    setQr({ id: conversation.id, image, url });
-                  },
-                  '',
-                  false,
-                )
-              }
+          <View
+            style={[
+              styles.infoCard,
+              {
+                alignItems: 'center',
+                paddingVertical: 18,
+                paddingHorizontal: 16,
+                backgroundColor: '#fdf8f1',
+                borderColor: '#e7d4c0',
+              },
+            ]}
+          >
+            <View
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 24,
+                backgroundColor: '#efd9c1',
+                borderWidth: 2.5,
+                borderColor: '#fffdf9',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: 6,
+              }}
             >
-              <Text style={styles.infoSectionTitle}>
-                Mã QR, link tham gia nhóm
+              <Text
+                style={{ fontSize: 19, fontWeight: '800', color: '#7c3a19' }}
+              >
+                {Array.from(currentTitle.trim())[0]?.toUpperCase() ?? 'N'}
               </Text>
-            </Pressable>
-            {qr?.id === conversation.id && (
-              <>
-                <Image
-                  accessibilityLabel="Mã QR mời vào nhóm"
-                  source={{ uri: qr.image }}
-                  style={{ width: 220, height: 220, alignSelf: 'center' }}
-                />
-                <Text>Quét mã hoặc mở liên kết để tham gia nhóm.</Text>
-                <Text selectable>{qr.url}</Text>
+            </View>
+            <Text
+              numberOfLines={2}
+              style={{
+                fontSize: 15.5,
+                fontWeight: '700',
+                color: '#2d1e14',
+                textAlign: 'center',
+              }}
+            >
+              {currentTitle}
+            </Text>
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: '600',
+                color: '#856f5d',
+                marginTop: 2,
+                marginBottom: 12,
+              }}
+            >
+              Nhóm PingPong · {members.length} thành viên
+            </Text>
+
+            <View
+              style={{
+                width: 224,
+                height: 224,
+                borderRadius: 18,
+                backgroundColor: '#ffffff',
+                borderWidth: 1,
+                borderColor: '#ede0d1',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {qrLoading ? (
+                <Text style={{ fontSize: 12.5, color: '#8c7563' }}>
+                  Đang tạo mã QR…
+                </Text>
+              ) : qr?.id === conversation.id ? (
+                <View
+                  style={{ alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Image
+                    accessibilityLabel="Mã QR mời vào nhóm"
+                    source={{ uri: qr.image }}
+                    style={{ width: 196, height: 196 }}
+                  />
+                  <View
+                    style={{
+                      position: 'absolute',
+                      width: 34,
+                      height: 34,
+                      borderRadius: 10,
+                      backgroundColor: '#b75020',
+                      borderWidth: 3,
+                      borderColor: '#ffffff',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: '#ffffff',
+                        fontSize: 16,
+                        fontWeight: '800',
+                      }}
+                    >
+                      P
+                    </Text>
+                  </View>
+                </View>
+              ) : (
                 <Pressable
                   accessibilityRole="button"
+                  disabled={busy}
                   onPress={() =>
                     void run(
                       async () => {
-                        await Share.share({ message: qr.url });
+                        const res = await api.authenticated<{ image: string }>(
+                          `/conversations/${conversation.id}/invite`,
+                          {},
+                        );
+                        setQr({ id: conversation.id, image: res.image });
                       },
                       '',
                       false,
                     )
                   }
+                  style={styles.smallSecondary}
                 >
-                  <Text>Chia sẻ liên kết</Text>
+                  <Text style={styles.smallSecondaryText}>Tải mã QR</Text>
                 </Pressable>
+              )}
+            </View>
+
+            <Text
+              style={{
+                fontSize: 12,
+                color: '#786352',
+                marginTop: 10,
+                textAlign: 'center',
+              }}
+            >
+              Quét mã QR để tham gia nhóm trên PingPong
+            </Text>
+
+            {qr?.id === conversation.id && (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  justifyContent: 'center',
+                  gap: 8,
+                  marginTop: 12,
+                }}
+              >
                 <Pressable
                   accessibilityRole="button"
                   disabled={busy}
@@ -388,21 +520,23 @@ export function ConversationInfo({
                       false,
                     )
                   }
+                  style={styles.smallPrimary}
                 >
-                  <Text>Tải mã QR</Text>
+                  <Text style={styles.smallPrimaryText}>Lưu mã QR</Text>
                 </Pressable>
-                {owner && (
+                {manager && (
                   <Pressable
                     accessibilityRole="button"
                     disabled={busy}
                     onPress={() =>
                       Alert.alert(
-                        'Hủy liên kết hiện tại?',
-                        'Mã QR và liên kết đã gửi sẽ hết hiệu lực.',
+                        'Đổi mã QR nhóm mới?',
+                        'Ảnh mã QR cũ đã chia sẻ trước đó sẽ không còn hiệu lực.',
                         [
-                          { text: 'Quay lại', style: 'cancel' },
+                          { text: 'Hủy', style: 'cancel' },
                           {
-                            text: 'Hủy liên kết',
+                            text: 'Đổi mã QR',
+                            style: 'destructive',
                             onPress: () =>
                               void run(
                                 async () => {
@@ -411,20 +545,30 @@ export function ConversationInfo({
                                     undefined,
                                     'DELETE',
                                   );
-                                  setQr(undefined);
+                                  const fresh = await api.authenticated<{
+                                    image: string;
+                                  }>(
+                                    `/conversations/${conversation.id}/invite`,
+                                    {},
+                                  );
+                                  setQr({
+                                    id: conversation.id,
+                                    image: fresh.image,
+                                  });
                                 },
-                                'Đã hủy liên kết cũ.',
+                                'Đã đổi mã QR nhóm mới.',
                                 false,
                               ),
                           },
                         ],
                       )
                     }
+                    style={styles.smallSecondary}
                   >
-                    <Text>Hủy liên kết hiện tại</Text>
+                    <Text style={styles.smallSecondaryText}>Đổi mã QR</Text>
                   </Pressable>
                 )}
-              </>
+              </View>
             )}
           </View>
         )}
@@ -690,9 +834,26 @@ export function ConversationInfo({
                   disabled={busy}
                   onPress={() => {
                     if (locked) {
-                      setError(
-                        'Nền đoạn chat này là đặc quyền của gói Business Pro.',
-                      );
+                      if (onOpenBusiness) {
+                        Alert.alert(
+                          'Đặc quyền Business Pro',
+                          'Nền đoạn chat này dành riêng cho tài khoản PingPong Business Pro.',
+                          [
+                            { text: 'Đóng', style: 'cancel' },
+                            {
+                              text: 'Xem gói Business',
+                              onPress: () => {
+                                onClose();
+                                onOpenBusiness();
+                              },
+                            },
+                          ],
+                        );
+                      } else {
+                        setError(
+                          'Nền đoạn chat này là đặc quyền của gói Business Pro.',
+                        );
+                      }
                       return;
                     }
                     void run(
@@ -741,43 +902,101 @@ export function ConversationInfo({
           </View>
         </View>
         {owner &&
-          Boolean(user.isBusiness || user.businessTier) &&
-          capacity === GROUP_MEMBER_LIMIT && (
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              style={styles.infoCard}
-              onPress={() =>
-                Alert.alert(
-                  'Nâng cấp lên cộng đồng?',
-                  'Dùng suất Business cho cộng đồng này (tối đa 1.000 người).',
-                  [
-                    { text: 'Hủy', style: 'cancel' },
-                    {
-                      text: 'Nâng cấp',
-                      onPress: () =>
-                        void run(async () => {
-                          const { conversation: updated } =
-                            await api.authenticated<{
-                              conversation: api.Conversation;
-                            }>(
-                              `/conversations/${conversation.id}/community`,
-                              {},
-                            );
-                          setCapacity(
-                            updated.memberLimit ?? GROUP_MEMBER_LIMIT,
-                          );
-                        }, 'Đã nâng cấp lên cộng đồng.'),
-                    },
-                  ],
-                )
-              }
-            >
-              <Text style={styles.infoSectionTitle}>
-                Nâng cấp lên cộng đồng
-              </Text>
-            </Pressable>
-          )}
+          capacity === GROUP_MEMBER_LIMIT &&
+          (() => {
+            const hasBusiness = Boolean(user.isBusiness || user.businessTier);
+            return (
+              <View
+                style={[
+                  styles.infoCard,
+                  {
+                    backgroundColor: '#fffaf2',
+                    borderColor: '#e7cfa8',
+                    gap: 8,
+                  },
+                ]}
+              >
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <Text style={styles.infoSectionTitle}>
+                    Nâng cấp lên Cộng đồng
+                  </Text>
+                  {!hasBusiness && (
+                    <View
+                      style={{
+                        paddingHorizontal: 8,
+                        paddingVertical: 2,
+                        borderRadius: 999,
+                        backgroundColor: '#f3dcb0',
+                        borderWidth: 1,
+                        borderColor: '#d9ab5d',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: '800',
+                          color: '#6b3908',
+                        }}
+                      >
+                        Business
+                      </Text>
+                    </View>
+                  )}
+                </View>
+                <Text style={{ fontSize: 12.5, color: '#755b43' }}>
+                  {hasBusiness
+                    ? 'Mở rộng giới hạn nhóm lên tới 1.000 thành viên với đặc quyền PingPong Business.'
+                    : 'Đăng ký PingPong Business để mở rộng giới hạn nhóm từ 100 lên tới 1.000 thành viên.'}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  style={[styles.smallPrimary, { alignSelf: 'flex-start' }]}
+                  onPress={() => {
+                    if (!hasBusiness) {
+                      onClose();
+                      onOpenBusiness?.();
+                      return;
+                    }
+                    Alert.alert(
+                      'Nâng cấp lên Cộng đồng?',
+                      'Kích hoạt chế độ Cộng đồng (tối đa 1.000 thành viên) cho nhóm này theo hạn mức gói Business của bạn?',
+                      [
+                        { text: 'Hủy', style: 'cancel' },
+                        {
+                          text: 'Nâng cấp',
+                          onPress: () =>
+                            void run(async () => {
+                              const { conversation: updated } =
+                                await api.authenticated<{
+                                  conversation: api.Conversation;
+                                }>(
+                                  `/conversations/${conversation.id}/community`,
+                                  {},
+                                );
+                              setCapacity(
+                                updated.memberLimit ?? GROUP_MEMBER_LIMIT,
+                              );
+                            }, 'Đã nâng cấp lên cộng đồng.'),
+                        },
+                      ],
+                    );
+                  }}
+                >
+                  <Text style={styles.smallPrimaryText}>
+                    {hasBusiness ? 'Nâng cấp' : 'Xem gói Business'}
+                  </Text>
+                </Pressable>
+              </View>
+            );
+          })()}
       </>
     ),
     privacy: () => (
@@ -841,7 +1060,7 @@ export function ConversationInfo({
               Alert.alert(
                 isCommunity ? 'Giải tán cộng đồng?' : 'Giải tán nhóm?',
                 isCommunity
-                  ? 'Mọi thành viên sẽ không còn truy cập được, liên kết mời sẽ bị hủy và suất cộng đồng Business sẽ được hoàn lại.'
+                  ? 'Mọi thành viên sẽ không còn truy cập được, liên kết mời sẽ bị hủy và hạn mức cộng đồng Business sẽ được khôi phục.'
                   : 'Mọi thành viên sẽ không còn truy cập được và liên kết mời cũ sẽ bị hủy.',
                 [
                   { text: 'Hủy', style: 'cancel' },

@@ -8,7 +8,7 @@ export default tseslint.config(
       '**/release/**',
       '**/node_modules/**',
       '**/coverage/**',
-      'apps/api/src/modules/messages/linear-svm-weights.ts',
+      'apps/api/src/modules/messages/linear-svm-weights.json',
     ],
   },
   js.configs.recommended,

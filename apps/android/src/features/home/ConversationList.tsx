@@ -1,4 +1,4 @@
-import { GROUP_MEMBER_LIMIT } from '../../../../../packages/contracts/src/group-size';
+import { GROUP_MEMBER_LIMIT } from '@chat/contracts';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -1344,11 +1344,12 @@ export function ConversationList({
               {item.direction !== 'outgoing' && item.risk?.suspicious && (
                 <View
                   style={{
+                    alignSelf: 'flex-start',
                     marginTop: 6,
                     marginBottom: 4,
-                    paddingHorizontal: 10,
-                    paddingVertical: 7,
-                    borderRadius: 10,
+                    paddingHorizontal: 9,
+                    paddingVertical: 3,
+                    borderRadius: 999,
                     backgroundColor: '#fff1ee',
                     borderWidth: 1,
                     borderColor: '#ebb9ae',
@@ -1356,22 +1357,14 @@ export function ConversationList({
                 >
                   <Text
                     style={{
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: '700',
                       color: '#9c2216',
                     }}
                   >
-                    ⚠ Lá chắn AI:{' '}
-                    {item.risk.categoryLabel ?? 'Có dấu hiệu đáng ngờ'} (
-                    {Math.round(item.risk.score * 100)}%)
+                    ⚠ Cảnh báo AI ·{' '}
+                    {item.risk.categoryLabel ?? 'Có dấu hiệu đáng ngờ'}
                   </Text>
-                  {!!item.risk.reasons?.[0] && (
-                    <Text
-                      style={{ fontSize: 11.5, color: '#7a2f26', marginTop: 2 }}
-                    >
-                      {item.risk.reasons[0]}
-                    </Text>
-                  )}
                 </View>
               )}
               <View style={styles.requestActions}>

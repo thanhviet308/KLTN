@@ -15,6 +15,7 @@ const config = {
     extraNodeModules: {
       react: path.resolve(__dirname, 'node_modules/react'),
       'react-native': path.resolve(workspaceRoot, 'node_modules/react-native'),
+      '@chat/contracts': path.resolve(workspaceRoot, 'packages/contracts'),
     },
     nodeModulesPaths: [
       path.resolve(__dirname, 'node_modules'),

@@ -157,6 +157,7 @@ function SignedInShell({
   onUser: (user: api.User) => void;
 }) {
   const presence = usePresence(user.id, onExpired);
+  const [openBusinessToken, setOpenBusinessToken] = useState(0);
   return (
     <CallProvider user={user} onExpired={onExpired}>
       <View
@@ -169,6 +170,7 @@ function SignedInShell({
           active={!conversation}
           presence={presence}
           user={user}
+          openBusinessToken={openBusinessToken}
           onUser={onUser}
           onOpen={onOpen}
           onPreload={onPreload}
@@ -184,6 +186,10 @@ function SignedInShell({
           presence={presence}
           user={user}
           onBack={onBack}
+          onOpenBusiness={() => {
+            onBack();
+            setOpenBusinessToken(v => v + 1);
+          }}
           onExpired={onExpired}
         />
       )}

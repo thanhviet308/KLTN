@@ -21,6 +21,27 @@ export interface ChatEvent {
   payload: unknown;
 }
 
+export interface BusinessUpdatedPayload {
+  userId: string;
+  tier: 'lite' | 'pro' | null;
+  isBusiness: boolean;
+  orderCode?: string;
+  planId?: string;
+}
+
+export interface AdminRealtimePayload {
+  scope: 'business' | 'reports';
+  action:
+    | 'order_created'
+    | 'order_paid'
+    | 'report_created'
+    | 'report_evidence'
+    | 'report_reviewed';
+  orderCode?: string;
+  planId?: string;
+  reportId?: string;
+}
+
 @Injectable()
 export class RealtimeEvents {
   private readonly logger = new Logger(RealtimeEvents.name);
@@ -31,6 +52,8 @@ export class RealtimeEvents {
     userB: string,
     status: 'accepted' | 'removed' | 'request_updated',
   ) => void;
+  private businessListener?: (payload: BusinessUpdatedPayload) => void;
+  private adminListener?: (payload: AdminRealtimePayload) => void;
   onAccessChange(listener: (userId: string, status?: string) => void) {
     this.accessListener = listener;
   }
@@ -57,6 +80,26 @@ export class RealtimeEvents {
       this.logger.error({ code: 'REALTIME_DELIVERY_FAILED' });
     }
   }
+  onBusinessChange(listener: (payload: BusinessUpdatedPayload) => void) {
+    this.businessListener = listener;
+  }
+  businessChanged(payload: BusinessUpdatedPayload) {
+    try {
+      this.businessListener?.(payload);
+    } catch {
+      this.logger.error({ code: 'REALTIME_DELIVERY_FAILED' });
+    }
+  }
+  onAdminEvent(listener: (payload: AdminRealtimePayload) => void) {
+    this.adminListener = listener;
+  }
+  adminChanged(payload: AdminRealtimePayload) {
+    try {
+      this.adminListener?.(payload);
+    } catch {
+      this.logger.error({ code: 'REALTIME_DELIVERY_FAILED' });
+    }
+  }
 
   listen(listener: (event: ChatEvent) => void) {
     this.listener = listener;
@@ -66,6 +109,8 @@ export class RealtimeEvents {
     this.listener = undefined;
     this.accessListener = undefined;
     this.friendshipListener = undefined;
+    this.businessListener = undefined;
+    this.adminListener = undefined;
   }
 
   // Call only after commit. A delivery failure must not undo a durable write.

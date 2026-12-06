@@ -1,7 +1,13 @@
 import { normalizeNameSearch } from '../../lib/normalize-name-search';
 import { PinnedMessages } from './PinnedMessages';
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { FileText, X } from 'lucide-react';
+import {
+  ChevronDown,
+  FileText,
+  ShieldAlert,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { type Socket } from 'socket.io-client';
 import * as api from '../../lib/api';
 import { acquireChatSocket } from '../../lib/realtime';
@@ -15,13 +21,13 @@ import {
   prepareChatUploadFile,
 } from './image-upload';
 import { MessageBubble, type Translation } from './MessageBubble';
-import type { CallSummaryState } from './CallSummaryNote';
+import { shortScamRiskLabel } from './SpamWarning';
 import { EmojiPicker } from './EmojiPicker';
 import { QuickRepliesManager, useQuickReplies } from './QuickReplies';
 import {
   maxFileMbForTier,
   quickReplyLimitForTier,
-} from '../../../../../packages/contracts/src/use-business-checkout';
+} from '@chat/contracts/business-rules';
 import { PendingMessage } from './PendingMessage';
 import { ReceiptPanel } from './ReceiptPanel';
 import { ReplyPreview } from './ReplyPreview';
@@ -63,7 +69,6 @@ import {
 import type { Peer } from '../../lib/types';
 import type { ConversationMessageRequest } from '../conversations/types';
 import { ReportButton } from '../reports/ReportDialog';
-import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { GAME_INFO, type CaroSession } from '../games/game-rules';
 
 const CaroGame = lazy(() =>
@@ -257,76 +262,17 @@ export function Chat({
   const [voiceTranscripts, setVoiceTranscripts] = useState<
     Record<string, VoiceTranscriptState>
   >({});
-  const [callSummaries, setCallSummaries] = useState<
-    Record<string, CallSummaryState>
-  >({});
+  const [riskDetailsOpen, setRiskDetailsOpen] = useState(false);
   const voiceConversation = useRef(conversationId);
   voiceConversation.current = conversationId;
   const voicePending = useRef(new Set<string>());
-  const callSummaryPending = useRef(new Set<string>());
   useEffect(() => {
     setAi(undefined);
     setTranslations({});
     setVoiceTranscripts({});
-    setCallSummaries({});
+    setRiskDetailsOpen(false);
     voicePending.current.clear();
-    callSummaryPending.current.clear();
   }, [conversationId]);
-  async function summarizeCallMessage(target: Message) {
-    const callId = target.content?.callId;
-    if (
-      target.type !== 'call' ||
-      target.deletedAt ||
-      !callId ||
-      !target.content?.summaryAvailable
-    )
-      return;
-    if (callSummaryPending.current.has(target.id)) return;
-    callSummaryPending.current.add(target.id);
-    const activeConversation = conversationId;
-    setCallSummaries((previous) => ({
-      ...previous,
-      [target.id]: {
-        ...previous[target.id],
-        loading: true,
-        error: undefined,
-      },
-    }));
-    try {
-      const response = await api.authenticated<{
-        callId: string;
-        result: { summary: string; decisions: string[]; tasks: string[] };
-      }>(`/calls/${callId}/summary`, {}, 'POST', 50000);
-      if (!alive.current || voiceConversation.current !== activeConversation)
-        return;
-      setCallSummaries((previous) => ({
-        ...previous,
-        [target.id]: {
-          loading: false,
-          summary: response.result.summary,
-          decisions: response.result.decisions,
-          tasks: response.result.tasks,
-        },
-      }));
-    } catch (e) {
-      if (!alive.current || voiceConversation.current !== activeConversation)
-        return;
-      if (e instanceof api.ApiError && e.status === 401) {
-        onExpired();
-        return;
-      }
-      setCallSummaries((previous) => ({
-        ...previous,
-        [target.id]: {
-          ...previous[target.id],
-          loading: false,
-          error: api.errorMessage(e),
-        },
-      }));
-    } finally {
-      callSummaryPending.current.delete(target.id);
-    }
-  }
   async function transcribeVoice(
     target: Message,
     options?: VoiceTranscribeOptions,
@@ -899,7 +845,6 @@ export function Chat({
       setReplyTo(undefined);
       setTranslations({});
       setVoiceTranscripts({});
-      setCallSummaries({});
       setReceipts({});
       unreadCount.current = 0;
       clearConversationHistoryCache(draftKey);
@@ -1739,15 +1684,6 @@ export function Chat({
                   setBody(reply);
                   composer.current?.focus();
                 }}
-                callSummary={callSummaries[message.id]}
-                onSummarizeCall={() => void summarizeCallMessage(message)}
-                onHideCallSummary={() =>
-                  setCallSummaries((previous) => {
-                    const rest = { ...previous };
-                    delete rest[message.id];
-                    return rest;
-                  })
-                }
                 onOpenReceipts={() => void viewReceipts(message.id)}
                 currentGame={currentGame}
                 onOpenGame={() => setGameOpen(true)}
@@ -1800,81 +1736,111 @@ export function Chat({
           role="region"
           aria-label="Tùy chọn tin nhắn chờ"
         >
-          <div className="chat-request-banner-copy">
-            <strong>{directPeerName} muốn gửi tin nhắn cho bạn</strong>
-            <p>
-              Hai bạn chưa kết bạn trên PingPong. Chấp nhận hoặc trả lời trực
-              tiếp bên dưới để chuyển đoạn chat về mục <strong>Tất cả</strong>.
-              Họ sẽ không biết bạn đã xem cho đến khi bạn phản hồi.
-            </p>
-            {incomingStrangerRisk ? (
-              <div className="chat-request-ai-shield is-risky" role="alert">
-                <ShieldAlert size={18} aria-hidden="true" />
-                <div>
-                  <strong>
-                    Lá chắn AI cảnh báo:{' '}
-                    {incomingStrangerRisk.categoryLabel ??
-                      'Tin nhắn từ người lạ có dấu hiệu rủi ro'}{' '}
+          <div className="chat-request-banner-top">
+            <div className="chat-request-banner-copy">
+              <div className="chat-request-head">
+                <strong>{directPeerName} muốn gửi tin nhắn cho bạn</strong>
+                {incomingStrangerRisk ? (
+                  <button
+                    type="button"
+                    className="chat-request-ai-pill is-risky"
+                    aria-expanded={riskDetailsOpen}
+                    onClick={() => setRiskDetailsOpen((prev) => !prev)}
+                  >
+                    <ShieldAlert size={13} aria-hidden="true" />
                     <span>
-                      ({Math.round(incomingStrangerRisk.score * 100)}% rủi ro)
+                      Cảnh báo AI · {shortScamRiskLabel(incomingStrangerRisk)}
                     </span>
-                  </strong>
-                  {incomingStrangerRisk.reasons &&
-                    incomingStrangerRisk.reasons.length > 0 && (
-                      <ul>
-                        {incomingStrangerRisk.reasons.map((reason) => (
-                          <li key={reason}>{reason}</li>
-                        ))}
-                      </ul>
-                    )}
-                  <small>
-                    {incomingStrangerRisk.safetyTip ??
-                      'Không cung cấp mã OTP, mật khẩu hoặc chuyển khoản khi chưa xác minh trực tiếp.'}
-                  </small>
-                </div>
+                    <span className="chat-request-ai-pill-more">
+                      {riskDetailsOpen ? 'Ẩn' : 'Xem thêm'}
+                      <ChevronDown
+                        size={12}
+                        className={`chat-request-ai-chevron${riskDetailsOpen ? ' is-open' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </button>
+                ) : (
+                  <span
+                    className="chat-request-ai-pill"
+                    role="status"
+                    title="Lá chắn AI: Chưa phát hiện liên kết giả mạo hay mẫu lừa đảo phổ biến. Vẫn lưu ý xác minh trước khi giao dịch tài chính với người lạ."
+                  >
+                    <ShieldCheck size={13} aria-hidden="true" />
+                    <span>Lá chắn AI · An toàn</span>
+                  </span>
+                )}
               </div>
-            ) : (
-              <div className="chat-request-ai-shield is-safe" role="status">
-                <ShieldCheck size={16} aria-hidden="true" />
-                <span>
-                  <strong>Lá chắn AI:</strong> Chưa phát hiện liên kết giả mạo
-                  hay mẫu lừa đảo phổ biến. Vẫn lưu ý xác minh trước khi giao
-                  dịch tài chính với người lạ.
-                </span>
+              <p>
+                Chưa kết bạn · Chấp nhận hoặc trả lời để chuyển về{' '}
+                <strong>Tất cả</strong> (họ chưa biết bạn đã xem).
+              </p>
+            </div>
+            <div className="chat-request-banner-actions">
+              {onAcceptMessageRequest && (
+                <button
+                  type="button"
+                  className="secondary accept"
+                  disabled={requestActionBusy}
+                  onClick={onAcceptMessageRequest}
+                >
+                  Chấp nhận
+                </button>
+              )}
+              {onRejectMessageRequest && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={requestActionBusy}
+                  onClick={onRejectMessageRequest}
+                  title="Xóa tin nhắn chờ này"
+                >
+                  Xóa
+                </button>
+              )}
+              {directPeer && (
+                <ReportButton
+                  compact
+                  target={{
+                    targetType: 'user',
+                    targetId: directPeer.id,
+                    label: `Báo cáo tài khoản ${directPeerName}`,
+                  }}
+                />
+              )}
+            </div>
+          </div>
+          {incomingStrangerRisk && riskDetailsOpen && (
+            <div
+              className="chat-request-ai-shield is-risky"
+              role="region"
+              aria-label="Chi tiết cảnh báo AI"
+            >
+              <ShieldAlert size={16} aria-hidden="true" />
+              <div>
+                <strong>
+                  Lá chắn AI:{' '}
+                  {incomingStrangerRisk.categoryLabel ??
+                    'Tin nhắn từ người lạ có dấu hiệu rủi ro'}{' '}
+                  <span>
+                    ({Math.round(incomingStrangerRisk.score * 100)}% rủi ro)
+                  </span>
+                </strong>
+                {incomingStrangerRisk.reasons &&
+                  incomingStrangerRisk.reasons.length > 0 && (
+                    <ul>
+                      {incomingStrangerRisk.reasons.map((reason) => (
+                        <li key={reason}>{reason}</li>
+                      ))}
+                    </ul>
+                  )}
+                <small>
+                  {incomingStrangerRisk.safetyTip ??
+                    'Không cung cấp mã OTP, mật khẩu hoặc chuyển khoản khi chưa xác minh trực tiếp.'}
+                </small>
               </div>
-            )}
-          </div>
-          <div className="chat-request-banner-actions">
-            {onAcceptMessageRequest && (
-              <button
-                type="button"
-                className="secondary accept"
-                disabled={requestActionBusy}
-                onClick={onAcceptMessageRequest}
-              >
-                Chấp nhận
-              </button>
-            )}
-            {onRejectMessageRequest && (
-              <button
-                type="button"
-                className="secondary"
-                disabled={requestActionBusy}
-                onClick={onRejectMessageRequest}
-              >
-                Xóa tin nhắn chờ
-              </button>
-            )}
-            {directPeer && (
-              <ReportButton
-                target={{
-                  targetType: 'user',
-                  targetId: directPeer.id,
-                  label: `Báo cáo tài khoản ${directPeerName}`,
-                }}
-              />
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
       {replyTo && (
@@ -2002,9 +1968,7 @@ export function Chat({
             role="listbox"
             aria-label="Gợi ý tin nhắn nhanh"
           >
-            <div className="mention-suggestions-header">
-              Tin nhắn nhanh (/phím tắt · nhấn Enter để chèn)
-            </div>
+            <div className="mention-suggestions-header">Tin nhắn nhanh</div>
             {slashCandidates.map((item, index) => {
               const activeOption = index === activeSlashIndex;
               return (
@@ -2040,7 +2004,7 @@ export function Chat({
             aria-label="Nội dung tin nhắn"
             placeholder={
               stagedFiles.length > 0
-                ? 'Thêm lời nhắn hoặc nhấn Enter để gửi…'
+                ? 'Thêm lời nhắn đính kèm…'
                 : 'Nhập tin nhắn…'
             }
             value={body}

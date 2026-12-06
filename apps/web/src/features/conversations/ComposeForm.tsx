@@ -1,4 +1,4 @@
-import { GROUP_MEMBER_LIMIT } from '../../../../../packages/contracts/src/group-size';
+import { GROUP_MEMBER_LIMIT } from '@chat/contracts';
 import { useEffect, useState } from 'react';
 import { Check, Users, X } from 'lucide-react';
 import * as api from '../../lib/api';

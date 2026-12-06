@@ -457,8 +457,8 @@ export function AdminAuditCompliance({
         >
           <input
             value={actorId}
-            placeholder="Actor UUID…"
-            aria-label="Lọc theo Actor ID"
+            placeholder="Mã người thực hiện…"
+            aria-label="Lọc theo mã người thực hiện"
             onChange={(e) => setActorId(e.target.value)}
           />
           <select
@@ -467,23 +467,23 @@ export function AdminAuditCompliance({
             onChange={(e) => setTargetType(e.target.value)}
           >
             <option value="">Tất cả đối tượng</option>
-            <option value="user">Người dùng (user)</option>
-            <option value="report">Báo cáo (report)</option>
-            <option value="message">Tin nhắn (message)</option>
-            <option value="attachment">Tệp đính kèm (attachment)</option>
-            <option value="call">Cuộc gọi (call)</option>
-            <option value="conversation">Hội thoại (conversation)</option>
+            <option value="user">Người dùng</option>
+            <option value="report">Báo cáo</option>
+            <option value="message">Tin nhắn</option>
+            <option value="attachment">Tệp đính kèm</option>
+            <option value="call">Cuộc gọi</option>
+            <option value="conversation">Hội thoại</option>
           </select>
           <input
             value={targetId}
-            placeholder="Target UUID…"
-            aria-label="Lọc theo Target ID"
+            placeholder="Mã đối tượng…"
+            aria-label="Lọc theo mã đối tượng"
             onChange={(e) => setTargetId(e.target.value)}
           />
           <input
             value={action}
-            placeholder="Hành động (vd: user.blocked, report.resolved)…"
-            aria-label="Lọc theo tên action"
+            placeholder="Loại thao tác…"
+            aria-label="Lọc theo loại thao tác"
             onChange={(e) => setAction(e.target.value)}
           />
           <input

@@ -18,8 +18,7 @@ import {
 } from './CallStageView';
 import { startIncomingCallRingtone } from '../../lib/notification-sounds';
 import type { Peer } from '../../lib/types';
-import { clearAiCache, resolveAiEnabled } from '../ai/ai-model';
-import { CallRecorder } from './call-recorder';
+import { clearAiCache } from '../ai/ai-model';
 import { WebRtcRoom, type WebRtcMediaConfig } from './webrtc-room';
 
 api.onSessionClear(clearAiCache);
@@ -28,8 +27,6 @@ type CallStatus =
   'ringing' | 'active' | 'ended' | 'rejected' | 'missed' | 'cancelled';
 
 interface Call {
-  summaryEnabled?: boolean;
-  summaryRecorderId?: string | null;
   id: string;
   conversationId: string;
   initiatorId: string;
@@ -63,12 +60,6 @@ const terminal = new Set<CallStatus>([
 ]);
 
 const CHROME_IDLE_HIDE_MS = 3600;
-
-function canBrowserRecordCalls() {
-  return (
-    typeof MediaRecorder !== 'undefined' && typeof AudioContext !== 'undefined'
-  );
-}
 
 function isLikelyMobileDevice() {
   if (typeof navigator === 'undefined') return false;
@@ -177,39 +168,8 @@ export function CallExperience({
   const conversationMetaRef = useRef(conversationMeta);
   conversationMetaRef.current = conversationMeta;
 
-  const recorderRef = useRef<
-    { callId: string; recorder: CallRecorder } | undefined
-  >(undefined);
-  const recordings = useRef(new Map<string, Promise<Blob>>());
-  const recorderFailed = useRef(new Set<string>());
-  const submitted = useRef(new Set<string>());
-  const [summaryStatus, setSummaryStatus] = useState('');
-  const [summaryRetry, setSummaryRetry] = useState<{
-    callId: string;
-    audio: Blob;
-  }>();
-
   const fullscreenSupported =
     typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
-
-  const submitRecording = useCallback(async (callId: string, audio: Blob) => {
-    setSummaryRetry(undefined);
-    if (!audio.size) return;
-    try {
-      await api.uploadCallRecording(callId, audio);
-      setSummaryStatus('');
-    } catch (failure) {
-      const nonRetryable =
-        failure instanceof api.ApiError &&
-        [400, 403, 404, 409, 413, 415].includes(failure.status);
-      setSummaryStatus(
-        `Chưa lưu được ghi âm để tóm tắt cuộc gọi. ${failure instanceof api.ApiError ? api.errorMessage(failure) : 'Kiểm tra kết nối và thử lại.'}`,
-      );
-      if (!nonRetryable) {
-        setSummaryRetry({ callId, audio });
-      }
-    }
-  }, []);
 
   useEffect(() => {
     if (!call || terminal.has(call.status)) {
@@ -273,13 +233,6 @@ export function CallExperience({
     ) {
       await document.exitFullscreen().catch(() => {});
     }
-    const recording = recorderRef.current;
-    recorderRef.current = undefined;
-    if (recording) {
-      const audio = recording.recorder.stop();
-      recordings.current.set(recording.callId, audio);
-      void audio.catch(() => {});
-    }
     const activeRoom = roomRef.current;
     roomRef.current = undefined;
     const releaseSocket = roomSocketReleaseRef.current;
@@ -293,56 +246,13 @@ export function CallExperience({
   }, []);
 
   useEffect(() => {
-    const recorderUserId =
-      call?.summaryRecorderId ??
-      (call?.summaryEnabled ? call.initiatorId : undefined);
-    if (
-      !room ||
-      call?.status !== 'active' ||
-      !call.summaryEnabled ||
-      recorderUserId !== user.id ||
-      recorderRef.current
-    )
-      return;
-    if (recordings.current.has(call.id) || recorderFailed.current.has(call.id))
-      return;
-    try {
-      recorderRef.current = {
-        callId: call.id,
-        recorder: new CallRecorder(room, setError),
-      };
-    } catch {
-      recorderFailed.current.add(call.id);
-      setError(
-        'Trình duyệt không hỗ trợ thu âm; cuộc gọi này sẽ không có bản tóm tắt.',
-      );
-    }
-  }, [room, call, user.id]);
-
-  useEffect(() => {
     if (!call || !terminal.has(call.status)) return;
-    void closeMedia().then(async () => {
-      const audio = recordings.current.get(call.id);
-      if (!audio || submitted.current.has(call.id)) return;
-      submitted.current.add(call.id);
-      recordings.current.delete(call.id);
-      if (call.status !== 'ended') return;
-      try {
-        await submitRecording(call.id, await audio);
-      } catch (failure) {
-        setError(
-          failure instanceof Error
-            ? failure.message
-            : 'Không thể thu âm cuộc gọi.',
-        );
-      }
-    });
-  }, [call, closeMedia, submitRecording]);
+    void closeMedia();
+  }, [call, closeMedia]);
 
   useEffect(
     () => () => {
       if (chromeTimerRef.current) window.clearTimeout(chromeTimerRef.current);
-      void recorderRef.current?.recorder.stop().catch(() => {});
       void roomRef.current?.disconnect();
       roomSocketReleaseRef.current?.();
       roomSocketReleaseRef.current = undefined;
@@ -388,7 +298,6 @@ export function CallExperience({
 
       const syncTracks = () => {
         if (roomRef.current !== mediaRoom) return;
-        recorderRef.current?.recorder.sync();
 
         const values: MediaTrackItem[] = [];
         const localAudioMuted = !mediaRoom.isAudioEnabled;
@@ -466,9 +375,6 @@ export function CallExperience({
           },
           onDisconnected: () => {
             if (roomRef.current === mediaRoom) {
-              recorderRef.current?.recorder.invalidate(
-                'Kết nối cuộc gọi bị ngắt; không tạo bản tóm tắt thiếu nội dung.',
-              );
               roomRef.current = undefined;
             }
             setTracks([]);
@@ -570,16 +476,10 @@ export function CallExperience({
       }
       setBusy(true);
       setError('');
-      setSummaryStatus('');
-      setSummaryRetry(undefined);
       try {
-        const aiEnabled = await resolveAiEnabled(() =>
-          api.authenticated<{ enabled: boolean }>('/ai/status'),
-        ).catch(() => false);
-        const summaryEnabled = aiEnabled && canBrowserRecordCalls();
         const result = await api.authenticated<CallResponse>(
           `/conversations/${conversationId}/calls`,
-          { clientRequestId: crypto.randomUUID(), type, summaryEnabled },
+          { clientRequestId: crypto.randomUUID(), type },
         );
         currentCall.current = result.call;
         setCall(result.call);
@@ -717,8 +617,6 @@ export function CallExperience({
         if (terminal.has(result.call.status)) {
           currentCall.current = result.call;
           setCall(result.call);
-        } else {
-          recordings.current.delete(ending.id);
         }
       } catch (failure) {
         currentCall.current = ending;
@@ -731,18 +629,10 @@ export function CallExperience({
       }
       return;
     }
-    setSummaryStatus('');
-    setSummaryRetry(undefined);
     try {
-      const shouldEnableSummary =
-        !call.summaryEnabled &&
-        canBrowserRecordCalls() &&
-        (await resolveAiEnabled(() =>
-          api.authenticated<{ enabled: boolean }>('/ai/status'),
-        ).catch(() => false));
       const result = await api.authenticated<CallResponse>(
         `/calls/${call.id}/${action}`,
-        shouldEnableSummary ? { summaryEnabled: true } : {},
+        {},
       );
       currentCall.current = result.call;
       setCall(result.call);
@@ -932,27 +822,6 @@ export function CallExperience({
     (myParticipant
       ? myParticipant.status === 'invited'
       : call.status === 'ringing');
-  const [canFallbackSummarize, setCanFallbackSummarize] = useState(false);
-
-  useEffect(() => {
-    if (!incoming || call?.summaryEnabled || !canBrowserRecordCalls()) {
-      setCanFallbackSummarize(false);
-      return;
-    }
-    let cancelled = false;
-    void resolveAiEnabled(() =>
-      api.authenticated<{ enabled: boolean }>('/ai/status'),
-    )
-      .then((enabled) => {
-        if (!cancelled) setCanFallbackSummarize(enabled);
-      })
-      .catch(() => {
-        if (!cancelled) setCanFallbackSummarize(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [incoming, call?.id, call?.summaryEnabled]);
 
   useEffect(() => {
     if (!incoming) return;
@@ -1059,25 +928,13 @@ export function CallExperience({
   ]);
 
   if (!call || terminal.has(call.status))
-    return error || summaryStatus ? (
+    return error ? (
       <div className="call-error-toast" role="status" aria-live="polite">
-        <span>{error || summaryStatus}</span>
-        {summaryRetry && (
-          <button
-            type="button"
-            onClick={() =>
-              void submitRecording(summaryRetry.callId, summaryRetry.audio)
-            }
-          >
-            Thử lại lưu ghi âm
-          </button>
-        )}
+        <span>{error}</span>
         <button
           type="button"
           onClick={() => {
             setError('');
-            setSummaryStatus('');
-            setSummaryRetry(undefined);
           }}
         >
           Đóng
@@ -1096,9 +953,6 @@ export function CallExperience({
   const avatarPeer: Pick<Peer, 'displayName' | 'avatarUrl'> = meta?.peer ?? {
     displayName: callTitle,
   };
-  const summaryAvailable = Boolean(
-    call.summaryEnabled || (incoming && canFallbackSummarize),
-  );
   const canSwitchCamera = videoDevices.length > 1 || isLikelyMobileDevice();
 
   return (
@@ -1114,7 +968,6 @@ export function CallExperience({
       error={error}
       reconnecting={reconnecting}
       elapsedSeconds={elapsedSeconds}
-      summaryAvailable={summaryAvailable}
       microphone={microphone}
       camera={camera}
       canSwitchCamera={canSwitchCamera}

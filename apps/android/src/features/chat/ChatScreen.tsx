@@ -53,7 +53,7 @@ import { styles } from '../../styles';
 import {
   maxFileMbForTier,
   quickReplyLimitForTier,
-} from '../../../../../packages/contracts/src/use-business-checkout';
+} from '@chat/contracts/business-rules';
 import { AiHelperModal, type AiHelperMode } from './AiHelperModal';
 import { ConversationInfo } from './ConversationInfo';
 import { MessageMedia } from './MessageMedia';
@@ -67,7 +67,6 @@ import {
   VoiceTranscriptCard,
   type VoiceTranscriptEntry,
 } from './VoiceTranscriptCard';
-import { CallSummaryCard, type CallSummaryEntry } from './CallSummaryCard';
 import { ChatComposer, type ChatComposerHandle } from './ChatComposer';
 import { useCalls } from '../calls/CallProvider';
 import { GameModal } from '../games/GameModal';
@@ -124,6 +123,7 @@ export function Chat({
   presence,
   user,
   onBack,
+  onOpenBusiness,
   onExpired,
 }: {
   conversation: api.Conversation;
@@ -132,6 +132,7 @@ export function Chat({
   presence?: Record<string, Presence>;
   user: api.User;
   onBack: () => void;
+  onOpenBusiness?: () => void;
   onExpired: () => void;
 }) {
   const calls = useCalls();
@@ -223,9 +224,6 @@ export function Chat({
   const [voiceTranscripts, setVoiceTranscripts] = useState<
     Record<string, VoiceTranscriptEntry>
   >({});
-  const [callSummaries, setCallSummaries] = useState<
-    Record<string, CallSummaryEntry>
-  >({});
   const [typing, setTyping] = useState<Record<string, number>>({});
   const [members, setMembers] = useState<
     { id: string; user: Peer; role: 'owner' | 'admin' | 'member' }[]
@@ -276,7 +274,6 @@ export function Chat({
   const voiceConversationRef = useRef(conversation.id);
   voiceConversationRef.current = conversation.id;
   const voicePendingRef = useRef(new Set<string>());
-  const callSummaryPendingRef = useRef(new Set<string>());
 
   useEffect(() => {
     mountedRef.current = true;
@@ -294,11 +291,16 @@ export function Chat({
     };
   }, [conversation.id, history]);
 
+  const [expandedSpamIds, setExpandedSpamIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [requestRiskExpanded, setRequestRiskExpanded] = useState(false);
+
   useEffect(() => {
     setVoiceTranscripts({});
-    setCallSummaries({});
+    setExpandedSpamIds({});
+    setRequestRiskExpanded(false);
     voicePendingRef.current.clear();
-    callSummaryPendingRef.current.clear();
   }, [conversation.id]);
 
   useEffect(() => {
@@ -355,7 +357,6 @@ export function Chat({
       setActionTarget(undefined);
       setSearchedHits([]);
       setVoiceTranscripts({});
-      setCallSummaries({});
       setReactions({});
     },
     [conversation.id, history, updateOlder],
@@ -1322,65 +1323,6 @@ export function Chat({
     }
   }
 
-  async function summarizeCallMessage(target: api.Message) {
-    const callId = target.content?.callId;
-    if (
-      target.type !== 'call' ||
-      target.deletedAt ||
-      !callId ||
-      !target.content?.summaryAvailable
-    )
-      return;
-    if (callSummaryPendingRef.current.has(target.id)) return;
-    callSummaryPendingRef.current.add(target.id);
-    const activeConversation = conversation.id;
-    setCallSummaries(previous => ({
-      ...previous,
-      [target.id]: {
-        ...previous[target.id],
-        loading: true,
-        error: undefined,
-      },
-    }));
-    try {
-      const response = await api.summarizeCall(callId);
-      if (
-        !mountedRef.current ||
-        voiceConversationRef.current !== activeConversation
-      )
-        return;
-      setCallSummaries(previous => ({
-        ...previous,
-        [target.id]: {
-          loading: false,
-          summary: response.result.summary,
-          decisions: response.result.decisions,
-          tasks: response.result.tasks,
-        },
-      }));
-    } catch (e) {
-      if (
-        !mountedRef.current ||
-        voiceConversationRef.current !== activeConversation
-      )
-        return;
-      if (e instanceof api.ApiError && e.status === 401) {
-        onExpired();
-        return;
-      }
-      setCallSummaries(previous => ({
-        ...previous,
-        [target.id]: {
-          ...previous[target.id],
-          loading: false,
-          error: api.errorMessage(e),
-        },
-      }));
-    } finally {
-      callSummaryPendingRef.current.delete(target.id);
-    }
-  }
-
   async function transcribeVoice(
     target: api.Message,
     options?: api.AiTranscribeOptions,
@@ -1469,6 +1411,7 @@ export function Chat({
           setInfoOpen(false);
         }}
         onClose={() => setInfoOpen(false)}
+        onOpenBusiness={onOpenBusiness}
         onExpired={onExpired}
         onLeave={onBack}
         onMembers={setMembers}
@@ -1968,18 +1911,9 @@ export function Chat({
                             ? () => void transcribeVoice(item)
                             : undefined
                         }
-                        onSummarizeCall={
-                          item.type === 'call'
-                            ? () => void summarizeCallMessage(item)
-                            : undefined
-                        }
                         playing={playingMessage === item.id}
                         transcribed={!!voiceTranscripts[item.id]?.transcript}
                         transcribing={!!voiceTranscripts[item.id]?.loading}
-                        callSummarized={
-                          callSummaries[item.id]?.summary !== undefined
-                        }
-                        callSummarizing={!!callSummaries[item.id]?.loading}
                       />
                       {(item.type === 'text' || !!item.deletedAt) && (
                         <>
@@ -2149,56 +2083,97 @@ export function Chat({
                   {!mine &&
                     !item.deletedAt &&
                     item.type !== 'call' &&
-                    item.spam?.suspicious && (
-                      <View
-                        style={{
-                          marginTop: 5,
-                          marginBottom: 4,
-                          maxWidth: '88%',
-                          paddingHorizontal: 11,
-                          paddingVertical: 8,
-                          borderRadius: 12,
-                          backgroundColor: '#fff2ef',
-                          borderWidth: 1,
-                          borderColor: '#ecc0b6',
-                        }}
-                      >
-                        <Text
+                    item.spam?.suspicious &&
+                    (() => {
+                      const spamExpanded = !!expandedSpamIds[item.id];
+                      const shortLabel =
+                        (item.spam.category &&
+                          {
+                            otp_credential: 'Nguy cơ chiếm đoạt / Mã OTP',
+                            financial_scam: 'Dấu hiệu lừa đảo chuyển khoản',
+                            job_scam: 'Tuyển dụng / Hoa hồng đáng ngờ',
+                            phishing_link: 'Liên kết lạ / Giả mạo',
+                            spam_promo: 'Tin nhắn rác / Quảng cáo',
+                          }[item.spam.category]) ||
+                        item.spam.categoryLabel ||
+                        'Tin nhắn đáng ngờ';
+                      return (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ expanded: spamExpanded }}
+                          onPress={() =>
+                            setExpandedSpamIds(prev => ({
+                              ...prev,
+                              [item.id]: !prev[item.id],
+                            }))
+                          }
                           style={{
-                            fontSize: 12,
-                            fontWeight: '800',
-                            color: '#8f1d14',
+                            alignSelf: 'flex-start',
+                            marginTop: 4,
+                            marginBottom: 3,
+                            maxWidth: '92%',
+                            paddingHorizontal: 10,
+                            paddingVertical: spamExpanded ? 8 : 4,
+                            borderRadius: spamExpanded ? 12 : 999,
+                            backgroundColor: '#fff2ef',
+                            borderWidth: 1,
+                            borderColor: '#ebb6aa',
                           }}
                         >
-                          🛡 Lá chắn AI ·{' '}
-                          {item.spam.categoryLabel ??
-                            'Tin nhắn có dấu hiệu đáng ngờ'}{' '}
-                          ({Math.round(item.spam.score * 100)}%)
-                        </Text>
-                        {!!item.spam.reasons?.[0] && (
                           <Text
                             style={{
                               fontSize: 11.5,
-                              fontWeight: '600',
-                              color: '#6e1f18',
-                              marginTop: 2,
+                              fontWeight: '700',
+                              color: '#8f1d14',
                             }}
                           >
-                            {item.spam.reasons[0]}
+                            🛡 Cảnh báo · {shortLabel}{' '}
+                            <Text
+                              style={{ fontWeight: '600', color: '#8c281e' }}
+                            >
+                              · {spamExpanded ? 'Ẩn ▲' : 'Xem thêm ▼'}
+                            </Text>
                           </Text>
-                        )}
-                        <Text
-                          style={{
-                            fontSize: 11,
-                            color: '#7d362e',
-                            marginTop: 2,
-                          }}
-                        >
-                          {item.spam.safetyTip ??
-                            'Không cung cấp mã OTP, mật khẩu hoặc chuyển khoản khi chưa xác minh.'}
-                        </Text>
-                      </View>
-                    )}
+                          {spamExpanded && (
+                            <View style={{ marginTop: 5 }}>
+                              <Text
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: '700',
+                                  color: '#713015',
+                                }}
+                              >
+                                Lá chắn AI đánh giá mức rủi ro{' '}
+                                {Math.round(item.spam.score * 100)}%
+                              </Text>
+                              {(item.spam.reasons ?? []).map(reason => (
+                                <Text
+                                  key={reason}
+                                  style={{
+                                    fontSize: 11.5,
+                                    fontWeight: '600',
+                                    color: '#6e1f18',
+                                    marginTop: 2,
+                                  }}
+                                >
+                                  • {reason}
+                                </Text>
+                              ))}
+                              <Text
+                                style={{
+                                  fontSize: 11,
+                                  color: '#7d362e',
+                                  marginTop: 3,
+                                }}
+                              >
+                                {item.spam.safetyTip ??
+                                  'Không cung cấp mã OTP, mật khẩu hoặc chuyển khoản khi chưa xác minh.'}
+                              </Text>
+                            </View>
+                          )}
+                        </Pressable>
+                      );
+                    })()}
                   {!item.deletedAt &&
                     item.type === 'voice' &&
                     !!voiceTranscripts[item.id] && (
@@ -2225,22 +2200,6 @@ export function Chat({
                           focusComposer();
                         }}
                         state={voiceTranscripts[item.id]}
-                      />
-                    )}
-                  {!item.deletedAt &&
-                    item.type === 'call' &&
-                    !!callSummaries[item.id] && (
-                      <CallSummaryCard
-                        mine={mine}
-                        onHide={() =>
-                          setCallSummaries(previous => {
-                            const rest = { ...previous };
-                            delete rest[item.id];
-                            return rest;
-                          })
-                        }
-                        onRetry={() => void summarizeCallMessage(item)}
-                        state={callSummaries[item.id]}
                       />
                     )}
                   {!!reactions[item.id]?.length && (
@@ -2366,62 +2325,110 @@ export function Chat({
                 tiếp bên dưới để chuyển đoạn chat về mục Tất cả.
               </Text>
               {activeRisk ? (
-                <View
-                  style={{
-                    marginTop: 8,
-                    paddingHorizontal: 11,
-                    paddingVertical: 8,
-                    borderRadius: 11,
-                    backgroundColor: '#fff2ef',
-                    borderWidth: 1,
-                    borderColor: '#ecc0b6',
-                  }}
-                >
-                  <Text
+                <View style={{ marginTop: 6 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: requestRiskExpanded }}
+                    onPress={() => setRequestRiskExpanded(prev => !prev)}
                     style={{
-                      fontSize: 12,
-                      fontWeight: '800',
-                      color: '#8f1d14',
+                      alignSelf: 'flex-start',
+                      paddingHorizontal: 10,
+                      paddingVertical: 4,
+                      borderRadius: 999,
+                      backgroundColor: '#fff1ee',
+                      borderWidth: 1,
+                      borderColor: '#ebb6aa',
                     }}
                   >
-                    🛡 Lá chắn AI cảnh báo:{' '}
-                    {activeRisk.categoryLabel ??
-                      'Tin nhắn từ người lạ có dấu hiệu rủi ro'}{' '}
-                    ({Math.round(activeRisk.score * 100)}%)
-                  </Text>
-                  {!!activeRisk.reasons?.[0] && (
                     <Text
                       style={{
                         fontSize: 11.5,
-                        color: '#6e1f18',
-                        marginTop: 2,
+                        fontWeight: '700',
+                        color: '#9e2318',
                       }}
                     >
-                      • {activeRisk.reasons[0]}
+                      🛡 Cảnh báo AI ·{' '}
+                      {(activeRisk.category &&
+                        {
+                          otp_credential: 'Nguy cơ chiếm đoạt / Mã OTP',
+                          financial_scam: 'Dấu hiệu lừa đảo chuyển khoản',
+                          job_scam: 'Tuyển dụng / Hoa hồng đáng ngờ',
+                          phishing_link: 'Liên kết lạ / Giả mạo',
+                          spam_promo: 'Tin nhắn rác / Quảng cáo',
+                        }[activeRisk.category]) ||
+                        activeRisk.categoryLabel ||
+                        'Dấu hiệu rủi ro'}{' '}
+                      <Text style={{ fontWeight: '600', color: '#7d2219' }}>
+                        · {requestRiskExpanded ? 'Ẩn ▲' : 'Xem thêm ▼'}
+                      </Text>
                     </Text>
+                  </Pressable>
+                  {requestRiskExpanded && (
+                    <View
+                      style={{
+                        marginTop: 6,
+                        paddingHorizontal: 11,
+                        paddingVertical: 8,
+                        borderRadius: 11,
+                        backgroundColor: '#fff2ef',
+                        borderWidth: 1,
+                        borderColor: '#ecc0b6',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '800',
+                          color: '#8f1d14',
+                        }}
+                      >
+                        Lá chắn AI:{' '}
+                        {activeRisk.categoryLabel ??
+                          'Tin nhắn từ người lạ có dấu hiệu rủi ro'}{' '}
+                        ({Math.round(activeRisk.score * 100)}% rủi ro)
+                      </Text>
+                      {(activeRisk.reasons ?? []).map(reason => (
+                        <Text
+                          key={reason}
+                          style={{
+                            fontSize: 11.5,
+                            color: '#6e1f18',
+                            marginTop: 2,
+                          }}
+                        >
+                          • {reason}
+                        </Text>
+                      ))}
+                      <Text
+                        style={{ fontSize: 11, color: '#7d362e', marginTop: 3 }}
+                      >
+                        {activeRisk.safetyTip ??
+                          'Không cung cấp mã OTP, mật khẩu hoặc chuyển khoản khi chưa xác minh.'}
+                      </Text>
+                    </View>
                   )}
-                  <Text
-                    style={{ fontSize: 11, color: '#7d362e', marginTop: 2 }}
-                  >
-                    {activeRisk.safetyTip ??
-                      'Không cung cấp mã OTP, mật khẩu hoặc chuyển khoản khi chưa xác minh.'}
-                  </Text>
                 </View>
               ) : (
                 <View
                   style={{
-                    marginTop: 8,
-                    paddingHorizontal: 10,
-                    paddingVertical: 6,
-                    borderRadius: 10,
-                    backgroundColor: '#f1f8f4',
+                    alignSelf: 'flex-start',
+                    marginTop: 6,
+                    paddingHorizontal: 9,
+                    paddingVertical: 3,
+                    borderRadius: 999,
+                    backgroundColor: '#eaf6ef',
                     borderWidth: 1,
-                    borderColor: '#cde5d6',
+                    borderColor: '#c3e2cf',
                   }}
                 >
-                  <Text style={{ fontSize: 11.5, color: '#1f6340' }}>
-                    🛡 Lá chắn AI: Chưa phát hiện liên kết giả mạo hay mẫu lừa
-                    đảo phổ biến.
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '700',
+                      color: '#1c6b43',
+                    }}
+                  >
+                    🛡 Lá chắn AI · An toàn
                   </Text>
                 </View>
               )}

@@ -20,6 +20,7 @@ import { CurrentUser } from '../auth/auth.decorators';
 import type { User } from '../database/entities/user.entity';
 import { ConversationsModule } from '../conversations/conversations.module';
 import { AiProviderModule } from '../ai/ai-provider.module';
+import { RealtimeEventsModule } from '../realtime/realtime-events.module';
 import { ReportsService } from './reports.service';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Validation metadata.
 import {
@@ -111,7 +112,7 @@ export class ReportsController {
 }
 
 @Module({
-  imports: [ConversationsModule, AiProviderModule],
+  imports: [ConversationsModule, AiProviderModule, RealtimeEventsModule],
   controllers: [ReportsController],
   providers: [ReportsService, ChatFilesService],
 })

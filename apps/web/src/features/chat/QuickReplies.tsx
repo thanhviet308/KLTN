@@ -185,7 +185,7 @@ export function QuickRepliesManager({
         type="button"
         className={`composer-emoji quick-replies-trigger${open ? ' is-open' : ''}`}
         disabled={disabled}
-        title="Tin nhắn nhanh (/phím tắt)"
+        title="Tin nhắn nhanh"
         aria-label="Tin nhắn nhanh"
         aria-expanded={open}
         onClick={() => {
@@ -243,7 +243,7 @@ export function QuickRepliesManager({
                   <input
                     value={shortcut}
                     maxLength={24}
-                    placeholder="phimtat (vd: stk, noiquy)"
+                    placeholder="Từ khóa gợi nhớ (vd: stk, noiquy)"
                     aria-label="Phím tắt tin nhắn nhanh"
                     onChange={(e) => setShortcut(e.target.value)}
                   />
@@ -291,7 +291,7 @@ export function QuickRepliesManager({
             {!templates.length ? (
               <p className="quick-replies-empty">
                 Chưa có mẫu tin nhắn nhanh nào. Bấm <strong>Thêm mẫu</strong> để
-                tạo phím tắt <code>/</code> khi trò chuyện.
+                lưu sẵn các câu trả lời thường dùng.
               </p>
             ) : (
               <ul className="quick-replies-list">

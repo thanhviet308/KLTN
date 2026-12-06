@@ -1,445 +1,90 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Get,
   Headers,
   HttpCode,
-  HttpException,
   Inject,
   Optional,
-  type OnModuleDestroy,
-  type OnModuleInit,
   Post,
   Put,
   Query,
-  ServiceUnavailableException,
-  UnauthorizedException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { DataSource } from 'typeorm';
+import type { ConfigService } from '@nestjs/config';
+import type { DataSource } from 'typeorm';
 import { CurrentUser, Public } from '../auth/auth.decorators';
 import type { User } from '../database/entities/user.entity';
+import type { AiProviderService } from '../ai/ai-provider.service';
+import type { RealtimeEvents } from '../realtime/realtime-events.module';
 import {
-  activeBusinessTier,
-  BUSINESS_PLANS,
-  communityLimitForTier,
-  maxFileMbForTier,
-  planTier,
-  quickReplyLimitForTier,
-  type BusinessPlanId,
-  type BusinessTier,
-} from './business-access';
-import {
-  composeBusinessReceptionistReply,
-  loadAutoReplyConfig,
-  parseTimeMinutes,
-  saveAutoReplyConfig,
-  toAutoReplyView,
-} from './business-auto-reply';
-import { AiProviderService } from '../ai/ai-provider.service';
+  BusinessService,
+  cleanupExpiredPendingOrders,
+  ORDER_RATE_LIMIT_PER_MINUTE,
+  PENDING_ORDER_TTL_MINUTES,
+} from './business.service';
 
-const legacyPlanMap: Record<string, BusinessPlanId> = {
-  monthly: 'lite_monthly',
-  yearly: 'lite_yearly',
+export {
+  cleanupExpiredPendingOrders,
+  ORDER_RATE_LIMIT_PER_MINUTE,
+  PENDING_ORDER_TTL_MINUTES,
 };
 
-function toIso(value: Date | string | null | undefined): string | null {
-  if (!value) return null;
-  if (value instanceof Date) return value.toISOString();
-  return String(value);
-}
-
-export const PENDING_ORDER_TTL_MINUTES = 15;
-export const ORDER_RATE_LIMIT_PER_MINUTE = 5;
-const ORDER_RATE_WINDOW_MS = 60_000;
-const CLEANUP_INTERVAL_MS = 2 * 60_000;
-
-export async function cleanupExpiredPendingOrders(db: {
-  query?: (sql: string, params?: unknown[]) => Promise<unknown>;
-}) {
-  if (!db || typeof db.query !== 'function') return;
-  await db.query(
-    `DELETE FROM business_orders
-     WHERE transaction_id IS NULL
-       AND created_at <= DATEADD(minute, -@0, SYSUTCDATETIME())`,
-    [PENDING_ORDER_TTL_MINUTES],
-  );
-}
-
 @Controller('business')
-export class BusinessController implements OnModuleInit, OnModuleDestroy {
-  private cleanupTimer?: ReturnType<typeof setInterval>;
-  private readonly orderAttempts = new Map<string, number[]>();
+export class BusinessController {
+  private readonly service: BusinessService;
 
   constructor(
-    @Inject(DataSource) private readonly db: DataSource,
-    @Inject(ConfigService) private readonly config: ConfigService,
-    @Optional()
-    @Inject(AiProviderService)
-    private readonly aiProvider?: AiProviderService,
-  ) {}
-
-  onModuleInit() {
-    void cleanupExpiredPendingOrders(this.db).catch(() => {});
-    this.cleanupTimer = setInterval(() => {
-      void cleanupExpiredPendingOrders(this.db).catch(() => {});
-    }, CLEANUP_INTERVAL_MS);
-    this.cleanupTimer.unref?.();
-  }
-
-  onModuleDestroy() {
-    if (this.cleanupTimer) clearInterval(this.cleanupTimer);
-  }
-
-  private checkOrderRateLimit(userId: string, now = Date.now()) {
-    const key = userId.toLowerCase();
-    const recent = (this.orderAttempts.get(key) ?? []).filter(
-      (ts) => now - ts < ORDER_RATE_WINDOW_MS,
-    );
-    if (recent.length >= ORDER_RATE_LIMIT_PER_MINUTE) {
-      this.orderAttempts.set(key, recent);
-      throw new HttpException(
-        {
-          code: 'ORDER_RATE_LIMITED',
-          message:
-            'Bạn thao tác đổi mã thanh toán quá nhanh. Vui lòng đợi 1 phút rồi thử lại.',
-        },
-        429,
-      );
-    }
-    recent.push(now);
-    this.orderAttempts.set(key, recent);
+    @Inject(BusinessService)
+    serviceOrDb: BusinessService | DataSource,
+    @Optional() config?: ConfigService,
+    @Optional() aiProvider?: AiProviderService,
+    @Optional() events?: RealtimeEvents,
+  ) {
+    this.service =
+      serviceOrDb instanceof BusinessService
+        ? serviceOrDb
+        : new BusinessService(serviceOrDb, config!, aiProvider, events);
   }
 
   @Get()
-  async status(@CurrentUser() user: User, @Query('order') order?: string) {
-    const [row] = await this.db.query<
-      {
-        liteExpiresAt: Date | string | null;
-        proExpiresAt: Date | string | null;
-      }[]
-    >(
-      `SELECT
-        MAX(CASE WHEN LEFT(plan_id, 4) <> 'pro_' THEN active_until END) AS liteExpiresAt,
-        MAX(CASE WHEN LEFT(plan_id, 4) = 'pro_' THEN active_until END) AS proExpiresAt
-       FROM business_orders
-       WHERE user_id=@0`,
-      [user.id],
-    );
-    const [communityRow] = await this.db.query<{ cnt: number }[]>(
-      `SELECT COUNT(*) AS cnt
-       FROM conversations
-       WHERE business_sponsor=@0 AND deleted_at IS NULL`,
-      [user.id],
-    );
-    const paid =
-      typeof order === 'string' && /^PPG[A-F0-9]{16}$/.test(order)
-        ? await this.db.query(
-            'SELECT code FROM business_orders WHERE code=@0 AND user_id=@1 AND transaction_id IS NOT NULL',
-            [order, user.id],
-          )
-        : [];
-    const now = Date.now();
-    const liteExpiresAt = toIso(row?.liteExpiresAt);
-    const proExpiresAt = toIso(row?.proExpiresAt);
-    const liteMs = liteExpiresAt ? Date.parse(liteExpiresAt) : NaN;
-    const proMs = proExpiresAt ? Date.parse(proExpiresAt) : NaN;
-    const proActive = Number.isFinite(proMs) && proMs > now;
-    const liteActive = Number.isFinite(liteMs) && liteMs > now;
-
-    const tier: BusinessTier | null = proActive
-      ? 'pro'
-      : liteActive
-        ? 'lite'
-        : null;
-
-    let expiresAt: string | null;
-    if (proActive) expiresAt = proExpiresAt;
-    else if (liteActive) expiresAt = liteExpiresAt;
-    else if (Number.isFinite(proMs) && Number.isFinite(liteMs))
-      expiresAt = proMs >= liteMs ? proExpiresAt : liteExpiresAt;
-    else expiresAt = proExpiresAt ?? liteExpiresAt;
-
-    return {
-      plans: BUSINESS_PLANS,
-      tier,
-      expiresAt,
-      liteExpiresAt,
-      proExpiresAt,
-      communitiesUsed: Number(communityRow?.cnt ?? 0),
-      communityLimit: communityLimitForTier(tier),
-      maxFileMb: maxFileMbForTier(tier),
-      quickReplyLimit: quickReplyLimitForTier(tier),
-      orderPaid: paid.length > 0,
-    };
+  status(@CurrentUser() user: User, @Query('order') order?: string) {
+    return this.service.status(user, order);
   }
 
   @Get('auto-reply')
-  async getAutoReply(@CurrentUser() user: User) {
-    const [config, tier] = await Promise.all([
-      loadAutoReplyConfig(this.db, user.id),
-      activeBusinessTier(this.db, user.id),
-    ]);
-    return { autoReply: toAutoReplyView(config, tier === 'pro') };
+  getAutoReply(@CurrentUser() user: User) {
+    return this.service.getAutoReply(user);
   }
 
   @Put('auto-reply')
-  async updateAutoReply(
+  updateAutoReply(
     @CurrentUser() user: User,
     @Body() body: Record<string, unknown>,
   ) {
-    const autoReply = await saveAutoReplyConfig(this.db, user.id, body);
-    return { autoReply };
+    return this.service.updateAutoReply(user, body);
   }
 
   @Post('auto-reply/preview')
   @HttpCode(200)
-  async previewAutoReply(
+  previewAutoReply(
     @CurrentUser() user: User,
     @Body() body: Record<string, unknown>,
   ) {
-    const tier = await activeBusinessTier(this.db, user.id);
-    if (tier !== 'pro') {
-      throw new HttpException(
-        {
-          code: 'BUSINESS_PRO_REQUIRED',
-          message: 'Active Business Pro subscription required',
-        },
-        403,
-      );
-    }
-    const question =
-      typeof body.question === 'string' ? body.question.trim() : '';
-    if (!question || question.length > 500) {
-      throw new BadRequestException(
-        'Vui lòng nhập câu hỏi giả định của khách hàng (1–500 ký tự).',
-      );
-    }
-    const knowledgeBase =
-      typeof body.knowledgeBase === 'string'
-        ? body.knowledgeBase.trim().slice(0, 3000)
-        : '';
-    const fallbackBody =
-      typeof body.body === 'string' && body.body.trim()
-        ? body.body.trim().slice(0, 500)
-        : 'Xin chào! Mình sẽ phản hồi ngay khi quay lại nhé.';
-    const businessName =
-      typeof body.businessName === 'string' && body.businessName.trim()
-        ? body.businessName.trim().slice(0, 120)
-        : user.displayName;
-    const startMin = parseTimeMinutes(body.startTime) ?? 480;
-    const endMin = parseTimeMinutes(body.endTime) ?? 1050;
-    const mode = body.mode === 'always' ? 'always' : 'outside_hours';
-
-    const preview = await composeBusinessReceptionistReply({
-      config: {
-        aiEnabled: true,
-        businessName,
-        knowledgeBase,
-        body: fallbackBody,
-        mode,
-        startMinute: startMin,
-        endMinute: endMin,
-      },
-      customerName: 'Khách hàng thử nghiệm',
-      incomingText: question,
-      aiProvider: this.aiProvider,
-    });
-    return {
-      reply: preview.body,
-      aiGenerated: preview.aiGenerated,
-    };
+    return this.service.previewAutoReply(user, body);
   }
 
   @Post('orders')
-  async order(@CurrentUser() user: User, @Body('plan') id: unknown) {
-    const normalized =
-      typeof id === 'string' ? (legacyPlanMap[id] ?? id) : undefined;
-    const plan = BUSINESS_PLANS.find((item) => item.id === normalized);
-    if (!plan) throw new BadRequestException('Invalid plan');
-    const bank = this.config.get<string>('SEPAY_BANK');
-    const account = this.config.get<string>('SEPAY_ACCOUNT');
-    if (!bank || !account || !this.config.get('SEPAY_WEBHOOK_KEY'))
-      throw new ServiceUnavailableException({
-        code: 'PAYMENT_UNAVAILABLE',
-        message: 'Payments are not configured',
-      });
-    const { code, expiresAt } = await this.db.transaction(async (manager) => {
-      await manager.query(
-        'SELECT id FROM users WITH (UPDLOCK,HOLDLOCK) WHERE id=@0',
-        [user.id],
-      );
-      if (plan.tier === 'lite') {
-        const [activePro] = await manager.query<
-          { proUntil: Date | string | null }[]
-        >(
-          `SELECT MAX(active_until) AS proUntil
-           FROM business_orders
-           WHERE user_id=@0
-             AND LEFT(plan_id, 4) = 'pro_'
-             AND active_until > SYSUTCDATETIME()`,
-          [user.id],
-        );
-        if (activePro?.proUntil) {
-          throw new HttpException(
-            {
-              code: 'HIGHER_TIER_ACTIVE',
-              message:
-                'Tài khoản đang sử dụng gói Business Pro. Vui lòng gia hạn gói Pro hoặc chờ hết hạn hiện tại.',
-            },
-            409,
-          );
-        }
-      }
-      await cleanupExpiredPendingOrders(manager);
-      const [existing] = await manager.query<
-        { code: string; planId: string; createdAt: Date | string }[]
-      >(
-        `SELECT TOP 1 code, plan_id AS planId, created_at AS createdAt
-         FROM business_orders
-         WHERE user_id=@0
-           AND transaction_id IS NULL
-           AND created_at > DATEADD(minute, -@1, SYSUTCDATETIME())
-         ORDER BY created_at DESC`,
-        [user.id, PENDING_ORDER_TTL_MINUTES],
-      );
-      if (existing && existing.planId === plan.id) {
-        const createdMs =
-          existing.createdAt instanceof Date
-            ? existing.createdAt.getTime()
-            : Date.parse(String(existing.createdAt));
-        const expiryMs = Number.isFinite(createdMs)
-          ? createdMs + PENDING_ORDER_TTL_MINUTES * 60_000
-          : Date.now() + PENDING_ORDER_TTL_MINUTES * 60_000;
-        return {
-          code: String(existing.code),
-          expiresAt: new Date(expiryMs).toISOString(),
-        };
-      }
-      this.checkOrderRateLimit(user.id);
-      await manager.query(
-        'DELETE FROM business_orders WHERE user_id=@0 AND transaction_id IS NULL',
-        [user.id],
-      );
-      const newCode = 'PPG' + randomBytes(8).toString('hex').toUpperCase();
-      await manager.query(
-        'INSERT INTO business_orders(code,user_id,plan_id,amount,days) VALUES (@0,@1,@2,@3,@4)',
-        [newCode, user.id, plan.id, plan.amount, plan.days],
-      );
-      return {
-        code: newCode,
-        expiresAt: new Date(
-          Date.now() + PENDING_ORDER_TTL_MINUTES * 60_000,
-        ).toISOString(),
-      };
-    });
-    const query = new URLSearchParams({
-      bank,
-      acc: account,
-      amount: String(plan.amount),
-      des: code,
-    });
-    return {
-      code,
-      planId: plan.id,
-      tier: plan.tier,
-      amount: plan.amount,
-      bank,
-      account,
-      qrUrl: 'https://vietqr.app/img?' + query,
-      expiresAt,
-    };
+  order(@CurrentUser() user: User, @Body('plan') id: unknown) {
+    return this.service.order(user, id);
   }
 
   @Public()
   @Post('sepay')
   @HttpCode(200)
-  async receive(
+  receive(
     @Headers('authorization') authorization: string | undefined,
     @Body() body: Record<string, unknown>,
   ) {
-    const key = this.config.get<string>('SEPAY_WEBHOOK_KEY');
-    const digest = (value: string) =>
-      createHash('sha256').update(value).digest();
-    if (
-      !key ||
-      !authorization ||
-      !timingSafeEqual(digest(authorization), digest('Apikey ' + key))
-    )
-      throw new UnauthorizedException();
-    const account = this.config.get<string>('SEPAY_ACCOUNT');
-    if (
-      !account ||
-      body.transferType !== 'in' ||
-      body.accountNumber !== account
-    )
-      return { success: true };
-    const transactionId = String(body.id ?? '');
-    if (!/^\d{1,40}$/.test(transactionId))
-      throw new BadRequestException('Invalid transaction');
-    const code =
-      typeof body.code === 'string' && /^PPG[A-F0-9]{16}$/i.test(body.code)
-        ? body.code.toUpperCase()
-        : String(body.content ?? '')
-            .toUpperCase()
-            .match(/\bPPG[A-F0-9]{16}\b/)?.[0];
-    if (!code) return { success: true };
-    await this.db.transaction(async (manager) => {
-      const [order] = await manager.query<
-        { user_id: string; plan_id: string; days?: number }[]
-      >('SELECT user_id, plan_id, days FROM business_orders WHERE code=@0', [
-        code,
-      ]);
-      if (!order) return;
-      // Serialize renewals for this account before extending its existing tier term.
-      await manager.query(
-        'SELECT id FROM users WITH (UPDLOCK,HOLDLOCK) WHERE id=@0',
-        [order.user_id],
-      );
-      const isProOrder = planTier(order.plan_id) === 'pro';
-      const tierPredicate = isProOrder
-        ? "LEFT(plan_id, 4) = 'pro_'"
-        : "LEFT(plan_id, 4) <> 'pro_'";
-      const activated = await manager.query<{ days: number }[]>(
-        `UPDATE business_orders SET transaction_id=@1,
-        active_until=DATEADD(day,days,COALESCE((SELECT MAX(active_until) FROM business_orders WHERE user_id=@3 AND ${tierPredicate} AND active_until>SYSUTCDATETIME()),SYSUTCDATETIME()))
-        OUTPUT INSERTED.days AS days
-        WHERE code=@0 AND transaction_id IS NULL AND amount=@2
-        AND NOT EXISTS (SELECT 1 FROM business_orders WHERE transaction_id=@1)`,
-        [
-          code,
-          transactionId,
-          Number.isSafeInteger(body.transferAmount) ? body.transferAmount : -1,
-          order.user_id,
-        ],
-      );
-      const addedDays = Number(activated?.[0]?.days ?? 0);
-      // Upgrading to Pro pauses/defers any active Lite balance so paid Lite days are never lost.
-      if (isProOrder && addedDays > 0) {
-        await manager.query(
-          `UPDATE business_orders
-           SET active_until = DATEADD(day, @1, active_until)
-           WHERE user_id = @0
-             AND LEFT(plan_id, 4) <> 'pro_'
-             AND transaction_id IS NOT NULL
-             AND active_until > SYSUTCDATETIME()`,
-          [order.user_id, addedDays],
-        );
-      }
-      await manager.query(
-        `DELETE FROM business_orders
-         WHERE user_id=@0
-           AND transaction_id IS NULL
-           AND code<>@1
-           AND EXISTS (
-             SELECT 1 FROM business_orders
-             WHERE code=@1 AND transaction_id IS NOT NULL
-           )`,
-        [order.user_id, code],
-      );
-    });
-    return { success: true };
+    return this.service.receive(authorization, body);
   }
 }

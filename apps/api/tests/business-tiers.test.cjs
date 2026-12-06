@@ -689,3 +689,169 @@ test('BusinessController blocks Lite purchase while Pro is active and defers act
   });
   assert.equal(deferredDays, 30);
 });
+
+test('BusinessController.receive emits realtime businessChanged, supports VA subAccount, and ChatGateway delivers case-insensitively', async () => {
+  const {
+    BusinessController,
+  } = require('../dist/modules/business/business.controller');
+  const {
+    RealtimeEvents,
+  } = require('../dist/modules/realtime/realtime-events.module');
+  const { ChatGateway } = require('../dist/modules/realtime/chat.gateway');
+
+  const events = new RealtimeEvents();
+  const emittedSocketPayloads = [];
+  const emittedAdminPayloads = [];
+  const gateway = new ChatGateway({}, {}, {}, events, { get: () => '' });
+  const fakeSocket = {
+    connected: true,
+    emit(event, payload) {
+      emittedSocketPayloads.push({ event, payload });
+    },
+  };
+  const fakeAdminSocket = {
+    connected: true,
+    emit(event, payload) {
+      emittedAdminPayloads.push({ event, payload });
+    },
+  };
+  gateway.afterInit({
+    use() {},
+    emit() {},
+    sockets: new Map([
+      ['sock-1', fakeSocket],
+      ['sock-admin', fakeAdminSocket],
+    ]),
+  });
+  gateway.connections.set('sock-1', {
+    token: 'tok',
+    userId: 'aaaa1111-2222-3333-4444-555566667777',
+    role: 'user',
+    displayName: 'Viet',
+    expiresAt: Date.now() + 60_000,
+    window: Date.now(),
+    requests: 0,
+    pending: 0,
+    signalWindow: Date.now(),
+    signalRequests: 0,
+    signalPending: 0,
+    rooms: new Set(),
+  });
+  gateway.connections.set('sock-admin', {
+    token: 'tok-admin',
+    userId: 'bbbb1111-2222-3333-4444-555566667777',
+    role: 'admin',
+    displayName: 'Admin',
+    expiresAt: Date.now() + 60_000,
+    window: Date.now(),
+    requests: 0,
+    pending: 0,
+    signalWindow: Date.now(),
+    signalRequests: 0,
+    signalPending: 0,
+    rooms: new Set(),
+  });
+
+  let alreadyPaid = false;
+  const manager = {
+    query: async (sql) => {
+      if (sql.includes('SELECT user_id, plan_id, days FROM business_orders')) {
+        // SQL Server often returns UNIQUEIDENTIFIER in uppercase
+        return [
+          {
+            user_id: 'AAAA1111-2222-3333-4444-555566667777',
+            plan_id: 'pro_monthly',
+            days: 30,
+          },
+        ];
+      }
+      if (sql.includes('OUTPUT INSERTED.days AS days')) {
+        if (alreadyPaid) return [];
+        alreadyPaid = true;
+        return [{ days: 30 }];
+      }
+      return [];
+    },
+  };
+
+  const controller = new BusinessController(
+    {
+      transaction: (work) => work(manager),
+      query: async () => [{ rank: 2 }],
+    },
+    {
+      get(key) {
+        if (key === 'SEPAY_BANK') return 'VPBank';
+        if (key === 'SEPAY_ACCOUNT') return '96247VPB001';
+        if (key === 'SEPAY_WEBHOOK_KEY') return 'secret';
+        return undefined;
+      },
+    },
+    undefined,
+    events,
+  );
+
+  // Webhook using SePay VA (subAccount matches SEPAY_ACCOUNT while accountNumber is main bank account)
+  await controller.receive('apikey secret', {
+    transferType: 'in',
+    accountNumber: '0337908394',
+    subAccount: '96247VPB001',
+    id: '11223344',
+    content: 'Chuyen khoan PPGABCDEF0123456789 thanh cong',
+    transferAmount: '59000',
+  });
+
+  assert.equal(emittedSocketPayloads.length, 1);
+  assert.equal(emittedSocketPayloads[0].event, 'account:business-updated');
+  assert.deepEqual(emittedSocketPayloads[0].payload, {
+    userId: 'AAAA1111-2222-3333-4444-555566667777',
+    tier: 'pro',
+    isBusiness: true,
+    orderCode: 'PPGABCDEF0123456789',
+    planId: 'pro_monthly',
+  });
+  // Admin socket receives admin:updated, while regular user socket never receives admin:updated
+  assert.equal(emittedAdminPayloads.length, 1);
+  assert.equal(emittedAdminPayloads[0].event, 'admin:updated');
+  assert.deepEqual(emittedAdminPayloads[0].payload, {
+    scope: 'business',
+    action: 'order_paid',
+    orderCode: 'PPGABCDEF0123456789',
+    planId: 'pro_monthly',
+  });
+
+  // Duplicate webhook replay must not emit a duplicate realtime event
+  await controller.receive('Apikey secret', {
+    transferType: 'in',
+    accountNumber: '0337908394',
+    subAccount: '96247VPB001',
+    id: '11223344',
+    code: 'PPGABCDEF0123456789',
+    transferAmount: 59000,
+  });
+  assert.equal(emittedSocketPayloads.length, 1);
+  assert.equal(emittedAdminPayloads.length, 1);
+
+  clearInterval(gateway.sweep);
+  events.close();
+});
+
+test('BusinessModule exports BusinessService and keeps plan specs aligned with @chat/contracts', async () => {
+  const {
+    BusinessModule,
+  } = require('../dist/modules/business/business.module');
+  const {
+    BusinessService,
+  } = require('../dist/modules/business/business.service');
+  const shared = await import('@chat/contracts/business-rules');
+
+  assert.equal(typeof BusinessModule, 'function');
+  assert.equal(typeof BusinessService, 'function');
+  assert.deepEqual(BUSINESS_PLANS, shared.BUSINESS_PLANS);
+  assert.equal(FREE_MAX_FILE_MB, shared.FREE_MAX_FILE_MB);
+  assert.equal(LITE_MAX_FILE_MB, shared.LITE_MAX_FILE_MB);
+  assert.equal(PRO_MAX_FILE_MB, shared.PRO_MAX_FILE_MB);
+  assert.equal(FREE_QUICK_REPLY_LIMIT, shared.FREE_QUICK_REPLY_LIMIT);
+  assert.equal(LITE_QUICK_REPLY_LIMIT, shared.LITE_QUICK_REPLY_LIMIT);
+  assert.equal(PRO_QUICK_REPLY_LIMIT, shared.PRO_QUICK_REPLY_LIMIT);
+});

@@ -31,12 +31,14 @@ export function ConversationCustomization({
   members,
   busy,
   isBusiness = false,
+  onOpenBusiness,
   onSave,
 }: {
   conversation: Conversation;
   members: Member[];
   busy: boolean;
   isBusiness?: boolean;
+  onOpenBusiness?: () => void;
   onSave: (path: string, body: unknown) => Promise<void>;
 }) {
   const [target, setTarget] = useState(members[0]?.id ?? '');
@@ -163,8 +165,16 @@ export function ConversationCustomization({
         </fieldset>
         {lockedNotice && (
           <p className="customization-business-hint" role="status">
-            Nền độc quyền PingPong Business Pro — vào Tài khoản → PingPong
-            Business để nâng cấp Pro.
+            <span>Nền độc quyền dành cho PingPong Business Pro.</span>
+            {onOpenBusiness && (
+              <button
+                type="button"
+                className="customization-business-link"
+                onClick={onOpenBusiness}
+              >
+                Xem gói Business Pro →
+              </button>
+            )}
           </p>
         )}
         <p className="customization-help">

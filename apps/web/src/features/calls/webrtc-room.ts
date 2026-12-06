@@ -242,22 +242,6 @@ export class WebRtcRoom {
     }));
   }
 
-  getAllLiveAudioTracks(): MediaStreamTrack[] {
-    const tracks: MediaStreamTrack[] = [];
-    if (this.localAudioTrack && this.localAudioTrack.readyState === 'live') {
-      tracks.push(this.localAudioTrack);
-    }
-    for (const entry of this.peers.values()) {
-      if (
-        entry.remoteAudioTrack &&
-        entry.remoteAudioTrack.readyState === 'live'
-      ) {
-        tracks.push(entry.remoteAudioTrack);
-      }
-    }
-    return tracks;
-  }
-
   async connect() {
     if (this.disposed) return;
     await waitForSocketConnected(this.socket);

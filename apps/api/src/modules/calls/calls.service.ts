@@ -13,7 +13,7 @@ import { Conversation } from '../database/entities/conversation.entity';
 import { Friendship } from '../database/entities/friendship.entity';
 import { MessageRequest } from '../database/entities/message-request.entity';
 import { Message } from '../database/entities/message.entity';
-import type { AcceptCallDto, CreateCallDto } from './calls.dto';
+import type { CreateCallDto } from './calls.dto';
 import { RealtimeEvents } from '../realtime/realtime-events.module';
 import { ConfigService } from '@nestjs/config';
 import type { Environment } from '../../config/environment';
@@ -155,16 +155,12 @@ export class CallsService {
   }
 
   private view(call: Call, participants: CallParticipant[]) {
-    const summaryEnabled = call.summaryEnabled ?? false;
     return {
       id: call.id,
       conversationId: call.conversationId,
       initiatorId: call.initiatorId,
       type: call.type,
       status: call.status,
-      summaryEnabled,
-      summaryRecorderId:
-        call.summaryRecorderId ?? (summaryEnabled ? call.initiatorId : null),
       ringExpiresAt: call.ringExpiresAt,
       startedAt: call.startedAt,
       endedAt: call.endedAt,
@@ -390,15 +386,14 @@ export class CallsService {
       }
 
       const now = new Date();
-      const summaryEnabled = input.summaryEnabled === true;
       const call = await calls.save({
         clientRequestId: requestId,
         conversationId,
         initiatorId: actorId,
         roomName: `call_${randomUUID()}`,
         type: input.type,
-        summaryEnabled,
-        summaryRecorderId: summaryEnabled ? actorId : null,
+        summaryEnabled: false,
+        summaryRecorderId: null,
         status: 'ringing',
         ringExpiresAt: new Date(now.getTime() + RING_TTL_MS),
         startedAt: null,
@@ -586,7 +581,7 @@ export class CallsService {
     return value.page;
   }
 
-  async accept(actorId: string, id: string, input?: AcceptCallDto) {
+  async accept(actorId: string, id: string) {
     const value = await this.db.transaction(async (manager) => {
       const { call, participant } = await this.lockedCall(manager, id, actorId);
       if (participant.status === 'joined')
@@ -627,14 +622,6 @@ export class CallsService {
       if (call.status === 'ringing') {
         call.status = 'active';
         call.startedAt = now;
-        if (
-          input?.summaryEnabled === true &&
-          !call.summaryEnabled &&
-          !call.summaryRecorderId
-        ) {
-          call.summaryEnabled = true;
-          call.summaryRecorderId = actorId;
-        }
         await manager.getRepository(Call).save(call);
       }
       await manager.getRepository(CallParticipant).update(
@@ -767,15 +754,6 @@ export class CallsService {
       const joined = await manager.getRepository(CallParticipant).count({
         where: { callId: id, status: 'joined' },
       });
-      if (
-        joined > 0 &&
-        call.summaryEnabled &&
-        (call.summaryRecorderId ?? call.initiatorId) === actorId
-      ) {
-        call.summaryEnabled = false;
-        call.summaryRecorderId = null;
-        await manager.getRepository(Call).save(call);
-      }
       const message =
         joined === 0 ? await this.finish(manager, call, now) : undefined;
       return {

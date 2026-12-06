@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
   Calendar,
@@ -710,10 +710,12 @@ function printBusinessRevenueReport(
 
 export function AdminBusiness({
   adminName,
+  refreshSeq,
   onNotify,
   onExpired,
 }: {
   adminName: string;
+  refreshSeq?: number;
   onNotify: (message: string) => void;
   onExpired: () => void;
 }) {
@@ -726,15 +728,20 @@ export function AdminBusiness({
     'paid',
   );
   const [planFilter, setPlanFilter] = useState<AdminPlanFilter>('all');
+  const requestSeq = useRef(0);
 
   const load = useCallback(
     async (
       nextQuery = appliedQuery,
       nextStatus = statusFilter,
       nextPlan = planFilter,
+      silent = false,
     ) => {
-      setLoading(true);
-      setError('');
+      const req = ++requestSeq.current;
+      if (!silent) {
+        setLoading(true);
+        setError('');
+      }
       try {
         const params = new URLSearchParams({
           status: nextStatus,
@@ -745,23 +752,36 @@ export function AdminBusiness({
         const result = await api.authenticated<AdminBusinessResponse>(
           `/admin/business/orders?${params.toString()}`,
         );
+        if (req !== requestSeq.current) return;
         setData(result);
+        if (silent) setError('');
       } catch (e) {
+        if (req !== requestSeq.current) return;
         if (e instanceof api.ApiError && e.status === 401) {
           onExpired();
           return;
         }
-        setError(api.errorMessage(e));
+        if (!silent) setError(api.errorMessage(e));
       } finally {
-        setLoading(false);
+        if (req === requestSeq.current && !silent) {
+          setLoading(false);
+        }
       }
     },
     [appliedQuery, statusFilter, planFilter, onExpired],
   );
 
+  const silentLoadRef = useRef(load);
+  silentLoadRef.current = load;
+
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!refreshSeq) return;
+    void silentLoadRef.current(undefined, undefined, undefined, true);
+  }, [refreshSeq]);
 
   const summary: AdminBusinessSummary = data?.summary ?? {
     totalRevenue: 0,

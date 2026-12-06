@@ -7,5 +7,6 @@ import { RealtimeEventsModule } from './realtime-events.module';
 @Module({
   imports: [AuthModule, MessagesModule, RealtimeEventsModule],
   providers: [ChatGateway],
+  exports: [RealtimeEventsModule],
 })
 export class RealtimeModule {}

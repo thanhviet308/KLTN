@@ -1,1 +1,1 @@
-export * from '../../../../../packages/contracts/src/game-rules';
+export * from '@chat/contracts/game-rules';

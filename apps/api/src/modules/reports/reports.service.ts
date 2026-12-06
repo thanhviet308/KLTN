@@ -10,6 +10,7 @@ import { Attachment } from '../database/entities/attachment.entity';
 import { ConversationsService } from '../conversations/conversations.service';
 import { AiProviderService } from '../ai/ai-provider.service';
 import { ChatFilesService } from '../messages/chat-files.service';
+import { RealtimeEvents } from '../realtime/realtime-events.module';
 import { writeNotification } from '../notifications/notification-writer';
 import { pageResult } from '../../common/page.dto';
 import {
@@ -104,6 +105,9 @@ export class ReportsService {
     @Optional()
     @Inject(ChatFilesService)
     private readonly files?: ChatFilesService,
+    @Optional()
+    @Inject(RealtimeEvents)
+    private readonly events?: RealtimeEvents,
   ) {}
 
   private admin(user: User) {
@@ -243,51 +247,62 @@ export class ReportsService {
   }
 
   async create(actorId: string, input: CreateReportDto) {
-    return this.db.transaction(async (manager) => {
-      // Serialize per reporter: repeated submissions and the quota are atomic.
-      await manager.query(
-        "EXEC sp_getapplock @Resource = @0, @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
-        [`reports:${actorId}`],
-      );
-      const snapshot = await this.snapshot(manager, actorId, input);
-      const repository = manager.getRepository(Report);
-      const existing = await repository.findOneBy({
-        reporterId: actorId,
-        targetType: input.targetType,
-        targetId: input.targetId,
-        status: In(['open', 'reviewing']),
-      });
-      if (existing)
-        return {
-          report: { id: existing.id, status: existing.status },
-          duplicate: true,
-        };
-      if (
-        (await repository.countBy({
-          reporterId: actorId,
-          createdAt: MoreThan(new Date(Date.now() - 3600000)),
-        })) >= 20
-      )
-        fail(429, 'REPORT_RATE_LIMIT');
-      const fields = {
-        user: 'reportedUserId',
-        message: 'reportedMessageId',
-        call: 'reportedCallId',
-        attachment: 'reportedAttachmentId',
-      } as const;
-      const row = await repository.save(
-        repository.create({
+    return this.db
+      .transaction(async (manager) => {
+        // Serialize per reporter: repeated submissions and the quota are atomic.
+        await manager.query(
+          "EXEC sp_getapplock @Resource = @0, @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
+          [`reports:${actorId}`],
+        );
+        const snapshot = await this.snapshot(manager, actorId, input);
+        const repository = manager.getRepository(Report);
+        const existing = await repository.findOneBy({
           reporterId: actorId,
           targetType: input.targetType,
           targetId: input.targetId,
-          [fields[input.targetType]]: input.targetId,
-          reason: input.reason,
-          snapshot,
-          status: 'open',
-        }),
-      );
-      return { report: { id: row.id, status: row.status }, duplicate: false };
-    });
+          status: In(['open', 'reviewing']),
+        });
+        if (existing)
+          return {
+            report: { id: existing.id, status: existing.status },
+            duplicate: true,
+          };
+        if (
+          (await repository.countBy({
+            reporterId: actorId,
+            createdAt: MoreThan(new Date(Date.now() - 3600000)),
+          })) >= 20
+        )
+          fail(429, 'REPORT_RATE_LIMIT');
+        const fields = {
+          user: 'reportedUserId',
+          message: 'reportedMessageId',
+          call: 'reportedCallId',
+          attachment: 'reportedAttachmentId',
+        } as const;
+        const row = await repository.save(
+          repository.create({
+            reporterId: actorId,
+            targetType: input.targetType,
+            targetId: input.targetId,
+            [fields[input.targetType]]: input.targetId,
+            reason: input.reason,
+            snapshot,
+            status: 'open',
+          }),
+        );
+        return { report: { id: row.id, status: row.status }, duplicate: false };
+      })
+      .then((outcome) => {
+        if (!outcome.duplicate) {
+          this.events?.adminChanged({
+            scope: 'reports',
+            action: 'report_created',
+            reportId: outcome.report.id,
+          });
+        }
+        return outcome;
+      });
   }
 
   async queue(user: User, input: AdminReportsDto) {
@@ -599,51 +614,60 @@ export class ReportsService {
       size: number;
     },
   ) {
-    return this.db.transaction(async (manager) => {
-      const repository = manager.getRepository(Report);
-      const row = await repository
-        .createQueryBuilder('report')
-        .setLock('pessimistic_write')
-        .addSelect('report.snapshot')
-        .where('report.id = :id', { id: reportId })
-        .getOne();
-      if (!row || row.reporterId.toLowerCase() !== actorId.toLowerCase()) {
-        fail(404, 'REPORT_NOT_FOUND');
-      }
-      if (row.status !== 'open' && row.status !== 'reviewing') {
-        fail(409, 'REPORT_CLOSED');
-      }
-      const prevEvidence =
-        row.snapshot?.evidenceImage &&
-        typeof row.snapshot.evidenceImage === 'object'
-          ? (row.snapshot.evidenceImage as Record<string, unknown>)
-          : null;
-      const previousObjectKey =
-        typeof prevEvidence?.objectKey === 'string'
-          ? prevEvidence.objectKey
-          : null;
-      const evidenceImage = {
-        objectKey: file.objectKey,
-        fileName: file.fileName,
-        mimeType: file.mimeType,
-        size: String(file.size),
-        uploadedAt: new Date().toISOString(),
-      };
-      row.snapshot = {
-        ...(row.snapshot ?? {}),
-        evidenceImage,
-      };
-      await repository.save(row);
-      return {
-        attached: true,
-        previousObjectKey,
-        evidenceImage: {
-          fileName: evidenceImage.fileName,
-          mimeType: evidenceImage.mimeType,
-          size: evidenceImage.size,
-        },
-      };
-    });
+    return this.db
+      .transaction(async (manager) => {
+        const repository = manager.getRepository(Report);
+        const row = await repository
+          .createQueryBuilder('report')
+          .setLock('pessimistic_write')
+          .addSelect('report.snapshot')
+          .where('report.id = :id', { id: reportId })
+          .getOne();
+        if (!row || row.reporterId.toLowerCase() !== actorId.toLowerCase()) {
+          fail(404, 'REPORT_NOT_FOUND');
+        }
+        if (row.status !== 'open' && row.status !== 'reviewing') {
+          fail(409, 'REPORT_CLOSED');
+        }
+        const prevEvidence =
+          row.snapshot?.evidenceImage &&
+          typeof row.snapshot.evidenceImage === 'object'
+            ? (row.snapshot.evidenceImage as Record<string, unknown>)
+            : null;
+        const previousObjectKey =
+          typeof prevEvidence?.objectKey === 'string'
+            ? prevEvidence.objectKey
+            : null;
+        const evidenceImage = {
+          objectKey: file.objectKey,
+          fileName: file.fileName,
+          mimeType: file.mimeType,
+          size: String(file.size),
+          uploadedAt: new Date().toISOString(),
+        };
+        row.snapshot = {
+          ...(row.snapshot ?? {}),
+          evidenceImage,
+        };
+        await repository.save(row);
+        return {
+          attached: true,
+          previousObjectKey,
+          evidenceImage: {
+            fileName: evidenceImage.fileName,
+            mimeType: evidenceImage.mimeType,
+            size: evidenceImage.size,
+          },
+        };
+      })
+      .then((outcome) => {
+        this.events?.adminChanged({
+          scope: 'reports',
+          action: 'report_evidence',
+          reportId,
+        });
+        return outcome;
+      });
   }
 
   async image(
@@ -732,120 +756,130 @@ export class ReportsService {
 
   async review(user: User, id: string, input: ReviewReportDto) {
     this.admin(user);
-    return this.db.transaction(async (manager) => {
-      const repository = manager.getRepository(Report);
-      const row = await repository.findOne({
-        where: { id },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!row) fail(404, 'REPORT_NOT_FOUND');
-      const actorIdLower = user.id.toLowerCase();
-      if (row.reporterId.toLowerCase() === actorIdLower)
-        fail(403, 'REPORT_SELF_REVIEW');
-      if (row.status === 'resolved' || row.status === 'dismissed')
-        fail(409, 'REPORT_CLOSED');
-      if (row.reviewerId && row.reviewerId.toLowerCase() !== actorIdLower)
-        fail(409, 'REPORT_ASSIGNED');
-      row.status = input.status;
-      row.reviewerId = user.id;
-      row.resolution = input.status === 'reviewing' ? null : input.resolution;
-      row.reviewedAt =
-        input.status === 'reviewing'
-          ? null
-          : new Date(Math.max(Date.now(), row.createdAt.getTime()));
-      await repository.save(row);
-      await manager.query(
-        'INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata) VALUES (@0, @1, @2, @3, @4)',
-        [
-          user.id,
-          `report.${input.status}`,
-          'report',
-          row.id,
-          JSON.stringify({
-            reportTargetType: row.targetType ?? null,
-            reportTargetId: row.targetId ?? null,
-            resolution: row.resolution,
-          }),
-        ],
-      );
-      if (row.reviewedAt)
-        await writeNotification(
-          manager,
-          row.reporterId,
-          'report_updated',
-          {
-            title:
-              input.status === 'resolved'
-                ? 'Báo cáo của bạn đã được xử lý'
-                : 'Báo cáo của bạn đã được xem xét',
-            reportId: row.id,
-          },
-          `report_review:${row.id}`,
-        );
-
-      let autoResolvedCount = 0;
-      const relatedUserId =
-        row.reportedUserId ?? (row.targetType === 'user' ? row.targetId : null);
-      if (
-        input.resolveRelated &&
-        input.status === 'resolved' &&
-        relatedUserId &&
-        typeof repository.find === 'function'
-      ) {
-        const siblings = await repository.find({
-          where: {
-            targetType: 'user',
-            targetId: relatedUserId,
-            status: In(['open', 'reviewing']),
-          },
+    return this.db
+      .transaction(async (manager) => {
+        const repository = manager.getRepository(Report);
+        const row = await repository.findOne({
+          where: { id },
           lock: { mode: 'pessimistic_write' },
         });
-        for (const sibling of siblings) {
-          if (
-            sibling.id.toLowerCase() === row.id.toLowerCase() ||
-            sibling.reporterId.toLowerCase() === actorIdLower ||
-            (sibling.reviewerId &&
-              sibling.reviewerId.toLowerCase() !== actorIdLower)
-          ) {
-            continue;
-          }
-          sibling.status = 'resolved';
-          sibling.reviewerId = user.id;
-          sibling.resolution = input.resolution;
-          sibling.reviewedAt = new Date(
-            Math.max(Date.now(), sibling.createdAt.getTime()),
-          );
-          await repository.save(sibling);
-          autoResolvedCount++;
-          await manager.query(
-            'INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata) VALUES (@0, @1, @2, @3, @4)',
-            [
-              user.id,
-              'report.resolved',
-              'report',
-              sibling.id,
-              JSON.stringify({
-                reportTargetType: sibling.targetType ?? null,
-                reportTargetId: sibling.targetId ?? null,
-                resolution: sibling.resolution,
-                linkedReportId: row.id,
-              }),
-            ],
-          );
+        if (!row) fail(404, 'REPORT_NOT_FOUND');
+        const actorIdLower = user.id.toLowerCase();
+        if (row.reporterId.toLowerCase() === actorIdLower)
+          fail(403, 'REPORT_SELF_REVIEW');
+        if (row.status === 'resolved' || row.status === 'dismissed')
+          fail(409, 'REPORT_CLOSED');
+        if (row.reviewerId && row.reviewerId.toLowerCase() !== actorIdLower)
+          fail(409, 'REPORT_ASSIGNED');
+        row.status = input.status;
+        row.reviewerId = user.id;
+        row.resolution = input.status === 'reviewing' ? null : input.resolution;
+        row.reviewedAt =
+          input.status === 'reviewing'
+            ? null
+            : new Date(Math.max(Date.now(), row.createdAt.getTime()));
+        await repository.save(row);
+        await manager.query(
+          'INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata) VALUES (@0, @1, @2, @3, @4)',
+          [
+            user.id,
+            `report.${input.status}`,
+            'report',
+            row.id,
+            JSON.stringify({
+              reportTargetType: row.targetType ?? null,
+              reportTargetId: row.targetId ?? null,
+              resolution: row.resolution,
+            }),
+          ],
+        );
+        if (row.reviewedAt)
           await writeNotification(
             manager,
-            sibling.reporterId,
+            row.reporterId,
             'report_updated',
             {
-              title: 'Báo cáo của bạn đã được xử lý',
-              reportId: sibling.id,
+              title:
+                input.status === 'resolved'
+                  ? 'Báo cáo của bạn đã được xử lý'
+                  : 'Báo cáo của bạn đã được xem xét',
+              reportId: row.id,
             },
-            `report_review:${sibling.id}`,
+            `report_review:${row.id}`,
           );
-        }
-      }
 
-      return { report: row, autoResolvedCount };
-    });
+        let autoResolvedCount = 0;
+        const relatedUserId =
+          row.reportedUserId ??
+          (row.targetType === 'user' ? row.targetId : null);
+        if (
+          input.resolveRelated &&
+          input.status === 'resolved' &&
+          relatedUserId &&
+          typeof repository.find === 'function'
+        ) {
+          const siblings = await repository.find({
+            where: {
+              targetType: 'user',
+              targetId: relatedUserId,
+              status: In(['open', 'reviewing']),
+            },
+            lock: { mode: 'pessimistic_write' },
+          });
+          for (const sibling of siblings) {
+            if (
+              sibling.id.toLowerCase() === row.id.toLowerCase() ||
+              sibling.reporterId.toLowerCase() === actorIdLower ||
+              (sibling.reviewerId &&
+                sibling.reviewerId.toLowerCase() !== actorIdLower)
+            ) {
+              continue;
+            }
+            sibling.status = 'resolved';
+            sibling.reviewerId = user.id;
+            sibling.resolution = input.resolution;
+            sibling.reviewedAt = new Date(
+              Math.max(Date.now(), sibling.createdAt.getTime()),
+            );
+            await repository.save(sibling);
+            autoResolvedCount++;
+            await manager.query(
+              'INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata) VALUES (@0, @1, @2, @3, @4)',
+              [
+                user.id,
+                'report.resolved',
+                'report',
+                sibling.id,
+                JSON.stringify({
+                  reportTargetType: sibling.targetType ?? null,
+                  reportTargetId: sibling.targetId ?? null,
+                  resolution: sibling.resolution,
+                  linkedReportId: row.id,
+                }),
+              ],
+            );
+            await writeNotification(
+              manager,
+              sibling.reporterId,
+              'report_updated',
+              {
+                title: 'Báo cáo của bạn đã được xử lý',
+                reportId: sibling.id,
+              },
+              `report_review:${sibling.id}`,
+            );
+          }
+        }
+
+        return { report: row, autoResolvedCount };
+      })
+      .then((outcome) => {
+        this.events?.adminChanged({
+          scope: 'reports',
+          action: 'report_reviewed',
+          reportId: id,
+        });
+        return outcome;
+      });
   }
 }

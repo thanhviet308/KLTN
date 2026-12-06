@@ -377,15 +377,6 @@ export function CallScreen({
               </View>
             </View>
 
-            {call?.summaryEnabled && (
-              <View
-                style={s.aiChip}
-                accessibilityLabel="Có thể dùng AI tóm tắt theo yêu cầu sau cuộc gọi"
-              >
-                <Text style={s.aiChipText}>✦ AI tóm tắt</Text>
-              </View>
-            )}
-
             {!!combinedError && (
               <View style={[s.errorBanner, { bottom: insets.bottom + 122 }]}>
                 <Text accessibilityRole="alert" style={s.errorText}>
@@ -449,11 +440,6 @@ export function CallScreen({
               <Text accessibilityLiveRegion="polite" style={s.stageStatus}>
                 {status}
               </Text>
-              {call?.summaryEnabled && (
-                <View style={s.aiChipInline}>
-                  <Text style={s.aiChipText}>✦ AI tóm tắt</Text>
-                </View>
-              )}
               {busy && (
                 <ActivityIndicator
                   color="#f3d2b8"
@@ -789,30 +775,5 @@ const s = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     textAlign: 'center',
-  },
-  aiChip: {
-    position: 'absolute',
-    alignSelf: 'center',
-    top: 130,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(243, 210, 184, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(243, 210, 184, 0.32)',
-  },
-  aiChipInline: {
-    marginTop: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(243, 210, 184, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(243, 210, 184, 0.32)',
-  },
-  aiChipText: {
-    color: '#f3d2b8',
-    fontSize: 12,
-    fontWeight: '700',
   },
 });

@@ -1,4 +1,4 @@
-import { GROUP_MEMBER_LIMIT } from '../../../../../packages/contracts/src/group-size';
+import { GROUP_MEMBER_LIMIT } from '@chat/contracts';
 import { useMemo, useState } from 'react';
 import { Avatar } from '../../components/Avatar';
 import { normalizeNameSearch } from '../../lib/normalize-name-search';

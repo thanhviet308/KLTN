@@ -20,7 +20,13 @@
 }
 .notes-list {
   gap: 4px;
-  padding: 36px 2px 4px;
+  padding: 15px 2px 4px;
+}
+.notes-list.has-active-note {
+  padding-top: 24px;
+}
+.notes-list.has-tall-note {
+  padding-top: 38px;
 }
 .notes-list .note-person {
   position: relative;
@@ -34,7 +40,7 @@
   box-sizing: border-box;
   position: absolute;
   z-index: 4;
-  bottom: 55px;
+  bottom: 64px;
   left: 50%;
   transform: translateX(-50%);
   width: max-content;

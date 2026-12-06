@@ -267,8 +267,7 @@
   }
 }
 
-.call-peer-muted-chip,
-.call-ai-chip {
+.call-peer-muted-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -277,18 +276,9 @@
   font-size: 10.5px;
   font-weight: 600;
   line-height: 1.2;
-}
-
-.call-peer-muted-chip {
   background: rgb(239 68 68 / 22%);
   border: 1px solid rgb(248 113 113 / 35%);
   color: #fecaca;
-}
-
-.call-ai-chip {
-  background: rgb(245 158 11 / 18%);
-  border: 1px solid rgb(251 191 36 / 34%);
-  color: #fde68a;
 }
 
 .call-top-actions {

@@ -1,3 +1,4 @@
+import type { SharedUserProfile } from '@chat/contracts/business-rules';
 import { BACKEND_ORIGIN } from './config';
 import { clearHistoryCache } from './chat-history-cache';
 
@@ -33,17 +34,7 @@ export function isDesktopApp(): boolean {
   );
 }
 
-export interface User {
-  id: string;
-  email: string;
-  displayName: string;
-  avatarUrl?: string | null;
-  isBusiness?: boolean;
-  businessTier?: 'lite' | 'pro';
-  role: string;
-  status: string;
-  createdAt: string;
-}
+export type User = SharedUserProfile;
 
 interface Session {
   accessToken: string;
@@ -427,39 +418,6 @@ export async function uploadChatFile<T>(
   ).json() as Promise<T>;
 }
 
-export async function uploadCallRecording(callId: string, audio: Blob) {
-  const attempt = (bearer: string) =>
-    fetch(`${API_ORIGIN}/api/v1/calls/${callId}/recording`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        Authorization: `Bearer ${bearer}`,
-        'X-Auth-Client': 'web',
-        'Content-Type': audio.type || 'application/octet-stream',
-      },
-      body: audio,
-      signal: AbortSignal.timeout(90000),
-    });
-  try {
-    const attemptedToken = await accessToken();
-    let response = await attempt(attemptedToken);
-    if (response.status === 401) {
-      if (token === attemptedToken) await refresh();
-      response = await attempt(await accessToken());
-    }
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new ApiError(
-        response.status,
-        error.code ?? (response.status === 429 ? 'RATE_LIMITED' : 'UNKNOWN'),
-      );
-    }
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
-    throw new ApiError(0, 'NETWORK_ERROR');
-  }
-}
-
 export function currentUserId() {
   return sessionUserId;
 }
@@ -793,8 +751,6 @@ export function errorMessage(error: unknown) {
         'Trạng thái cuộc gọi vừa thay đổi. Vui lòng thử lại.',
       CALL_NO_RECIPIENTS:
         'Cuộc gọi cần ít nhất một thành viên đang hoạt động khác.',
-      CALL_SUMMARY_NOT_READY:
-        'Bản ghi âm cuộc gọi chưa sẵn sàng hoặc cuộc gọi này không hỗ trợ tóm tắt AI.',
       GAME_DIRECT_ONLY:
         'Trò chơi hiện chỉ hỗ trợ trong cuộc trò chuyện riêng giữa hai người.',
       GAME_ALREADY_OPEN: 'Cuộc trò chuyện đang có một ván đấu chưa kết thúc.',

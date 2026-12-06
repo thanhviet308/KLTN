@@ -112,7 +112,14 @@ export class ConversationsController {
     const key = await this.conversations.groupInvite(user.id, id);
     const url =
       this.config.getOrThrow<string>('WEB_ORIGIN') + '/#join=' + id + '.' + key;
-    return { url, image: await QRCode.toDataURL(url, { width: 360 }) };
+    return {
+      url,
+      image: await QRCode.toDataURL(url, {
+        width: 360,
+        margin: 1,
+        errorCorrectionLevel: 'H',
+      }),
+    };
   }
 
   @Delete(':id/invite')

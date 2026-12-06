@@ -1,4 +1,3 @@
-import { BusinessController } from './modules/business/business.controller';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { resolve } from 'node:path';
@@ -7,6 +6,7 @@ import { HealthModule } from './modules/health/health.module';
 import { DatabaseModule } from './modules/database/database.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
+import { BusinessModule } from './modules/business/business.module';
 import { FriendshipsModule } from './modules/friendships/friendships.module';
 import { ConversationsModule } from './modules/conversations/conversations.module';
 import { MessagesModule } from './modules/messages/messages.module';
@@ -23,7 +23,6 @@ import { AdminModule } from './modules/admin/admin.module';
 import { WorkspaceModule } from './modules/workspace/workspace.module';
 
 @Module({
-  controllers: [BusinessController],
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
@@ -35,6 +34,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module';
     HealthModule,
     AuthModule,
     UsersModule,
+    BusinessModule,
     FriendshipsModule,
     MessageRequestsModule,
     ConversationsModule,

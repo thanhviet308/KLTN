@@ -1,7 +1,13 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 const developmentApi = process.env.DEV_API_TARGET ?? 'http://127.0.0.1:3000';
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      '@chat/contracts': resolve(__dirname, '../../packages/contracts/src'),
+    },
+  },
   build: {
     rollupOptions: {
       output: {

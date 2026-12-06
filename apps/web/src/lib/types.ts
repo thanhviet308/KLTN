@@ -1,10 +1,7 @@
+import type { SharedPeerProfile } from '@chat/contracts/business-rules';
+
 /** A user as shown in conversation/friend lists. */
-export interface Peer {
-  avatarUrl?: string | null;
-  id: string;
-  displayName: string;
-  isBusiness?: boolean;
-  businessTier?: 'lite' | 'pro';
+export interface Peer extends SharedPeerProfile {
   friendshipStatus?: 'none' | 'friends' | 'incoming' | 'outgoing';
 }
 

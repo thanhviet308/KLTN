@@ -181,7 +181,7 @@ export function ConversationSummaryPanel({
           title="Bật hoặc tắt âm báo tin nhắn trên trình duyệt này"
         >
           {muted ? <BellOff size={20} /> : <Bell size={20} />}
-          <span>{muted ? 'Bật thông báo' : 'Tắt thông báo'}</span>
+          <span>{muted ? 'Bật âm' : 'Tắt âm'}</span>
         </button>
         <button type="button" onClick={onOpenInfo}>
           <UiIcon name="info" />

@@ -1,20 +1,29 @@
 import { useEffect, useState } from 'react';
+import {
+  formatOrderCountdown,
+  formatVnd,
+  maxFileMbForTier,
+  planLabel,
+  quickReplyLimitForTier,
+  tierLabel,
+  type BusinessBilling,
+  type BusinessPlan,
+  type BusinessTier,
+  type PlanId,
+} from './business-rules';
 
-export type BusinessTier = 'lite' | 'pro';
-export type BusinessBilling = 'monthly' | 'yearly';
-export type PlanId =
-  'lite_monthly' | 'lite_yearly' | 'pro_monthly' | 'pro_yearly';
-
-export interface BusinessPlan {
-  id: PlanId;
-  tier: BusinessTier;
-  billing: BusinessBilling;
-  amount: number;
-  days: number;
-  communityLimit: number;
-  maxFileMb: number;
-  quickReplyLimit: number;
-}
+export {
+  formatOrderCountdown,
+  formatVnd,
+  maxFileMbForTier,
+  planLabel,
+  quickReplyLimitForTier,
+  tierLabel,
+  type BusinessBilling,
+  type BusinessPlan,
+  type BusinessTier,
+  type PlanId,
+};
 
 export interface BusinessStatus {
   plans: BusinessPlan[];
@@ -29,18 +38,6 @@ export interface BusinessStatus {
   orderPaid: boolean;
 }
 
-export function maxFileMbForTier(tier?: BusinessTier | null): number {
-  if (tier === 'pro') return 50;
-  if (tier === 'lite') return 25;
-  return 10;
-}
-
-export function quickReplyLimitForTier(tier?: BusinessTier | null): number {
-  if (tier === 'pro') return 50;
-  if (tier === 'lite') return 15;
-  return 3;
-}
-
 export interface Order {
   code: string;
   planId?: PlanId;
@@ -52,16 +49,17 @@ export interface Order {
   expiresAt?: string;
 }
 
-export function formatOrderCountdown(seconds: number): string {
-  const safe = Math.max(0, Math.floor(seconds));
-  const mins = Math.floor(safe / 60);
-  const secs = safe % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+export interface BusinessCheckoutSignal {
+  seq: number;
+  orderCode?: string;
 }
+
+const ORDER_POLL_INTERVAL_MS = 2500;
 
 export function useBusinessCheckout(
   request: <T>(path: string, body?: object) => Promise<T>,
   describeError: (e: unknown) => string,
+  signal?: BusinessCheckoutSignal,
 ) {
   const [status, setStatus] = useState<BusinessStatus>();
   const [order, setOrder] = useState<Order>();
@@ -70,6 +68,49 @@ export function useBusinessCheckout(
   const [paid, setPaid] = useState(false);
   const [revision, setRevision] = useState(0);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!signal || signal.seq <= 0) return;
+    if (
+      order &&
+      signal.orderCode &&
+      signal.orderCode.toUpperCase() === order.code.toUpperCase()
+    ) {
+      setOrder(undefined);
+      setPaid(true);
+    }
+    setRevision((v) => v + 1);
+  }, [signal?.seq]);
+
+  useEffect(() => {
+    const root = globalThis as {
+      addEventListener?: (type: string, listener: () => void) => void;
+      removeEventListener?: (type: string, listener: () => void) => void;
+      document?: {
+        visibilityState?: string;
+        addEventListener?: (type: string, listener: () => void) => void;
+        removeEventListener?: (type: string, listener: () => void) => void;
+      };
+    };
+    if (!order || typeof root.addEventListener !== 'function') {
+      return;
+    }
+    const onWake = () => {
+      if (
+        root.document?.visibilityState &&
+        root.document.visibilityState !== 'visible'
+      ) {
+        return;
+      }
+      setRevision((v) => v + 1);
+    };
+    root.addEventListener('focus', onWake);
+    root.document?.addEventListener?.('visibilitychange', onWake);
+    return () => {
+      root.removeEventListener?.('focus', onWake);
+      root.document?.removeEventListener?.('visibilitychange', onWake);
+    };
+  }, [order]);
 
   useEffect(() => {
     if (!order?.expiresAt) {
@@ -100,6 +141,7 @@ export function useBusinessCheckout(
     }, 1000);
     return () => clearInterval(interval);
   }, [order]);
+
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -121,7 +163,7 @@ export function useBusinessCheckout(
       } catch (e) {
         if (live) setError(describeError(e));
       }
-      if (live && order) timer = setTimeout(refresh, 5000);
+      if (live && order) timer = setTimeout(refresh, ORDER_POLL_INTERVAL_MS);
     }
     void refresh();
     return () => {
@@ -155,22 +197,3 @@ export function useBusinessCheckout(
     retry: () => setRevision((v) => v + 1),
   };
 }
-
-export const tierLabel = (tier: BusinessTier) =>
-  tier === 'pro' ? 'Business Pro' : 'Business Lite';
-
-export const planLabel = (plan: PlanId) => {
-  switch (plan) {
-    case 'lite_monthly':
-      return 'Business Lite · Gói tháng';
-    case 'lite_yearly':
-      return 'Business Lite · Gói năm';
-    case 'pro_monthly':
-      return 'Business Pro · Gói tháng';
-    case 'pro_yearly':
-      return 'Business Pro · Gói năm';
-  }
-};
-
-export const formatVnd = (amount: number) =>
-  amount.toLocaleString('vi-VN') + 'đ';

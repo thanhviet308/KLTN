@@ -1053,11 +1053,13 @@ function ReportReview({
 
 export function ReportQueue({
   user,
+  refreshSeq,
   onCount,
   onInspectUser,
   onAuditChanged,
 }: {
   user?: api.User;
+  refreshSeq?: number;
   onCount: (count: number) => void;
   onInspectUser?: (userId: string) => void;
   onAuditChanged?: () => void;
@@ -1076,13 +1078,22 @@ export function ReportQueue({
   const [notice, setNotice] = useTransientNotice();
   const alive = useRef(true);
   const requestSeq = useRef(0);
+  const itemsCountRef = useRef(0);
+  itemsCountRef.current = items.length;
 
   const load = useCallback(
-    async (next?: string, status = statusFilter, targetType = targetFilter) => {
+    async (
+      next?: string,
+      status = statusFilter,
+      targetType = targetFilter,
+      silent = false,
+    ) => {
       if (!user) return;
       const req = ++requestSeq.current;
-      setLoading(true);
-      setError('');
+      if (!silent) {
+        setLoading(true);
+        setError('');
+      }
       try {
         const params = new URLSearchParams({ limit: '20' });
         if (next) params.set('cursor', next);
@@ -1094,31 +1105,48 @@ export function ReportQueue({
           pendingCount: number;
         }>(`/admin/reports?${params.toString()}`);
         if (!alive.current || req !== requestSeq.current) return;
-        setItems((previous) =>
-          next
-            ? [
-                ...previous,
-                ...page.items.filter(
-                  (item) => !previous.some((old) => old.id === item.id),
-                ),
-              ]
-            : page.items,
-        );
-        setCursor(page.nextCursor);
+        setItems((previous) => {
+          if (next) {
+            return [
+              ...previous,
+              ...page.items.filter(
+                (item) => !previous.some((old) => old.id === item.id),
+              ),
+            ];
+          }
+          if (silent && previous.length > page.items.length) {
+            const freshIds = new Set(page.items.map((item) => item.id));
+            return [
+              ...page.items,
+              ...previous
+                .slice(page.items.length)
+                .filter((old) => !freshIds.has(old.id)),
+            ];
+          }
+          return page.items;
+        });
+        if (!silent || next || itemsCountRef.current <= page.items.length) {
+          setCursor(page.nextCursor);
+        }
         setPending(page.pendingCount);
         onCount(page.pendingCount);
+        if (silent) setError('');
       } catch (cause) {
-        if (alive.current && req === requestSeq.current) {
+        if (alive.current && req === requestSeq.current && !silent) {
           setError(reportError(cause));
         }
       } finally {
-        if (alive.current && req === requestSeq.current) {
+        if (alive.current && req === requestSeq.current && !silent) {
           setLoading(false);
         }
       }
     },
     [user, onCount, statusFilter, targetFilter],
   );
+
+  const silentLoadRef = useRef<() => Promise<void>>(async () => {});
+  silentLoadRef.current = () =>
+    load(undefined, statusFilter, targetFilter, true);
 
   useEffect(() => {
     alive.current = true;
@@ -1127,6 +1155,11 @@ export function ReportQueue({
       alive.current = false;
     };
   }, [load, statusFilter, targetFilter]);
+
+  useEffect(() => {
+    if (!refreshSeq) return;
+    void silentLoadRef.current();
+  }, [refreshSeq]);
 
   const filteredItems = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -1275,7 +1308,7 @@ export function ReportQueue({
         <div className="admin-empty" role="status">
           <Flag size={28} />
           <h3>Đang tải danh sách báo cáo…</h3>
-          <p>Đang đồng bộ dữ liệu kiểm duyệt từ máy chủ SQL Server.</p>
+          <p>Đang tải dữ liệu kiểm duyệt mới nhất.</p>
         </div>
       ) : !loading && !error && !filteredItems.length ? (
         <div className="admin-empty">

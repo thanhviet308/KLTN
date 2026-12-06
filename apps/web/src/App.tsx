@@ -178,11 +178,16 @@ export function App() {
     const onFocus = () => {
       void renew();
     };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void renew();
+    };
     window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       active = false;
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [user?.id]);
 

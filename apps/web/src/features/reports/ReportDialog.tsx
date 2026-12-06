@@ -230,7 +230,7 @@ export function ReportDialog({
           />
           <small>{detail.length}/1.900 ký tự</small>
 
-          <label>Ảnh chụp màn hình bằng chứng (tùy chọn · hỗ trợ Ctrl+V)</label>
+          <label>Ảnh bằng chứng (tùy chọn)</label>
           <input
             ref={fileInputRef}
             type="file"
@@ -250,9 +250,7 @@ export function ReportDialog({
               onClick={() => fileInputRef.current?.click()}
             >
               <ImagePlus size={18} />
-              <span>
-                Chọn ảnh bằng chứng hoặc bấm Ctrl+V để dán ảnh chụp màn hình
-              </span>
+              <span>Tải ảnh chụp màn hình lên</span>
             </button>
           ) : (
             <div className="report-upload-preview">

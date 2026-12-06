@@ -37,6 +37,7 @@ import {
 interface Connection {
   token: string;
   userId: string;
+  role: string;
   displayName: string;
   expiresAt: number;
   window: number;
@@ -103,6 +104,12 @@ export class ChatGateway
     });
     this.events.onFriendshipChange?.((userA, userB, status) => {
       this.handleFriendshipChange(userA, userB, status);
+    });
+    this.events.onBusinessChange?.((payload) => {
+      this.emitToUser(payload.userId, 'account:business-updated', payload);
+    });
+    this.events.onAdminEvent?.((payload) => {
+      this.emitToAdmins('admin:updated', payload);
     });
     server.use((socket, next) => {
       if (
@@ -175,6 +182,7 @@ export class ChatGateway
     this.connections.set(socket.id, {
       token,
       userId: principal.user.id,
+      role: principal.user.role,
       displayName: principal.user.displayName,
       expiresAt: claims.exp * 1000,
       window: Date.now(),
@@ -205,8 +213,21 @@ export class ChatGateway
   private emitToUser(userId: string, event: string, payload: unknown) {
     if (this.closing || !this.server?.sockets) return;
     const now = Date.now();
+    const targetUserId = userId.toLowerCase();
     for (const [id, conn] of this.connections) {
-      if (conn.userId !== userId || conn.expiresAt <= now) continue;
+      if (conn.userId.toLowerCase() !== targetUserId || conn.expiresAt <= now)
+        continue;
+      const target = this.server.sockets.get(id);
+      if (target?.connected && typeof target.emit === 'function')
+        target.emit(event, payload);
+    }
+  }
+
+  private emitToAdmins(event: string, payload: unknown) {
+    if (this.closing || !this.server?.sockets) return;
+    const now = Date.now();
+    for (const [id, conn] of this.connections) {
+      if (conn.role !== 'admin' || conn.expiresAt <= now) continue;
       const target = this.server.sockets.get(id);
       if (target?.connected && typeof target.emit === 'function')
         target.emit(event, payload);
@@ -864,7 +885,8 @@ export class ChatGateway
           continue;
         }
         try {
-          await this.auth.authenticate(connection.token);
+          const principal = await this.auth.authenticate(connection.token);
+          connection.role = principal.user.role;
         } catch (error) {
           if (error instanceof HttpException && error.getStatus() === 401)
             socket.disconnect(true);

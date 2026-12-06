@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import * as api from '../../lib/api';
 import type { User } from '../../lib/api';
+import { acquireChatSocket } from '../../lib/realtime';
 import { AdminAuditCompliance } from './AdminAuditCompliance';
 import { AdminBusiness } from './AdminBusiness';
 import { AdminUsers } from './AdminUsers';
@@ -44,11 +45,12 @@ import {
   type AdminUserAccount,
 } from './admin-export';
 import {
+  buildDemoDashboard,
+  chartDate,
+  formatShortIsoDate,
   initialUsers,
-  sections,
-  type AdminSection,
-  type AdminUser,
-} from './admin-model';
+} from './admin-demo';
+import { sections, type AdminSection, type AdminUser } from './admin-model';
 import './admin.css';
 import { ReportQueue } from '../reports/ReportQueue';
 
@@ -60,7 +62,6 @@ const icons = {
   activity: ClipboardList,
 };
 
-const demoSeries = [32, 47, 38, 62, 51, 73, 64, 85, 69, 93, 82, 108, 96, 124];
 type SeriesMetric = 'messages' | 'newUsers' | 'calls' | 'games';
 
 const metricLabels: Record<SeriesMetric, string> = {
@@ -70,16 +71,6 @@ const metricLabels: Record<SeriesMetric, string> = {
   games: 'Trò chơi',
 };
 
-function chartDate(index: number, period: string) {
-  return new Date(
-    Date.UTC(2026, 10, 13 - Number(period) + index),
-  ).toLocaleDateString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    timeZone: 'UTC',
-  });
-}
-
 const avatarTones = ['peach', 'sage', 'lilac', 'sand'] as const;
 function avatarTone(seed: string) {
   let hash = 0;
@@ -87,94 +78,6 @@ function avatarTone(seed: string) {
     hash = (hash * 31 + seed.charCodeAt(i)) | 0;
   }
   return avatarTones[Math.abs(hash) % avatarTones.length];
-}
-
-function formatShortIsoDate(isoDate: string) {
-  const [, m, d] = isoDate.split('-');
-  return d && m ? `${d}/${m}` : isoDate;
-}
-
-function buildDemoDashboard(
-  daysCount: number,
-  pendingCount: number,
-): AdminDashboardData {
-  const slice = demoSeries.slice(-Math.min(daysCount, demoSeries.length));
-  return {
-    days: daysCount,
-    users: {
-      total: 2846,
-      active: 2790,
-      blocked: 42,
-      deleted: 14,
-      admins: 5,
-      active24h: 612,
-      active7d: 1840,
-      newPeriod: 128,
-      newPreviousPeriod: 112,
-    },
-    totals: {
-      messagesToday: 1829,
-      messagesPeriod: 18294,
-      messagesPreviousPeriod: 16905,
-      callsPeriod: 412,
-      callsPreviousPeriod: 378,
-      gamesPeriod: 196,
-      gamesPreviousPeriod: 165,
-      groupsTotal: 326,
-      directConversationsTotal: 1480,
-      pendingReports: pendingCount,
-      spamDetectedPeriod: 19,
-      recalledMessagesPeriod: 64,
-      uploadFilesTotal: 1284,
-      uploadBytesTotal: String(428 * 1024 * 1024),
-    },
-    series: slice.map((val, idx) => ({
-      date: `2026-11-${String(Math.max(1, 18 - slice.length + idx + 1)).padStart(2, '0')}`,
-      newUsers: Math.max(2, Math.round(val / 10)),
-      messages: val * 12,
-      calls: Math.max(1, Math.round(val / 3)),
-      games: Math.max(1, Math.round(val / 5)),
-    })),
-    breakdown: {
-      messageTypes: {
-        text: 14120,
-        image: 2460,
-        file: 680,
-        voice: 520,
-        location: 102,
-        call: 412,
-      },
-      calls: {
-        audio: 248,
-        video: 164,
-        completed: 336,
-        missedOrRejected: 76,
-        totalDurationSeconds: 94200,
-        aiSummaries: 82,
-      },
-      aiJobs: {
-        total: 645,
-        completed: 638,
-        chat: 310,
-        summary: 145,
-        replySuggestions: 190,
-      },
-      reports: {
-        total: 48,
-        open: pendingCount,
-        reviewing: 2,
-        resolved: 36,
-        dismissed: 7,
-        byTarget: {
-          user: 9,
-          message: 26,
-          attachment: 8,
-          call: 5,
-          conversation: 0,
-        },
-      },
-    },
-  };
 }
 
 export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
@@ -200,17 +103,21 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
   const [recentRealUsers, setRecentRealUsers] = useState<AdminUserAccount[]>(
     [],
   );
+  const [businessRefreshSeq, setBusinessRefreshSeq] = useState(0);
+  const [reportsRefreshSeq, setReportsRefreshSeq] = useState(0);
 
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const dashboardRequest = useRef(0);
 
   const loadDashboard = useCallback(
-    async (days = period) => {
+    async (days = period, silent = false) => {
       if (!isAdmin) return;
       const request = ++dashboardRequest.current;
-      setDashboardLoading(true);
-      setDashboardError('');
+      if (!silent) {
+        setDashboardLoading(true);
+        setDashboardError('');
+      }
       try {
         const [dash, recent] = await Promise.all([
           api.authenticated<AdminDashboardData>(
@@ -224,17 +131,83 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
         setDashboard(dash);
         setPending(dash.totals.pendingReports);
         setRecentRealUsers(recent.items);
+        if (silent) setDashboardError('');
       } catch (e) {
-        if (request === dashboardRequest.current)
+        if (request === dashboardRequest.current && !silent)
           setDashboardError(api.errorMessage(e));
       } finally {
-        if (request === dashboardRequest.current) {
+        if (request === dashboardRequest.current && !silent) {
           setDashboardLoading(false);
         }
       }
     },
     [isAdmin, period],
   );
+
+  const sectionRef = useRef(section);
+  sectionRef.current = section;
+  const periodRef = useRef(period);
+  periodRef.current = period;
+
+  useEffect(() => {
+    if (!isAdmin || !user?.id) return;
+    let stopped = false;
+    const hub = acquireChatSocket(user.id);
+    const client = hub.socket;
+    const onAdminUpdated = (event?: {
+      scope?: 'business' | 'reports';
+      action?: string;
+      orderCode?: string;
+    }) => {
+      if (stopped || !event) return;
+      if (event.scope === 'business') {
+        setBusinessRefreshSeq((v) => v + 1);
+        if (event.action === 'order_paid') {
+          setNotice(
+            event.orderCode
+              ? `Đơn Business ${event.orderCode} vừa được thanh toán thành công.`
+              : 'Vừa có đơn Business thanh toán thành công.',
+          );
+        }
+        return;
+      }
+      if (event.scope === 'reports') {
+        setReportsRefreshSeq((v) => v + 1);
+        void loadDashboard(periodRef.current, true);
+        if (
+          event.action === 'report_created' &&
+          sectionRef.current !== 'reports'
+        ) {
+          setNotice('Có báo cáo vi phạm mới vừa được gửi đến hàng đợi.');
+        }
+      }
+    };
+    client.on('admin:updated', onAdminUpdated);
+
+    let lastFocusSync = 0;
+    const onWake = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastFocusSync < 5000) return;
+      lastFocusSync = now;
+      void loadDashboard(periodRef.current, true);
+      if (sectionRef.current === 'business') {
+        setBusinessRefreshSeq((v) => v + 1);
+      } else if (sectionRef.current === 'reports') {
+        setReportsRefreshSeq((v) => v + 1);
+      }
+    };
+    window.addEventListener('focus', onWake);
+    document.addEventListener('visibilitychange', onWake);
+
+    return () => {
+      stopped = true;
+      client.off('admin:updated', onAdminUpdated);
+      window.removeEventListener('focus', onWake);
+      document.removeEventListener('visibilitychange', onWake);
+      hub.release();
+    };
+  }, [isAdmin, user?.id, loadDashboard]);
 
   useEffect(() => {
     void loadDashboard(period);
@@ -1359,9 +1332,10 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
           {section === 'reports' && (
             <ReportQueue
               user={user}
+              refreshSeq={reportsRefreshSeq}
               onCount={setPending}
               onInspectUser={(targetUserId) => navigate('users', targetUserId)}
-              onAuditChanged={() => void loadDashboard(period)}
+              onAuditChanged={() => void loadDashboard(period, true)}
             />
           )}
 
@@ -1369,6 +1343,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
             (isAdmin && user ? (
               <AdminBusiness
                 adminName={user.displayName}
+                refreshSeq={businessRefreshSeq}
                 onNotify={setNotice}
                 onExpired={onBack}
               />

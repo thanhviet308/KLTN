@@ -14,7 +14,7 @@ import type {
 } from './admin.dto';
 import { RealtimeEvents } from '../realtime/realtime-events.module';
 import { ChatFilesService } from '../messages/chat-files.service';
-import { cleanupExpiredPendingOrders } from '../business/business.controller';
+import { cleanupExpiredPendingOrders } from '../business/business.service';
 
 @Injectable()
 export class AccountsService {

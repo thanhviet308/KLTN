@@ -142,29 +142,6 @@ export const homeStyles = {
   callIconBadgeMissed: {
     backgroundColor: '#fde8e8',
   },
-  callSummaryButton: {
-    alignSelf: 'stretch',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: '#f6eee3',
-    borderWidth: 1,
-    borderColor: '#decbb6',
-  },
-  callSummaryButtonMine: {
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderColor: 'rgba(255,255,255,0.28)',
-  },
-  callSummaryButtonText: {
-    color: '#8f471f',
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-  callSummaryButtonTextMine: {
-    color: '#fff7ef',
-  },
   voiceTranscribePill: {
     paddingHorizontal: 8,
     paddingVertical: 4,
