@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import * as api from '../../lib/api';
 import type { User } from '../../lib/api';
+import { PingPongLogo } from '../../components/PingPongLogo';
 import { acquireChatSocket } from '../../lib/realtime';
 import { AdminAuditCompliance } from './AdminAuditCompliance';
 import { AdminBusiness } from './AdminBusiness';
@@ -531,8 +532,8 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
             onBack();
           }}
         >
-          <span>
-            <MessageCircle size={23} />
+          <span className="admin-brand-logo-wrap" aria-hidden="true">
+            <PingPongLogo size={38} />
           </span>
           PingPong<span className="admin-brand-dot">.</span>
         </a>

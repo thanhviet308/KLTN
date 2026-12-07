@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import * as api from '../../lib/api';
+import { PingPongLogo } from '../../components/PingPongLogo';
 import { ForgotPassword } from './ForgotPassword';
 import '../../styles/auth-design.css';
 
@@ -259,10 +260,7 @@ export function AuthPage({
     >
       <header className="auth-topbar">
         <a className="brand" href="/" aria-label="PingPong — trang chủ">
-          <span className="social-brand-icon" aria-hidden="true">
-            <i>•••</i>
-            <i>•••</i>
-          </span>
+          <PingPongLogo size={42} className="auth-brand-logo" />
           <span>
             Ping<span className="brand-coral">Pong</span>
           </span>

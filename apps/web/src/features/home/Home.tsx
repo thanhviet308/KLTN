@@ -26,6 +26,7 @@ import { AiChatbox } from '../ai/AiChatbox';
 import { NotificationCenter } from '../notifications/NotificationCenter';
 import type { NotificationDestination } from '../notifications/notification-model';
 import { Avatar } from '../../components/Avatar';
+import { PingPongLogo } from '../../components/PingPongLogo';
 import { UiIcon } from '../../components/UiIcon';
 import { presenceLabel, usePresence } from '../../hooks/usePresence';
 import { installAudioUnlock } from '../../lib/notification-sounds';
@@ -469,7 +470,10 @@ export function Home({
       )}
       <header className="home-header">
         <a href="/" className="brand">
-          <span className="brand-icon">P</span> PingPong
+          <span className="brand-icon brand-icon-graphic" aria-hidden="true">
+            <PingPongLogo size={40} />
+          </span>{' '}
+          PingPong
           <span className="brand-dot">.</span>
         </a>
         <nav className="home-nav" aria-label="Điều hướng PingPong">

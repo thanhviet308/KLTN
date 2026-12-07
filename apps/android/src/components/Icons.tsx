@@ -1,20 +1,18 @@
 import React from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
-import { ICON_URIS, type IconAssetName } from './icon-assets';
+import { Image, StyleSheet } from 'react-native';
+import { BRAND_LOGO_URI, ICON_URIS, type IconAssetName } from './icon-assets';
 
 /**
- * Overlapping dual speech bubbles from the Web Auth brand mark.
+ * Official PingPong app brand mark (dual chat bubbles, orbit swoosh & paper plane).
  */
 export function SocialBrandIcon() {
   return (
-    <View style={iconStyles.socialWrap} accessibilityElementsHidden>
-      <View style={iconStyles.socialBubblePrimary}>
-        <Text style={iconStyles.socialDots}>•••</Text>
-      </View>
-      <View style={iconStyles.socialBubbleCoral}>
-        <Text style={iconStyles.socialDots}>•••</Text>
-      </View>
-    </View>
+    <Image
+      source={{ uri: BRAND_LOGO_URI }}
+      resizeMode="contain"
+      style={iconStyles.brandMark}
+      accessibilityElementsHidden
+    />
   );
 }
 
@@ -84,40 +82,9 @@ export function UiGlyph({
 }
 
 const iconStyles = StyleSheet.create({
-  socialWrap: {
-    width: 44,
-    height: 34,
-    position: 'relative',
-  },
-  socialBubblePrimary: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 30,
-    height: 25,
-    borderRadius: 13,
-    borderBottomLeftRadius: 4,
-    backgroundColor: '#6a1e50',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  socialBubbleCoral: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    width: 30,
-    height: 25,
-    borderRadius: 13,
-    borderBottomRightRadius: 4,
-    backgroundColor: '#ff7c71',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  socialDots: {
-    color: '#fff4f6',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1,
-    lineHeight: 12,
+  brandMark: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
   },
 });

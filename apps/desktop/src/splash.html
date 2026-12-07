@@ -36,17 +36,18 @@
         text-align: center;
       }
       .logo {
-        width: 76px;
-        height: 76px;
-        border-radius: 22px;
-        background: linear-gradient(135deg, #ce612b 0%, #9e3f14 100%);
-        color: #fffdf9;
-        display: grid;
-        place-items: center;
-        font-size: 42px;
-        font-weight: 900;
-        box-shadow: 0 16px 36px rgba(158, 63, 20, 0.24);
+        width: 84px;
+        height: 84px;
+        border-radius: 20px;
+        display: block;
+        overflow: hidden;
+        box-shadow: 0 16px 36px rgba(246, 77, 83, 0.28);
         margin-bottom: 20px;
+      }
+      .logo svg {
+        display: block;
+        width: 100%;
+        height: 100%;
       }
       h1 {
         margin: 0;
@@ -126,7 +127,82 @@
   </head>
   <body>
     <main class="shell">
-      <div class="logo" aria-hidden="true">P</div>
+      <div class="logo" aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+          <defs>
+            <linearGradient id="pp-bg" x1="6%" y1="4%" x2="92%" y2="96%">
+              <stop offset="0%" stop-color="#FCC58F" />
+              <stop offset="34%" stop-color="#FA9870" />
+              <stop offset="70%" stop-color="#F86B5B" />
+              <stop offset="100%" stop-color="#F64D53" />
+            </linearGradient>
+            <radialGradient id="pp-glow" cx="18%" cy="14%" r="58%">
+              <stop offset="0%" stop-color="#FFE6C2" stop-opacity="0.46" />
+              <stop offset="100%" stop-color="#FFE6C2" stop-opacity="0" />
+            </radialGradient>
+            <linearGradient id="pp-front" x1="22%" y1="12%" x2="82%" y2="94%">
+              <stop offset="0%" stop-color="#FFFFFF" />
+              <stop offset="66%" stop-color="#FFF9F8" />
+              <stop offset="100%" stop-color="#FFE4DF" />
+            </linearGradient>
+            <linearGradient id="pp-back" x1="30%" y1="8%" x2="75%" y2="96%">
+              <stop offset="0%" stop-color="#FFF0EC" stop-opacity="0.82" />
+              <stop offset="55%" stop-color="#FFCFC7" stop-opacity="0.66" />
+              <stop offset="100%" stop-color="#FFB7AD" stop-opacity="0.56" />
+            </linearGradient>
+            <linearGradient id="pp-dots" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#FA7963" />
+              <stop offset="100%" stop-color="#F65555" />
+            </linearGradient>
+            <linearGradient id="pp-orbit" x1="0%" y1="85%" x2="100%" y2="15%">
+              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.94" />
+              <stop offset="48%" stop-color="#FFFFFF" stop-opacity="0.70" />
+              <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.95" />
+            </linearGradient>
+          </defs>
+          <rect width="512" height="512" rx="116" fill="url(#pp-bg)" />
+          <rect width="512" height="512" rx="116" fill="url(#pp-glow)" />
+          <g transform="translate(-8, -20) scale(1.10)">
+            <path
+              d="M 258 192 C 294 171, 330 156, 362 147 C 332 162, 297 179, 264 201 Z"
+              fill="#FFFFFF"
+              fill-opacity="0.80"
+            />
+            <path
+              d="M 310 194 C 368 194, 412 232, 412 281 C 412 310, 396 335, 371 351 C 374 363, 381 373, 388 380 C 392 384, 389 391, 382 390 C 366 388, 350 381, 338 371 C 328 373, 318 374, 307 374 C 247 374, 200 335, 200 283 C 200 233, 248 194, 310 194 Z"
+              fill="url(#pp-back)"
+            />
+            <path
+              d="M 216 132 C 285 132, 339 175, 339 231 C 339 287, 285 330, 215 330 C 194 330, 174 326, 157 319 C 141 330, 124 336, 110 338 C 101 339, 97 332, 102 324 C 109 313, 115 301, 117 289 C 101 273, 92 253, 92 231 C 92 175, 147 132, 216 132 Z"
+              fill="url(#pp-front)"
+            />
+            <circle cx="165" cy="232" r="17.5" fill="url(#pp-dots)" />
+            <circle cx="215" cy="232" r="17.5" fill="url(#pp-dots)" />
+            <circle cx="265" cy="232" r="17.5" fill="url(#pp-dots)" />
+            <path
+              d="M 99 278 C 62 312, 57 347, 94 361 C 142 379, 248 353, 340 302 C 419 258, 454 209, 431 186 C 422 177, 405 175, 383 179 C 401 179, 414 183, 419 192 C 433 213, 394 257, 321 296 C 234 343, 140 364, 102 348 C 76 336, 78 308, 105 281 Z"
+              fill="url(#pp-orbit)"
+            />
+            <path
+              d="M 192 355 C 256 347, 328 319, 383 279 C 330 312, 260 340, 194 351 Z"
+              fill="#FFFFFF"
+              fill-opacity="0.62"
+            />
+            <path
+              d="M 442 100 C 448 98, 451 104, 448 110 L 415 174 C 412 180, 405 181, 400 177 L 389 156 L 377 175 C 374 178, 370 177, 370 173 L 372 146 L 339 134 C 333 132, 334 124, 340 122 L 442 100 Z"
+              fill="#FFFFFF"
+            />
+            <path
+              d="M 447 102 L 372 146 L 370 173 C 370 177, 374 178, 377 175 L 389 156 L 447 102 Z"
+              fill="#F9C7BE"
+            />
+            <path
+              d="M 370 173 L 389 156 L 377 175 C 374 178, 370 177, 370 173 Z"
+              fill="#EE9D92"
+            />
+          </g>
+        </svg>
+      </div>
       <h1>PingPong<span>.</span></h1>
       <p id="status-text">
         Đang khởi động không gian trò chuyện thời gian thực…

@@ -24,6 +24,11 @@ export const baseStyles = {
     justifyContent: 'center',
     backgroundColor: '#b75020',
   },
+  brandLogoImage: {
+    width: 36,
+    height: 36,
+    borderRadius: 9,
+  } satisfies ImageStyle,
   brandIconInverse: { backgroundColor: '#f3d2b8' },
   brandIconText: {
     color: 'white',

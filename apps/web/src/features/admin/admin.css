@@ -155,10 +155,17 @@
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 12px;
+  border-radius: 11px;
   color: #ffffff;
-  background: linear-gradient(135deg, #c95d28 0%, #9f3e12 100%);
-  box-shadow: 0 6px 14px rgb(183 80 32 / 26%);
+  background: transparent;
+  overflow: hidden;
+  box-shadow: 0 6px 14px rgb(246 77 83 / 24%);
+}
+
+.admin-brand > span:first-child svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .admin-brand .admin-brand-dot {

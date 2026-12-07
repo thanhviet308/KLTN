@@ -4,6 +4,7 @@ import * as api from '../api';
 import type { Peer } from '../presence';
 import { initials } from '../utils';
 import { styles } from '../styles';
+import { BRAND_LOGO_URI } from './icon-assets';
 
 export function Centered({ label }: { label: string }) {
   return (
@@ -24,6 +25,11 @@ export function Brand({ inverse = false }: { inverse?: boolean }) {
           P
         </Text>
       </View>
+      <Image
+        source={{ uri: BRAND_LOGO_URI }}
+        resizeMode="contain"
+        style={styles.brandLogoImage}
+      />
       <Text style={[styles.brandName, inverse && styles.brandNameInverse]}>
         PingPong<Text style={styles.brandPeriod}>.</Text>
       </Text>
