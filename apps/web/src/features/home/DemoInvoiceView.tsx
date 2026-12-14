@@ -5,10 +5,11 @@ import {
   FileCheck2,
   ReceiptText,
   ChevronRight,
+  ShieldCheck,
+  Printer,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import {
-  invoiceLines,
   planLabel,
   formatVnd,
   type DemoInvoice,
@@ -16,6 +17,85 @@ import {
   type useBusinessCheckout,
 } from '@chat/contracts';
 import './demo-invoice.css';
+
+function readThreeDigits(num: number, showLeadingZero: boolean) {
+  const digits = [
+    'không',
+    'một',
+    'hai',
+    'ba',
+    'bốn',
+    'năm',
+    'sáu',
+    'bảy',
+    'tám',
+    'chín',
+  ];
+  const h = Math.floor(num / 100);
+  const t = Math.floor((num % 100) / 10);
+  const u = num % 10;
+  const parts: string[] = [];
+  if (h > 0 || showLeadingZero) parts.push(`${digits[h]} trăm`);
+  if (t > 1) {
+    parts.push(`${digits[t]} mươi`);
+    if (u === 1) parts.push('mốt');
+    else if (u === 4) parts.push('tư');
+    else if (u === 5) parts.push('lăm');
+    else if (u > 0) parts.push(digits[u]);
+  } else if (t === 1) {
+    parts.push('mười');
+    if (u === 5) parts.push('lăm');
+    else if (u > 0) parts.push(digits[u]);
+  } else if (u > 0) {
+    if (h > 0 || showLeadingZero) parts.push('linh');
+    parts.push(digits[u]);
+  }
+  return parts.join(' ');
+}
+
+function vndToWords(amount: number) {
+  const value = Math.max(0, Math.round(amount));
+  if (value === 0) return 'Không đồng';
+  const units = ['', 'nghìn', 'triệu', 'tỷ'];
+  const groups: number[] = [];
+  let remaining = value;
+  while (remaining > 0) {
+    groups.push(remaining % 1000);
+    remaining = Math.floor(remaining / 1000);
+  }
+  const parts: string[] = [];
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const group = groups[i];
+    if (group === 0) continue;
+    const text = readThreeDigits(group, i < groups.length - 1);
+    parts.push(units[i] ? `${text} ${units[i]}` : text);
+  }
+  const sentence = `${parts.join(' ')} đồng chẵn.`;
+  return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+function formatVnInvoiceDate(iso: string) {
+  const parts = new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(iso));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  const day = get('day');
+  const month = get('month');
+  const year = get('year');
+  const time = `${get('hour')}:${get('minute')}:${get('second')}`;
+  return {
+    fullDate: `Ngày ${day} tháng ${month} năm ${year}`,
+    dateTime: `${day}/${month}/${year} ${time}`,
+    symbol: `1C${year.slice(-2)}TPP`,
+  };
+}
 
 export function InvoiceDialog({
   invoice,
@@ -30,6 +110,11 @@ export function InvoiceDialog({
     dialog.showModal();
     return () => dialog.close();
   }, []);
+
+  const { buyer } = invoice;
+  const dateInfo = formatVnInvoiceDate(invoice.issuedAt);
+  const amountWords = vndToWords(invoice.total);
+
   return createPortal(
     <dialog
       className="pp-invoice"
@@ -37,21 +122,165 @@ export function InvoiceDialog({
       onCancel={close}
       aria-label="Hóa đơn GTGT mô phỏng"
     >
-      <strong>DEMO · KHÔNG CÓ GIÁ TRỊ PHÁP LÝ</strong>
-      <h2>Hóa đơn giá trị gia tăng</h2>
-      <dl>
-        {invoiceLines(invoice).map(([key, value]) => (
-          <div key={key}>
-            <dt>{key}</dt>
-            <dd>{value}</dd>
+      <div className="pp-inv-sheet">
+        <div className="pp-inv-watermark" aria-hidden="true">
+          HÓA ĐƠN MẪU · DEMO
+        </div>
+
+        <div className="pp-inv-demo-bar">
+          DEMO · MÔ PHỎNG HÓA ĐƠN ĐIỆN TỬ — KHÔNG CÓ GIÁ TRỊ PHÁP LÝ
+        </div>
+
+        <header className="pp-inv-head">
+          <div className="pp-inv-brand">
+            <span className="pp-inv-logo">PINGPONG</span>
+            <p className="pp-inv-seller-name">
+              CÔNG TY TNHH PINGPONG (MÔ PHỎNG)
+            </p>
+            <p>
+              Mã số thuế: <strong>0000000000</strong>
+            </p>
+            <p>Địa chỉ: TP. Hồ Chí Minh, Việt Nam</p>
+            <p>Website: pingpong.id.vn</p>
           </div>
-        ))}
-      </dl>
-      <footer>
+          <div className="pp-inv-title-col">
+            <h2>HÓA ĐƠN GIÁ TRỊ GIA TĂNG</h2>
+            <p className="pp-inv-subtitle">(Bản thể hiện mô phỏng)</p>
+            <p className="pp-inv-date">{dateInfo.fullDate}</p>
+          </div>
+          <div className="pp-inv-meta">
+            <div>
+              <span>Mẫu số - Ký hiệu:</span>
+              <strong>{dateInfo.symbol}</strong>
+            </div>
+            <div>
+              <span>Số hóa đơn:</span>
+              <strong className="pp-inv-code">{invoice.number}</strong>
+            </div>
+            <div>
+              <span>Trạng thái:</span>
+              <strong className="pp-inv-paid">Đã thanh toán</strong>
+            </div>
+          </div>
+        </header>
+
+        <section className="pp-inv-buyer" aria-label="Thông tin người mua">
+          <div className="pp-inv-row">
+            <span>
+              {buyer?.kind === 'business' ? 'Tên đơn vị:' : 'Họ tên người mua:'}
+            </span>
+            <strong>{buyer?.name ?? 'Bán cho người tiêu dùng'}</strong>
+          </div>
+          {buyer && (
+            <>
+              <div className="pp-inv-row">
+                <span>
+                  {buyer.kind === 'personal'
+                    ? 'Số định danh (CCCD):'
+                    : 'Mã số thuế:'}
+                </span>
+                <strong className="pp-inv-mono">{buyer.identifier}</strong>
+              </div>
+              <div className="pp-inv-row">
+                <span>Địa chỉ:</span>
+                <strong>{buyer.address}</strong>
+              </div>
+            </>
+          )}
+          <div className="pp-inv-row-split">
+            <div className="pp-inv-row">
+              <span>Hình thức thanh toán:</span>
+              <strong>Chuyển khoản (VietQR)</strong>
+            </div>
+            <div className="pp-inv-row">
+              <span>Đơn vị tiền tệ:</span>
+              <strong>VND</strong>
+            </div>
+          </div>
+        </section>
+
+        <div className="pp-inv-table-wrap">
+          <table className="pp-inv-table">
+            <thead>
+              <tr>
+                <th className="is-center">STT</th>
+                <th>Tên hàng hóa, dịch vụ</th>
+                <th className="is-center">ĐVT</th>
+                <th className="is-center">SL</th>
+                <th className="is-right">Đơn giá</th>
+                <th className="is-right">Thành tiền</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="is-center">1</td>
+                <td>
+                  <strong>
+                    Dịch vụ PingPong — {planLabel(invoice.planId)}
+                  </strong>
+                </td>
+                <td className="is-center">Gói</td>
+                <td className="is-center">1</td>
+                <td className="is-right">{formatVnd(invoice.net)}</td>
+                <td className="is-right">{formatVnd(invoice.net)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <section className="pp-inv-totals" aria-label="Tổng hợp thanh toán">
+          <div className="pp-inv-total-row">
+            <span>Cộng tiền hàng (trước thuế):</span>
+            <strong>{formatVnd(invoice.net)}</strong>
+          </div>
+          <div className="pp-inv-total-row">
+            <span>Thuế suất GTGT ({invoice.rate}% minh họa):</span>
+            <strong>{formatVnd(invoice.tax)}</strong>
+          </div>
+          <div className="pp-inv-total-row is-grand">
+            <span>Tổng cộng tiền thanh toán:</span>
+            <strong>{formatVnd(invoice.total)}</strong>
+          </div>
+          <p className="pp-inv-words">
+            <span>Số tiền viết bằng chữ: </span>
+            <em>{amountWords}</em>
+          </p>
+        </section>
+
+        <section className="pp-inv-signatures" aria-label="Chữ ký">
+          <div className="pp-inv-sig-col">
+            <strong>Người mua hàng</strong>
+            <span>(Ký, ghi rõ họ tên)</span>
+            <p className="pp-inv-sig-note">
+              Không bắt buộc ký trên hóa đơn điện tử
+            </p>
+          </div>
+          <div className="pp-inv-sig-col">
+            <strong>Người bán hàng</strong>
+            <span>(Ký điện tử mô phỏng)</span>
+            <div className="pp-inv-stamp">
+              <div className="pp-inv-stamp-head">
+                <ShieldCheck size={16} aria-hidden />
+                <span>Signature Valid (Demo)</span>
+              </div>
+              <p>Ký bởi: CÔNG TY TNHH PINGPONG (MÔ PHỎNG)</p>
+              <p>Ký ngày: {dateInfo.dateTime}</p>
+            </div>
+          </div>
+        </section>
+
+        <p className="pp-inv-footnote">
+          Đây là bản thể hiện hóa đơn GTGT mô phỏng phục vụ kiểm thử / đồ án,
+          không phát hành lên Tổng cục Thuế và không có giá trị pháp lý.
+        </p>
+      </div>
+
+      <footer className="pp-inv-actions">
         <button type="button" onClick={close}>
           Đóng
         </button>
         <button type="button" onClick={() => window.print()}>
+          <Printer size={16} aria-hidden />
           In / Lưu PDF
         </button>
       </footer>
