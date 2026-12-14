@@ -1071,6 +1071,10 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
           {section === 'users' && isAdmin && (
             <AdminUsers
               currentUserId={user?.id}
+              exportedBy={{
+                displayName: user?.displayName,
+                email: user?.email,
+              }}
               focusUserId={focusUserId}
               onFocusHandled={handleClearFocusUser}
               onAuditChanged={() => void loadDashboard(period)}
@@ -1365,6 +1369,10 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
           {section === 'activity' &&
             (isAdmin ? (
               <AdminAuditCompliance
+                exportedBy={{
+                  displayName: user?.displayName,
+                  email: user?.email,
+                }}
                 onRetentionApplied={() => void loadDashboard(period)}
               />
             ) : (

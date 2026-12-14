@@ -1,0 +1,183 @@
+.pp-billing {
+  width: min(500px, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+  padding: clamp(16px, 4vw, 26px);
+  margin: auto;
+  background: #fffdf9;
+  border: 1px solid #e8dbce;
+  border-radius: 20px;
+  color: #302821;
+  box-shadow: 0 24px 60px #2514082b;
+}
+.pp-billing::backdrop {
+  background: #2c221961;
+  backdrop-filter: blur(3px);
+}
+.pp-billing header,
+.pp-billing footer,
+.pp-billing [role='group'],
+.pp-history button,
+.pp-invoice footer,
+.pp-invoice dl div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pp-billing h2 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  color: #362c24;
+}
+.pp-billing p {
+  font-size: 14px;
+  color: #736256;
+  line-height: 1.55;
+  margin: 8px 0 20px;
+}
+.pp-billing button,
+.pp-invoice button {
+  border: 1px solid #e5d8c9;
+  border-radius: 11px;
+  background: #fffdf9;
+  font-size: 14px;
+  color: #4d392b;
+  font-weight: 600;
+  min-height: 44px;
+  cursor: pointer;
+  padding: 0 14px;
+}
+.pp-billing header button {
+  display: grid;
+  place-items: center;
+  border: none;
+  width: 44px;
+  padding: 0;
+}
+.pp-billing button:hover,
+.pp-invoice button:hover {
+  background: #f5eee6;
+}
+.pp-billing form,
+.pp-billing label {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+}
+.pp-billing [role='group'] button {
+  flex: 1;
+}
+.pp-billing button[aria-pressed='true'] {
+  background: #fff0e1;
+  border-color: #c45a24;
+  color: #a03e19;
+}
+.pp-billing label {
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pp-billing label input {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #dfd2c4;
+  min-height: 44px;
+  font-size: 16px;
+  color: #302821;
+}
+.pp-billing footer {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 5px;
+}
+.pp-billing footer button:first-child:nth-last-child(3) {
+  margin-right: auto;
+  border: 0;
+  color: #a03e19;
+  padding: 0;
+}
+.pp-billing button[type='submit'] {
+  background: #b64719;
+  color: white;
+  border: 0;
+}
+.pp-history {
+  display: grid;
+  font-size: 14px;
+  gap: 8px;
+}
+.pp-history button {
+  width: 100%;
+  text-align: left;
+  padding: 14px;
+  line-height: 1.45;
+}
+.pp-history button span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pp-history small {
+  display: block;
+  color: #736256;
+  font-weight: 400;
+  margin-top: 4px;
+}
+.pp-invoice dl div,
+.pp-invoice footer {
+  flex-wrap: wrap;
+}
+.pp-invoice {
+  width: min(92vw, 620px);
+  max-height: 90dvh;
+  overflow: auto;
+  margin: auto;
+  padding: clamp(16px, 4vw, 36px);
+  border: none;
+  border-radius: 18px;
+  background: white;
+  color: #29251e;
+}
+.pp-invoice::backdrop {
+  background: #17151180;
+}
+.pp-invoice strong {
+  font-size: 13px;
+  color: #a03e19;
+}
+.pp-invoice h2 {
+  margin: 10px 0 20px;
+}
+.pp-invoice dl div {
+  border-bottom: 1px solid #ebe5df;
+  padding: 12px 0;
+}
+.pp-invoice dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pp-invoice footer {
+  margin-top: 24px;
+}
+.pp-invoice footer button:last-child {
+  background: #29251e;
+  color: white;
+}
+@media print {
+  body:has(> .pp-invoice[open]) > :not(.pp-invoice),
+  .pp-invoice footer {
+    display: none !important;
+  }
+  .pp-invoice[open] {
+    position: static;
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+  }
+  .pp-invoice::backdrop {
+    background: transparent;
+  }
+}

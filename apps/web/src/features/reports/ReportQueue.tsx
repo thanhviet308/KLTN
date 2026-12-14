@@ -9,6 +9,7 @@ import {
   Eye,
   Flag,
   Image as ImageIcon,
+  Printer,
   RotateCw,
   Search,
   ShieldCheck,
@@ -18,7 +19,11 @@ import {
 } from 'lucide-react';
 import { useTransientNotice } from '../../hooks/useTransientNotice';
 import * as api from '../../lib/api';
-import { exportReportsCsv, formatBytes } from '../admin/admin-export';
+import {
+  exportReportsCsv,
+  formatBytes,
+  printReportsListReport,
+} from '../admin/admin-export';
 import { reportError } from './ReportDialog';
 
 interface HydratedReportUser {
@@ -1218,12 +1223,48 @@ export function ReportQueue({
           </button>
           <button
             type="button"
-            className="admin-button primary"
+            className="admin-button"
             disabled={!filteredItems.length}
             onClick={() => exportReportsCsv(filteredItems)}
           >
             <ArrowDownToLine size={15} />
             Xuất báo cáo CSV
+          </button>
+          <button
+            type="button"
+            className="admin-button primary"
+            disabled={!filteredItems.length}
+            onClick={() => {
+              const scopeParts: string[] = [];
+              if (statusFilter) {
+                scopeParts.push(
+                  `Trạng thái: ${statusTabs.find((t) => t.value === statusFilter)?.label ?? statusFilter}`,
+                );
+              }
+              if (targetFilter) {
+                scopeParts.push(`Loại: ${types[targetFilter] ?? targetFilter}`);
+              }
+              if (searchTerm.trim()) {
+                scopeParts.push(`Tìm kiếm: "${searchTerm.trim()}"`);
+              }
+              const opened = printReportsListReport(filteredItems, {
+                exportedBy: {
+                  displayName: user?.displayName,
+                  email: user?.email,
+                },
+                scopeDescription: scopeParts.length
+                  ? scopeParts.join(' · ')
+                  : 'Tất cả báo cáo vi phạm',
+              });
+              if (!opened) {
+                setError(
+                  'Trình duyệt đang chặn cửa sổ bật lên (popup). Hãy cho phép popup để mở trang In / Lưu PDF.',
+                );
+              }
+            }}
+          >
+            <Printer size={15} />
+            Xuất báo cáo PDF / In
           </button>
         </div>
       </div>

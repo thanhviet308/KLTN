@@ -835,6 +835,7 @@ export function buildFormalReportHtml(
     </div>
 
     <h2>4. Thống kê chi tiết biến động theo ngày</h2>
+    ${buildDailyMessagesSvgChart(dashboard.series)}
     <table>
       <thead>
         <tr>
@@ -889,4 +890,490 @@ export function buildFormalReportHtml(
   </div>
 </body>
 </html>`;
+}
+
+function buildDailyMessagesSvgChart(
+  series: AdminDashboardData['series'],
+): string {
+  if (!series.length) return '';
+  const width = 760;
+  const height = 160;
+  const padLeft = 42;
+  const padRight = 12;
+  const padTop = 14;
+  const padBottom = 28;
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
+
+  const values = series.map((p) => p.messages);
+  const maxVal = Math.max(1, ...values);
+  const step = plotW / series.length;
+  const barW = Math.max(4, Math.min(26, step * 0.64));
+  const labelEvery = Math.max(1, Math.ceil(series.length / 10));
+
+  const gridLines = [0, 0.5, 1].map((ratio) => {
+    const y = padTop + plotH * (1 - ratio);
+    const tickVal = Math.round(maxVal * ratio);
+    return `<line x1="${padLeft}" y1="${y.toFixed(1)}" x2="${width - padRight}" y2="${y.toFixed(1)}" stroke="#e7e5e4" stroke-width="1" />
+      <text x="${padLeft - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="#57534e">${escapeHtml(tickVal.toLocaleString('vi-VN'))}</text>`;
+  });
+
+  const bars = series.map((point, idx) => {
+    const h =
+      point.messages > 0 ? Math.max(2, (point.messages / maxVal) * plotH) : 1;
+    const x = padLeft + idx * step + (step - barW) / 2;
+    const y = padTop + plotH - h;
+    const fill = idx === series.length - 1 ? '#b75020' : '#d97706';
+    const shortDate =
+      point.date.length >= 10
+        ? `${point.date.slice(8, 10)}/${point.date.slice(5, 7)}`
+        : point.date;
+    const showLabel = idx % labelEvery === 0 || idx === series.length - 1;
+    const label = showLabel
+      ? `<text x="${(x + barW / 2).toFixed(1)}" y="${height - 8}" text-anchor="middle" font-size="9.5" fill="#57534e">${escapeHtml(shortDate)}</text>`
+      : '';
+    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${fill}" />${label}`;
+  });
+
+  return `<div style="margin: 8px 0 14px; border: 1px solid #d6d3d1; padding: 10px 12px; background: #fafaf9;">
+    <div style="font-size: 11.5px; color: #57534e; margin-bottom: 6px; font-weight: 700;">Biểu đồ lưu lượng tin nhắn theo ngày</div>
+    <svg viewBox="0 0 ${width} ${height}" width="100%" height="150" role="img" aria-label="Biểu đồ lưu lượng tin nhắn theo ngày" style="display:block;">
+      ${gridLines.join('')}
+      ${bars.join('')}
+    </svg>
+  </div>`;
+}
+
+export interface AdminReportPrintOptions {
+  exportedBy?: { displayName?: string; email?: string };
+  scopeDescription?: string;
+}
+
+function buildPrintableAdminDocument(params: {
+  pageTitle: string;
+  toolbarLabel: string;
+  docHeading: string;
+  scopeDescription?: string;
+  exportedBy?: { displayName?: string; email?: string };
+  kpis: { label: string; value: string; note?: string }[];
+  bodyHtml: string;
+  footerSource: string;
+  totalRows: number;
+}): string {
+  const nowText = formatDateTime(new Date().toISOString());
+  const adminLabel = params.exportedBy?.displayName
+    ? `${params.exportedBy.displayName}${params.exportedBy.email ? ` (${params.exportedBy.email})` : ''}`
+    : 'Quản trị viên Hệ thống';
+
+  const kpiHtml = params.kpis
+    .map(
+      (k) => `<div class="kpi-box">
+        <span>${escapeHtml(k.label)}</span>
+        <strong>${escapeHtml(k.value)}</strong>
+        ${k.note ? `<small>${escapeHtml(k.note)}</small>` : ''}
+      </div>`,
+    )
+    .join('');
+
+  return `<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(params.pageTitle)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 32px 44px;
+      font-family: "Times New Roman", "Be Vietnam Pro", Georgia, serif;
+      color: #1c1917;
+      background: #f5f2ed;
+      line-height: 1.48;
+      font-size: 13px;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .toolbar {
+      max-width: 980px;
+      margin: 0 auto 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    .toolbar-actions { display: flex; gap: 8px; }
+    .toolbar button {
+      padding: 8px 16px;
+      border-radius: 8px;
+      border: 1px solid #9a3f17;
+      background: #b75020;
+      color: #fff;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .toolbar button.secondary {
+      border-color: #a8a29e;
+      background: #ffffff;
+      color: #292524;
+    }
+    .toolbar span { font-size: 13px; color: #57534e; }
+    .sheet {
+      max-width: 980px;
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 32px 40px;
+      border: 1px solid #d6cfc7;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
+    }
+    .doc-header {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 2px solid #292524;
+      padding-bottom: 12px;
+      margin-bottom: 18px;
+      gap: 16px;
+    }
+    .doc-org strong {
+      display: block;
+      font-size: 12.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .doc-org small { color: #57534e; font-size: 11.5px; }
+    .doc-title { text-align: center; margin: 14px 0 18px; }
+    .doc-title h1 {
+      margin: 0 0 6px;
+      font-size: 19px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .doc-title p { margin: 2px 0; color: #44403c; font-size: 12.5px; }
+    h2 {
+      font-size: 14px;
+      text-transform: uppercase;
+      margin: 18px 0 8px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid #d6d3d1;
+      color: #292524;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .kpi-box {
+      border: 1px solid #d6d3d1;
+      padding: 9px 11px;
+      background: #fafaf9;
+    }
+    .kpi-box span { display: block; font-size: 11px; color: #57534e; }
+    .kpi-box strong { display: block; font-size: 19px; margin: 2px 0; }
+    .kpi-box small { font-size: 11px; color: #78716c; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 12px;
+      font-size: 12px;
+    }
+    th, td {
+      border: 1px solid #d6d3d1;
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: top;
+      word-break: break-word;
+    }
+    th { background: #f5f5f4; font-weight: 700; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    code { font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
+    .foot {
+      margin-top: 16px;
+      padding-top: 10px;
+      border-top: 1px dashed #a8a29e;
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: #57534e;
+    }
+    .signatures {
+      margin-top: 26px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      text-align: center;
+      gap: 24px;
+    }
+    .signatures p { margin: 4px 0 48px; font-style: italic; color: #57534e; font-size: 12px; }
+    @page { size: A4 portrait; margin: 12mm; }
+    @media print {
+      body { background: #ffffff; padding: 0; font-size: 11.5px; }
+      .toolbar { display: none !important; }
+      .sheet { border: 0; box-shadow: none; padding: 0; max-width: none; }
+      table { font-size: 10.5px; }
+      th, td { padding: 5px 6px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span>${escapeHtml(params.toolbarLabel)} — Chọn <strong>Lưu dưới dạng PDF</strong> trong hộp thoại in.</span>
+    <div class="toolbar-actions">
+      <button type="button" onclick="window.print()">In / Lưu PDF (A4)</button>
+      <button type="button" class="secondary" onclick="window.close()">Đóng</button>
+    </div>
+  </div>
+  <div class="sheet">
+    <div class="doc-header">
+      <div class="doc-org">
+        <strong>HỆ THỐNG TRÒ CHUYỆN TRỰC TUYẾN PINGPONG</strong>
+        <small>Phân hệ Quản trị, Thống kê &amp; Tuân thủ An toàn Thông tin</small>
+      </div>
+      <div class="doc-org" style="text-align:right">
+        <strong>BÁO CÁO QUẢN TRỊ</strong>
+        <small>Trích xuất lúc: ${escapeHtml(nowText)}</small>
+      </div>
+    </div>
+
+    <div class="doc-title">
+      <h1>${escapeHtml(params.docHeading)}</h1>
+      ${params.scopeDescription ? `<p>Phạm vi bộ lọc: <strong>${escapeHtml(params.scopeDescription)}</strong></p>` : ''}
+      <p>Người trích xuất: <strong>${escapeHtml(adminLabel)}</strong></p>
+    </div>
+
+    <div class="kpi-grid">${kpiHtml}</div>
+    ${params.bodyHtml}
+
+    <div class="foot">
+      <span>${escapeHtml(params.footerSource)}</span>
+      <span>Tổng số dòng kết xuất: ${escapeHtml(params.totalRows.toLocaleString('vi-VN'))}</span>
+    </div>
+
+    <div class="signatures">
+      <div>
+        <strong>NGƯỜI LẬP BÁO CÁO</strong>
+        <p>(Ký, ghi rõ họ tên)</p>
+        <strong>${escapeHtml(params.exportedBy?.displayName ?? 'Quản trị viên')}</strong>
+      </div>
+      <div>
+        <strong>XÁC NHẬN QUẢN TRỊ HỆ THỐNG</strong>
+        <p>(Ký, đóng dấu xác nhận)</p>
+        <strong>Hệ thống PingPong</strong>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+export function buildUsersListReportHtml(
+  users: AdminUserAccount[],
+  options?: AdminReportPrintOptions,
+): string {
+  const statusMap: Record<string, string> = {
+    active: 'Hoạt động',
+    blocked: 'Đã khóa',
+    deleted: 'Đã xóa mềm',
+  };
+  const activeCount = users.filter((u) => u.status === 'active').length;
+  const blockedCount = users.filter((u) => u.status === 'blocked').length;
+  const adminCount = users.filter((u) => u.role === 'admin').length;
+
+  const rowsHtml = users
+    .map(
+      (u, idx) => `<tr>
+        <td class="num">${idx + 1}</td>
+        <td><strong>${escapeHtml(u.displayName)}</strong><br /><small>${escapeHtml(u.email)}</small></td>
+        <td>${u.role === 'admin' ? 'Quản trị viên' : 'Thành viên'}</td>
+        <td>${escapeHtml(statusMap[u.status] ?? u.status)}</td>
+        <td>${escapeHtml(formatDateTime(u.lastActiveAt))}</td>
+        <td>${escapeHtml(formatDateTime(u.createdAt))}</td>
+      </tr>`,
+    )
+    .join('');
+
+  return buildPrintableAdminDocument({
+    pageTitle: 'Báo cáo Danh sách Người dùng PingPong',
+    toolbarLabel: 'Bản xem trước Danh sách Người dùng chuẩn A4',
+    docHeading: 'Báo Cáo Danh Sách Tài Khoản Người Dùng',
+    scopeDescription:
+      options?.scopeDescription ?? 'Tất cả người dùng theo bộ lọc hiện tại',
+    exportedBy: options?.exportedBy,
+    kpis: [
+      {
+        label: 'Tổng tài khoản kết xuất',
+        value: users.length.toLocaleString('vi-VN'),
+      },
+      { label: 'Đang hoạt động', value: activeCount.toLocaleString('vi-VN') },
+      { label: 'Đã khóa', value: blockedCount.toLocaleString('vi-VN') },
+      { label: 'Quản trị viên', value: adminCount.toLocaleString('vi-VN') },
+    ],
+    bodyHtml: `<h2>Danh sách chi tiết tài khoản</h2>
+      <table>
+        <thead>
+          <tr>
+            <th class="num">#</th>
+            <th>Người dùng &amp; Email</th>
+            <th>Vai trò</th>
+            <th>Trạng thái</th>
+            <th>Hoạt động gần nhất</th>
+            <th>Ngày tạo</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml || '<tr><td colspan="6">Không có tài khoản nào trong danh sách hiện tại.</td></tr>'}
+        </tbody>
+      </table>`,
+    footerSource: 'Nguồn dữ liệu: Phân hệ Quản lý Người dùng PingPong Admin',
+    totalRows: users.length,
+  });
+}
+
+export function buildReportsListReportHtml(
+  reports: AdminReportExportItem[],
+  options?: AdminReportPrintOptions,
+): string {
+  const statusLabels: Record<string, string> = {
+    open: 'Chờ xử lý',
+    reviewing: 'Đang xem xét',
+    resolved: 'Đã giải quyết',
+    dismissed: 'Đã bác bỏ',
+  };
+  const targetLabels: Record<string, string> = {
+    user: 'Người dùng',
+    message: 'Tin nhắn',
+    attachment: 'Ảnh đính kèm',
+    call: 'Cuộc gọi',
+    conversation: 'Hội thoại',
+  };
+  const openCount = reports.filter((r) => r.status === 'open').length;
+  const reviewingCount = reports.filter((r) => r.status === 'reviewing').length;
+  const resolvedCount = reports.filter((r) => r.status === 'resolved').length;
+  const dismissedCount = reports.filter((r) => r.status === 'dismissed').length;
+
+  const rowsHtml = reports
+    .map(
+      (r, idx) => `<tr>
+        <td class="num">${idx + 1}</td>
+        <td>${escapeHtml(formatDateTime(r.createdAt))}</td>
+        <td>${escapeHtml(targetLabels[r.targetType] ?? r.targetType)}</td>
+        <td>${
+          r.subjectUser
+            ? `<strong>${escapeHtml(r.subjectUser.displayName)}</strong><br /><small>${escapeHtml(r.subjectUser.email)}</small>`
+            : `<code>${escapeHtml(r.targetId.slice(0, 12))}</code>`
+        }</td>
+        <td>${
+          r.reporterProfile
+            ? `${escapeHtml(r.reporterProfile.displayName)}<br /><small>${escapeHtml(r.reporterProfile.email)}</small>`
+            : `<code>${escapeHtml(r.reporterId.slice(0, 12))}</code>`
+        }</td>
+        <td>${escapeHtml(r.reason)}</td>
+        <td>${escapeHtml(statusLabels[r.status] ?? r.status)}</td>
+        <td>${escapeHtml(r.resolution ?? '—')}</td>
+      </tr>`,
+    )
+    .join('');
+
+  return buildPrintableAdminDocument({
+    pageTitle: 'Báo cáo Kiểm duyệt & Xử lý Vi phạm PingPong',
+    toolbarLabel: 'Bản xem trước Báo cáo Vi phạm chuẩn A4',
+    docHeading: 'Báo Cáo Thống Kê & Xử Lý Vi Phạm Cộng Đồng',
+    scopeDescription:
+      options?.scopeDescription ?? 'Danh sách báo cáo theo bộ lọc hiện tại',
+    exportedBy: options?.exportedBy,
+    kpis: [
+      { label: 'Tổng báo cáo', value: reports.length.toLocaleString('vi-VN') },
+      { label: 'Chờ / Đang xử lý', value: `${openCount} / ${reviewingCount}` },
+      { label: 'Đã giải quyết', value: resolvedCount.toLocaleString('vi-VN') },
+      { label: 'Đã bác bỏ', value: dismissedCount.toLocaleString('vi-VN') },
+    ],
+    bodyHtml: `<h2>Chi tiết hàng đợi báo cáo vi phạm</h2>
+      <table>
+        <thead>
+          <tr>
+            <th class="num">#</th>
+            <th>Thời gian</th>
+            <th>Loại</th>
+            <th>Đối tượng bị báo cáo</th>
+            <th>Người gửi</th>
+            <th>Lý do</th>
+            <th>Trạng thái</th>
+            <th>Kết luận</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml || '<tr><td colspan="8">Không có báo cáo vi phạm nào trong phạm vi lọc.</td></tr>'}
+        </tbody>
+      </table>`,
+    footerSource:
+      'Nguồn dữ liệu: Phân hệ Kiểm duyệt & An toàn Cộng đồng PingPong',
+    totalRows: reports.length,
+  });
+}
+
+export function buildAuditLogsReportHtml(
+  logs: AdminAuditLogItem[],
+  options?: AdminReportPrintOptions,
+): string {
+  const uniqueActions = new Set(logs.map((l) => l.action)).size;
+  const uniqueActors = new Set(logs.map((l) => l.actorId ?? 'system')).size;
+  const latestTime = logs[0]?.createdAt
+    ? formatDateTime(logs[0].createdAt)
+    : '—';
+
+  const rowsHtml = logs
+    .map((log, idx) => {
+      const metaText = JSON.stringify(log.metadata ?? {});
+      const shortMeta =
+        metaText.length > 140 ? `${metaText.slice(0, 140)}…` : metaText;
+      return `<tr>
+        <td class="num">${idx + 1}</td>
+        <td>${escapeHtml(formatDateTime(log.createdAt))}</td>
+        <td>${
+          log.actor
+            ? `<strong>${escapeHtml(log.actor.displayName)}</strong><br /><small>${escapeHtml(log.actor.email)}</small>`
+            : escapeHtml(log.actorId ?? 'system')
+        }</td>
+        <td><code>${escapeHtml(log.action)}</code></td>
+        <td>${escapeHtml(log.targetType ?? 'system')}${log.targetId ? `<br /><code>${escapeHtml(log.targetId.slice(0, 12))}</code>` : ''}</td>
+        <td><code>${escapeHtml(shortMeta)}</code></td>
+      </tr>`;
+    })
+    .join('');
+
+  return buildPrintableAdminDocument({
+    pageTitle: 'Báo cáo Nhật ký Kiểm toán (Audit Log) PingPong',
+    toolbarLabel: 'Bản xem trước Nhật ký Audit chuẩn A4',
+    docHeading: 'Báo Cáo Nhật Ký Kiểm Toán & Tuân Thủ Hệ Thống',
+    scopeDescription:
+      options?.scopeDescription ?? 'Nhật ký kiểm toán theo bộ lọc hiện tại',
+    exportedBy: options?.exportedBy,
+    kpis: [
+      {
+        label: 'Tổng bản ghi Audit',
+        value: logs.length.toLocaleString('vi-VN'),
+      },
+      { label: 'Loại hành động', value: uniqueActions.toLocaleString('vi-VN') },
+      { label: 'Người thực hiện', value: uniqueActors.toLocaleString('vi-VN') },
+      { label: 'Bản ghi mới nhất', value: latestTime },
+    ],
+    bodyHtml: `<h2>Chi tiết nhật ký kiểm toán</h2>
+      <table>
+        <thead>
+          <tr>
+            <th class="num">#</th>
+            <th>Thời gian</th>
+            <th>Người thực hiện</th>
+            <th>Hành động</th>
+            <th>Đối tượng</th>
+            <th>Metadata</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml || '<tr><td colspan="6">Không có bản ghi nhật ký nào trong phạm vi lọc.</td></tr>'}
+        </tbody>
+      </table>`,
+    footerSource: 'Nguồn dữ liệu: Nhật ký Kiểm toán Bất biến PingPong Admin',
+    totalRows: logs.length,
+  });
 }

@@ -6,12 +6,11 @@ import {
   CheckCircle2,
   Clock,
   Copy,
-  Crown,
-  MessageCircle,
+  ArrowRight,
+  BadgeCheck,
+  ChevronDown,
   QrCode,
   ShieldCheck,
-  Sparkles,
-  Zap,
 } from 'lucide-react';
 import * as api from '../../lib/api';
 import {
@@ -21,31 +20,149 @@ import {
   tierLabel,
   useBusinessCheckout,
   type BusinessBilling,
+  type BusinessPlan,
   type BusinessCheckoutSignal,
   type BusinessTier,
 } from '@chat/contracts';
 import './business-panel.css';
+import { InvoiceHistory, InvoiceOptions } from './DemoInvoiceView';
+import { PlanArtwork } from './PlanArtwork';
 
-const freeFeatures = [
-  'Nhóm tối đa 100 thành viên',
-  'Gửi tệp tối đa 10 MB',
-  '3 mẫu tin nhắn nhanh',
-  '6 nền đoạn chat cơ bản',
-];
-
-const liteFeatures = [
-  '1 cộng đồng (tối đa 1.000 người)',
-  'Gửi tệp lớn tới 25 MB',
-  '15 mẫu tin nhắn nhanh',
-];
-
-const proFeatures = [
-  '5 cộng đồng (1.000 người / nhóm)',
-  'Phản hồi tự động ngoài giờ',
-  'Gửi tệp lớn tới 50 MB',
-  '50 mẫu tin nhắn nhanh',
-  '3 nền đoạn chat độc quyền',
-];
+function PlanCard({
+  plan,
+  monthly,
+  active,
+  pending,
+  select,
+}: {
+  plan?: BusinessPlan;
+  monthly?: number;
+  active: BusinessTier | null;
+  pending?: BusinessPlan;
+  select: (plan: BusinessPlan) => void;
+}) {
+  const tier = plan?.tier ?? 'free';
+  const [expanded, setExpanded] = useState(false);
+  const current = (active ?? 'free') === tier;
+  const included = tier === 'lite' && active === 'pro';
+  const name =
+    tier === 'free'
+      ? 'Tiêu chuẩn'
+      : tier === 'lite'
+        ? 'Business Lite'
+        : 'Business Pro';
+  const features = plan
+    ? [
+        plan.communityLimit === 1
+          ? '1 cộng đồng tối đa 1.000 người'
+          : plan.communityLimit + ' cộng đồng, mỗi nhóm tới 1.000 người',
+        'Gửi tệp tới ' + plan.maxFileMb + ' MB',
+        plan.quickReplyLimit + ' mẫu tin nhắn nhanh',
+        ...(tier === 'pro'
+          ? [
+              'Phản hồi tự động ngoài giờ',
+              'Huy hiệu Pro và khung ảnh đại diện',
+              '3 hình nền trò chuyện độc quyền',
+            ]
+          : []),
+      ]
+    : [
+        'Nhóm tối đa 100 thành viên',
+        'Gửi tệp tới 10 MB',
+        '3 mẫu tin nhắn nhanh',
+        'Nhắn tin và gọi điện miễn phí',
+      ];
+  const saving =
+    plan?.billing === 'yearly' && monthly ? monthly * 12 - plan.amount : 0;
+  return (
+    <article className={'business-plan-card is-' + tier}>
+      <div className="business-plan-top">
+        <PlanArtwork tier={tier} />
+        {current ? (
+          <span className="business-plan-badge is-current">
+            <BadgeCheck size={15} aria-hidden />
+            Đang dùng
+          </span>
+        ) : (
+          tier === 'pro' && <span className="business-plan-badge">Đề xuất</span>
+        )}
+      </div>
+      <h2>{name}</h2>
+      <p className="business-plan-desc">
+        {tier === 'free'
+          ? 'Trò chuyện hằng ngày'
+          : tier === 'lite'
+            ? 'Cho lớp học và câu lạc bộ'
+            : 'Quản lý nhiều cộng đồng'}
+      </p>
+      <div className="business-plan-price">
+        <strong>{formatVnd(plan?.amount ?? 0)}</strong>
+        <span>
+          {!plan
+            ? '/ trọn đời'
+            : plan.billing === 'yearly'
+              ? '/ năm'
+              : '/ 30 ngày'}
+        </span>
+      </div>
+      <p className="business-plan-subprice">
+        {saving > 0 && monthly ? (
+          <>
+            <s>{formatVnd(monthly * 12)}</s>{' '}
+            <b>Tiết kiệm {formatVnd(saving)}</b>
+          </>
+        ) : plan ? (
+          'Gia hạn thủ công sau 30 ngày'
+        ) : (
+          'Miễn phí cho mọi tài khoản'
+        )}
+      </p>
+      <button
+        type="button"
+        className="business-plan-cta"
+        disabled={!plan || included || !!pending}
+        onClick={() => plan && select(plan)}
+      >
+        {!plan
+          ? current
+            ? 'Gói hiện tại'
+            : 'Đã bao gồm'
+          : included
+            ? 'Đã bao gồm trong Pro'
+            : pending?.id === plan.id
+              ? 'Đang tạo mã QR…'
+              : (current ? 'Gia hạn ' : 'Chọn ') + name}
+        {plan && !included && pending?.id !== plan.id && (
+          <ArrowRight size={16} aria-hidden />
+        )}
+      </button>
+      <h3>
+        {tier === 'free'
+          ? 'Quyền lợi cơ bản'
+          : tier === 'lite'
+            ? 'Nâng cấp từ Tiêu chuẩn'
+            : 'Nâng cấp từ Business Lite'}
+      </h3>
+      <button
+        type="button"
+        className="business-perks-toggle"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        {expanded ? 'Thu gọn' : 'Xem quyền lợi'}{' '}
+        <ChevronDown size={16} aria-hidden />
+      </button>
+      <ul>
+        {features.map((feature) => (
+          <li key={feature}>
+            <Check size={16} aria-hidden />
+            <span>{feature}</span>
+          </li>
+        ))}
+      </ul>
+    </article>
+  );
+}
 
 export function BusinessPanel({
   user,
@@ -116,72 +233,39 @@ export function BusinessPanel({
   const proPlan = status?.plans.find(
     (plan) => plan.tier === 'pro' && plan.billing === billing,
   );
-  const liteMonthlyBase =
-    status?.plans.find(
-      (plan) => plan.tier === 'lite' && plan.billing === 'monthly',
-    )?.amount ?? 29000;
-  const proMonthlyBase =
-    status?.plans.find(
-      (plan) => plan.tier === 'pro' && plan.billing === 'monthly',
-    )?.amount ?? 59000;
 
+  const [pendingPlan, setPendingPlan] = useState<BusinessPlan>();
+  function selectPlan(plan: BusinessPlan) {
+    setPendingPlan(plan);
+    void checkout.select(plan.id);
+  }
+  const active = isActive ? activeTier : null;
   return (
     <section className="business-panel" aria-label="PingPong Business">
-      {onBack && (
-        <div className="business-topbar">
+      <div className="business-topbar">
+        {onBack && (
           <button type="button" className="business-back-btn" onClick={onBack}>
-            <ArrowLeft size={16} aria-hidden="true" />
-            <span>Quay lại tài khoản</span>
+            <ArrowLeft size={17} aria-hidden /> Tài khoản
           </button>
-          <span className="business-topbar-trust">
-            <QrCode size={14} aria-hidden="true" />
-            Thanh toán VietQR · Không tự động trừ tiền
-          </span>
-        </div>
-      )}
-
-      <header className="business-hero">
-        <span className="business-eyebrow">
-          <Crown size={13} aria-hidden="true" />
-          PingPong Business
-        </span>
-        <h1>Nâng tầm cộng đồng &amp; hiệu suất trò chuyện</h1>
-        <p className="business-hero-subtitle">
-          Mở rộng cộng đồng 1.000 thành viên, gửi tệp lớn, phản hồi tự động
-          ngoài giờ và nhận diện Business Pro.
-        </p>
-
-        {!order && (
-          <div
-            className="business-billing-toggle-wrap"
-            role="tablist"
-            aria-label="Chọn chu kỳ thanh toán"
-          >
-            <div className="business-billing-toggle">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={billing === 'yearly'}
-                className={`business-billing-tab ${billing === 'yearly' ? 'is-selected' : ''}`}
-                onClick={() => setBilling('yearly')}
-              >
-                <span>Thanh toán năm</span>
-                <span className="business-discount-pill">Tiết kiệm 17%</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={billing === 'monthly'}
-                className={`business-billing-tab ${billing === 'monthly' ? 'is-selected' : ''}`}
-                onClick={() => setBilling('monthly')}
-              >
-                <span>Thanh toán tháng</span>
-              </button>
-            </div>
-          </div>
         )}
+        {!order && <InvoiceHistory checkout={checkout} />}
+      </div>
+      <header className="business-hero">
+        <h1>
+          {order ? (
+            'Thanh toán qua VietQR'
+          ) : (
+            <>
+              Chọn gói <span>PingPong</span>
+            </>
+          )}
+        </h1>
+        <p>
+          {order
+            ? 'Quét mã bằng ứng dụng ngân hàng để kích hoạt gói.'
+            : 'So sánh các gói dành cho cá nhân, nhóm và cộng đồng.'}
+        </p>
       </header>
-
       {hasExpiry && (
         <div
           className={`business-banner ${isActive ? 'is-active' : 'is-expired'}`}
@@ -249,7 +333,7 @@ export function BusinessPanel({
             aria-hidden="true"
           />
           <div className="business-banner-body">
-            <strong>Không thể kết nối cổng gói dịch vụ</strong>
+            <strong>Chưa thể tiếp tục</strong>
             <span>{checkout.error}</span>
           </div>
           <button
@@ -272,259 +356,58 @@ export function BusinessPanel({
 
       {!order && status && (
         <>
-          <div className="business-plans-grid">
-            {/* Tier 0: Standard Free */}
-            <article className="business-plan-card is-free">
-              <div className="business-plan-top">
-                <span className="business-tier-icon is-free" aria-hidden="true">
-                  <MessageCircle size={18} />
-                </span>
-                {!isActive ? (
-                  <span className="business-plan-badge is-active-tier">
-                    Đang dùng
-                  </span>
-                ) : (
-                  <span className="business-plan-badge is-subtle">
-                    Mặc định
-                  </span>
-                )}
-              </div>
-
-              <div>
-                <h2 className="business-plan-name">Tiêu chuẩn</h2>
-                <p className="business-plan-desc">
-                  Nhắn tin, gọi điện và chia sẻ tệp cho cá nhân &amp; nhóm nhỏ.
-                </p>
-              </div>
-
-              <div className="business-price-block">
-                <div className="business-plan-price-row">
-                  <span className="business-plan-price">0đ</span>
-                  <span className="business-plan-period">/ vĩnh viễn</span>
-                </div>
-                <p className="business-plan-subprice">
-                  Miễn phí trọn đời cho mọi tài khoản PingPong
-                </p>
-              </div>
-
-              <button
-                type="button"
-                className="business-plan-cta is-muted"
-                disabled
-              >
-                {!isActive ? 'Gói hiện tại của bạn' : 'Đã bao gồm sẵn'}
-              </button>
-
-              <hr className="business-plan-divider" />
-
-              <p className="business-feature-heading">Quyền lợi tiêu chuẩn:</p>
-              <ul className="business-feature-list">
-                {freeFeatures.map((feature) => (
-                  <li key={feature}>
-                    <Check
-                      size={16}
-                      className="business-feature-check is-muted"
-                      aria-hidden="true"
-                    />
-                    <span>{feature}</span>
-                  </li>
-                ))}
-              </ul>
-            </article>
-
-            {/* Tier 1: Business Lite */}
-            {litePlan && (
-              <article
-                className={`business-plan-card ${isActive && activeTier === 'lite' ? 'is-current' : ''}`}
-              >
-                <div className="business-plan-top">
-                  <span
-                    className="business-tier-icon is-lite"
-                    aria-hidden="true"
-                  >
-                    <Zap size={18} />
-                  </span>
-                  {isActive && activeTier === 'lite' ? (
-                    <span className="business-plan-badge is-active-tier">
-                      Đang dùng
-                    </span>
-                  ) : (
-                    <span className="business-plan-badge is-subtle">
-                      Mở rộng nhóm
-                    </span>
-                  )}
-                </div>
-
-                <div>
-                  <h2 className="business-plan-name">Business Lite</h2>
-                  <p className="business-plan-desc">
-                    Dành cho lớp học, câu lạc bộ cần mở rộng 1 cộng đồng lớn.
-                  </p>
-                </div>
-
-                <div className="business-price-block">
-                  <div className="business-plan-price-row">
-                    <span className="business-plan-price">
-                      {formatVnd(litePlan.amount)}
-                    </span>
-                    <span className="business-plan-period">
-                      / {billing === 'yearly' ? 'năm' : '30 ngày'}
-                    </span>
-                  </div>
-                  <p className="business-plan-subprice">
-                    {billing === 'yearly' ? (
-                      <>
-                        <s>{formatVnd(liteMonthlyBase * 12)}</s> · Tiết kiệm{' '}
-                        <strong>
-                          {formatVnd(liteMonthlyBase * 12 - litePlan.amount)}
-                        </strong>{' '}
-                        (2 tháng miễn phí)
-                      </>
-                    ) : (
-                      'Thanh toán linh hoạt 30 ngày · Gia hạn thủ công'
-                    )}
-                  </p>
-                </div>
-
+          <div className="business-controls">
+            <div
+              className="business-billing-toggle"
+              role="group"
+              aria-label="Chu kỳ thanh toán"
+            >
+              {(['monthly', 'yearly'] as const).map((cycle) => (
                 <button
+                  key={cycle}
                   type="button"
-                  className={`business-plan-cta ${isActive && activeTier === 'pro' ? 'is-muted' : 'is-secondary'}`}
-                  disabled={checkout.busy || (isActive && activeTier === 'pro')}
-                  onClick={() => void checkout.select(litePlan.id)}
-                >
-                  {isActive && activeTier === 'pro'
-                    ? 'Đã bao gồm trong gói Pro'
-                    : checkout.busy
-                      ? 'Đang tạo mã QR…'
-                      : isActive && activeTier === 'lite'
-                        ? 'Gia hạn gói Lite'
-                        : 'Chọn Business Lite'}
-                </button>
-
-                <hr className="business-plan-divider" />
-
-                <p className="business-feature-heading">
-                  Mọi quyền lợi Tiêu chuẩn, cộng thêm:
-                </p>
-                <ul className="business-feature-list">
-                  {liteFeatures.map((feature) => (
-                    <li key={feature}>
-                      <Check
-                        size={16}
-                        className="business-feature-check"
-                        aria-hidden="true"
-                      />
-                      <span>{feature}</span>
-                    </li>
-                  ))}
-                </ul>
-              </article>
-            )}
-
-            {/* Tier 2: Business Pro (Featured) */}
-            {proPlan && (
-              <article className="business-plan-card is-featured">
-                <div className="business-featured-ribbon">
-                  <Sparkles size={12} aria-hidden="true" />
-                  <span>Phổ biến nhất · Đầy đủ đặc quyền</span>
-                </div>
-
-                <div className="business-plan-top">
-                  <span
-                    className="business-tier-icon is-pro"
-                    aria-hidden="true"
-                  >
-                    <Crown size={18} />
-                  </span>
-                  {isActive && activeTier === 'pro' ? (
-                    <span className="business-plan-badge is-active-tier">
-                      Đang dùng
-                    </span>
-                  ) : (
-                    <span className="business-plan-badge">Khuyên dùng</span>
-                  )}
-                </div>
-
-                <div>
-                  <h2 className="business-plan-name">Business Pro</h2>
-                  <p className="business-plan-desc">
-                    Trọn bộ đặc quyền cho công việc chuyên nghiệp &amp; nhiều
-                    cộng đồng.
-                  </p>
-                </div>
-
-                <div className="business-price-block">
-                  <div className="business-plan-price-row">
-                    <span className="business-plan-price">
-                      {formatVnd(proPlan.amount)}
-                    </span>
-                    <span className="business-plan-period">
-                      / {billing === 'yearly' ? 'năm' : '30 ngày'}
-                    </span>
-                  </div>
-                  <p className="business-plan-subprice is-highlight">
-                    {billing === 'yearly' ? (
-                      <>
-                        <s>{formatVnd(proMonthlyBase * 12)}</s> · Tiết kiệm{' '}
-                        <strong>
-                          {formatVnd(proMonthlyBase * 12 - proPlan.amount)}
-                        </strong>{' '}
-                        (2 tháng miễn phí)
-                      </>
-                    ) : (
-                      'Mở khóa ngay huy hiệu, 5 cộng đồng & 3 nền độc quyền'
-                    )}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  className="business-plan-cta is-primary"
                   disabled={checkout.busy}
-                  onClick={() => void checkout.select(proPlan.id)}
+                  aria-pressed={billing === cycle}
+                  onClick={() => setBilling(cycle)}
                 >
-                  {checkout.busy
-                    ? 'Đang tạo mã QR…'
-                    : isActive && activeTier === 'pro'
-                      ? 'Gia hạn Business Pro'
-                      : 'Nâng cấp Business Pro'}
+                  {cycle === 'monthly' ? (
+                    'Theo tháng'
+                  ) : (
+                    <>
+                      Theo năm <span>−17%</span>
+                    </>
+                  )}
                 </button>
-
-                <hr className="business-plan-divider" />
-
-                <p className="business-feature-heading">
-                  Mọi quyền lợi Lite, cộng thêm:
-                </p>
-                <ul className="business-feature-list">
-                  <li>
-                    <Check
-                      size={16}
-                      className="business-feature-check"
-                      aria-hidden="true"
-                    />
-                    <span className="business-feature-badge-row">
-                      <span>
-                        Khung avatar ánh đồng &amp; vương miện góc phải
-                      </span>
-                    </span>
-                  </li>
-                  {proFeatures.map((feature) => (
-                    <li key={feature}>
-                      <Check
-                        size={16}
-                        className="business-feature-check"
-                        aria-hidden="true"
-                      />
-                      <span>{feature}</span>
-                    </li>
-                  ))}
-                </ul>
-              </article>
+              ))}
+            </div>
+            <InvoiceOptions checkout={checkout} />
+          </div>
+          <div className="business-plans-grid">
+            <PlanCard active={active} select={selectPlan} />
+            {[litePlan, proPlan].map(
+              (plan) =>
+                plan && (
+                  <PlanCard
+                    key={plan.id}
+                    plan={plan}
+                    active={active}
+                    monthly={
+                      status.plans.find(
+                        (p) => p.tier === plan.tier && p.billing === 'monthly',
+                      )?.amount
+                    }
+                    pending={checkout.busy ? pendingPlan : undefined}
+                    select={selectPlan}
+                  />
+                ),
             )}
           </div>
+          <p className="business-payment-hint">
+            <QrCode size={16} aria-hidden />
+            Thanh toán qua VietQR · Không tự động trừ tiền
+          </p>
         </>
       )}
-
       {order && (
         <div className="business-checkout-wrap">
           <ol className="business-steps" aria-label="Tiến trình thanh toán">
@@ -647,6 +530,12 @@ export function BusinessPanel({
                 </div>
               </div>
 
+              {checkout.invoice.buyer && (
+                <p className="business-transfer-note">
+                  Người mua trên hóa đơn mô phỏng:{' '}
+                  <strong>{checkout.invoice.buyer.name}</strong>
+                </p>
+              )}
               <p className="business-transfer-note">
                 Hệ thống SePay tự động đối soát mã <code>{order.code}</code> và
                 kích hoạt gói trong vài giây sau khi chuyển khoản thành công.

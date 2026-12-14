@@ -27,7 +27,7 @@ export class AiController {
   @Get('ai/status')
   status(@Res({ passthrough: true }) response: Response) {
     response.setHeader('Cache-Control', 'no-store');
-    return { enabled: this.provider.available() };
+    return this.provider.chatRuntimeInfo();
   }
 
   @Post('ai/chat')

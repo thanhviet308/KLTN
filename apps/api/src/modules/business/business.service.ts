@@ -12,6 +12,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { DataSource } from 'typeorm';
+import { demoInvoice, serializeBuyer, type InvoiceRow } from './demo-invoice';
 import type { User } from '../database/entities/user.entity';
 import { AiProviderService } from '../ai/ai-provider.service';
 import { RealtimeEvents } from '../realtime/realtime-events.module';
@@ -238,7 +239,29 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async order(user: User, id: unknown) {
+  async adminInvoice(code: string) {
+    const [row] = await this.db.query<InvoiceRow[]>(
+      `SELECT code, plan_id AS planId, amount,
+      invoice_buyer AS invoiceBuyer, invoice_issued_at AS issuedAt, invoice_demo_rate AS demoRate
+      FROM business_orders WHERE code=@0 AND transaction_id IS NOT NULL`,
+      [code],
+    );
+    return { invoice: row ? demoInvoice(row) : null };
+  }
+
+  async invoices(user: User) {
+    const rows = await this.db.query<InvoiceRow[]>(
+      `SELECT code, plan_id AS planId, amount,
+      invoice_buyer AS invoiceBuyer, invoice_issued_at AS issuedAt, invoice_demo_rate AS demoRate
+      FROM business_orders WHERE user_id=@0 AND transaction_id IS NOT NULL AND invoice_issued_at IS NOT NULL
+      ORDER BY invoice_issued_at DESC`,
+      [user.id],
+    );
+    return rows.map(demoInvoice).filter(Boolean);
+  }
+
+  async order(user: User, id: unknown, buyer?: unknown) {
+    const invoiceBuyer = serializeBuyer(buyer);
     const normalized =
       typeof id === 'string' ? (legacyPlanMap[id] ?? id) : undefined;
     const plan = BUSINESS_PLANS.find((item) => item.id === normalized);
@@ -280,9 +303,14 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
         }
         await cleanupExpiredPendingOrders(manager);
         const [existing] = await manager.query<
-          { code: string; planId: string; createdAt: Date | string }[]
+          {
+            code: string;
+            planId: string;
+            createdAt: Date | string;
+            invoiceBuyer: string | null;
+          }[]
         >(
-          `SELECT TOP 1 code, plan_id AS planId, created_at AS createdAt
+          `SELECT TOP 1 code, plan_id AS planId, created_at AS createdAt, invoice_buyer AS invoiceBuyer
          FROM business_orders
          WHERE user_id=@0
            AND transaction_id IS NULL
@@ -290,7 +318,11 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
          ORDER BY created_at DESC`,
           [user.id, PENDING_ORDER_TTL_MINUTES],
         );
-        if (existing && existing.planId === plan.id) {
+        if (
+          existing &&
+          existing.planId === plan.id &&
+          (existing.invoiceBuyer ?? null) === invoiceBuyer
+        ) {
           const createdMs =
             existing.createdAt instanceof Date
               ? existing.createdAt.getTime()
@@ -311,8 +343,8 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
         );
         const newCode = 'PPG' + randomBytes(8).toString('hex').toUpperCase();
         await manager.query(
-          'INSERT INTO business_orders(code,user_id,plan_id,amount,days) VALUES (@0,@1,@2,@3,@4)',
-          [newCode, user.id, plan.id, plan.amount, plan.days],
+          'INSERT INTO business_orders(code,user_id,plan_id,amount,days,invoice_buyer) VALUES (@0,@1,@2,@3,@4,@5)',
+          [newCode, user.id, plan.id, plan.amount, plan.days, invoiceBuyer],
         );
         return {
           code: newCode,
@@ -412,6 +444,7 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
         : "LEFT(plan_id, 4) <> 'pro_'";
       const activated = await manager.query<{ days: number }[]>(
         `UPDATE business_orders SET transaction_id=@1,
+        invoice_issued_at=SYSUTCDATETIME(), invoice_demo_rate=10,
         active_until=DATEADD(day,days,COALESCE((SELECT MAX(active_until) FROM business_orders WHERE user_id=@3 AND ${tierPredicate} AND active_until>SYSUTCDATETIME()),SYSUTCDATETIME()))
         OUTPUT INSERTED.days AS days
         WHERE code=@0 AND transaction_id IS NULL AND amount=@2

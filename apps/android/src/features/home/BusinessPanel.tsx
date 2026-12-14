@@ -1,10 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Pressable, Text, View } from 'react-native';
+import {
+  Alert,
+  Image,
+  Pressable,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import * as api from '../../api';
 import { BusinessBadge } from '../../components/Common';
 import { styles } from '../../styles';
 import {
   formatOrderCountdown,
+  invoiceLines,
   formatVnd,
   planLabel,
   tierLabel,
@@ -52,6 +61,16 @@ export function BusinessPanel({
     signal,
   );
   const { status, order } = checkout;
+  const {
+    buyer,
+    chooseBuyer,
+    setBuyer,
+    fields,
+    history,
+    setHistory,
+    invoices,
+    invoiceError,
+  } = checkout.invoice;
   const [billing, setBilling] = useState<BusinessBilling>('yearly');
 
   const expiresMs = status?.expiresAt ? Date.parse(status.expiresAt) : NaN;
@@ -147,6 +166,93 @@ export function BusinessPanel({
       {!order ? (
         status && (
           <>
+            <View style={{ gap: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={{ flex: 1 }}>
+                  Ghi thông tin người mua trên hóa đơn (tùy chọn)
+                </Text>
+                <Switch
+                  accessibilityLabel="Ghi thông tin người mua"
+                  disabled={checkout.busy}
+                  value={!!buyer}
+                  onValueChange={on => chooseBuyer(on ? 'personal' : undefined)}
+                />
+              </View>
+              {buyer && (
+                <>
+                  <Text>Hóa đơn mô phỏng · Chỉ nhập dữ liệu giả lập</Text>
+                  <View style={{ flexDirection: 'row', gap: 16 }}>
+                    {(['personal', 'business'] as const).map(kind => (
+                      <Pressable
+                        key={kind}
+                        disabled={checkout.busy}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: buyer.kind === kind }}
+                        onPress={() => {
+                          if (buyer.kind !== kind) chooseBuyer(kind);
+                        }}
+                      >
+                        <Text>
+                          {buyer.kind === kind ? '◉ ' : '○ '}
+                          {kind === 'personal' ? 'Cá nhân' : 'Doanh nghiệp'}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  {fields.map(field => (
+                    <TextInput
+                      key={field.key}
+                      accessibilityLabel={field.label}
+                      placeholder={field.label}
+                      editable={!checkout.busy}
+                      maxLength={field.max}
+                      value={buyer[field.key]}
+                      onChangeText={text =>
+                        setBuyer({ ...buyer, [field.key]: text })
+                      }
+                      style={{
+                        borderWidth: 1,
+                        borderColor: '#aaa',
+                        borderRadius: 8,
+                        padding: 10,
+                      }}
+                    />
+                  ))}
+                </>
+              )}
+              <Pressable onPress={() => setHistory(!history)}>
+                <Text style={styles.settingTitle}>
+                  {history ? 'Ẩn hóa đơn' : 'Hóa đơn của tôi'}
+                </Text>
+              </Pressable>
+              {history &&
+                (invoiceError || !invoices?.length ? (
+                  <Text>
+                    {invoiceError ||
+                      (invoices ? 'Chưa có hóa đơn.' : 'Đang tải…')}
+                  </Text>
+                ) : (
+                  invoices.map(row => (
+                    <Pressable
+                      key={row.number}
+                      onPress={() =>
+                        Alert.alert(
+                          'Hóa đơn GTGT mô phỏng',
+                          'Không có giá trị pháp lý\n' +
+                            invoiceLines(row)
+                              .map(pair => pair.join(': '))
+                              .join('\n'),
+                        )
+                      }
+                    >
+                      <Text>
+                        {new Date(row.issuedAt).toLocaleDateString('vi-VN')} ·{' '}
+                        {planLabel(row.planId)} · {formatVnd(row.total)} · Xem
+                      </Text>
+                    </Pressable>
+                  ))
+                ))}
+            </View>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Pressable
                 accessibilityRole="button"

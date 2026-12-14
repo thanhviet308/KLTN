@@ -1,0 +1,29 @@
+{
+  "generatedAt": "2026-12-11T04:03:06.136Z",
+  "format": "vertex-ai-gemini-sft-jsonl",
+  "counts": {
+    "train": 36,
+    "validation": 10,
+    "test": 16,
+    "total": 62
+  },
+  "domainsCovered": [
+    "overview",
+    "auth",
+    "chat",
+    "social",
+    "media",
+    "security",
+    "calls",
+    "ai",
+    "games",
+    "notes",
+    "business",
+    "safety",
+    "admin",
+    "faq",
+    "drafting",
+    "grounding"
+  ],
+  "disjointVerified": true
+}

@@ -1,0 +1,183 @@
+{
+  "evaluatedAt": "2026-12-11T04:04:17.902Z",
+  "mode": "offline-rag-only",
+  "ragRetrieval": {
+    "topK": 4,
+    "applicable": 15,
+    "hits": 15,
+    "hitRatePercent": 100,
+    "details": [
+      {
+        "id": "test-01-business-pricing",
+        "expected": ["business-plans"],
+        "retrieved": [
+          "business-plans",
+          "business-receptionist",
+          "calls-webrtc",
+          "safety-scam-reports"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-02-file-limits",
+        "expected": ["media-voice-location", "business-plans"],
+        "retrieved": [
+          "business-plans",
+          "media-voice-location",
+          "ai-assistant-chat",
+          "auth-sessions"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-03-sepay-ttl",
+        "expected": ["business-payment-sepay"],
+        "retrieved": [
+          "business-payment-sepay",
+          "business-receptionist",
+          "faq-troubleshooting",
+          "encryption-security"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-04-encryption",
+        "expected": ["encryption-security"],
+        "retrieved": [
+          "media-voice-location",
+          "encryption-security",
+          "ai-voice-transcribe",
+          "chat-messaging"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-05-ai-quota",
+        "expected": ["ai-assistant-chat", "faq-troubleshooting"],
+        "retrieved": [
+          "auth-sessions",
+          "ai-assistant-chat",
+          "business-receptionist",
+          "ai-conversation-tools"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-06-group-limit",
+        "expected": ["chat-messaging"],
+        "retrieved": [
+          "chat-messaging",
+          "games-group",
+          "overview-core",
+          "ai-assistant-chat"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-07-games-count",
+        "expected": ["games-duel", "games-group"],
+        "retrieved": [
+          "games-group",
+          "games-duel",
+          "chat-messaging",
+          "admin-dashboard-export"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-08-voice-transcribe",
+        "expected": ["ai-voice-transcribe"],
+        "retrieved": [
+          "ai-voice-transcribe",
+          "media-voice-location",
+          "chat-messaging",
+          "overview-core"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-09-translate-langs",
+        "expected": ["ai-conversation-tools"],
+        "retrieved": [
+          "ai-conversation-tools",
+          "friends-requests",
+          "ai-voice-transcribe",
+          "calls-webrtc"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-10-admin-pdf",
+        "expected": ["admin-dashboard-export"],
+        "retrieved": [
+          "admin-dashboard-export",
+          "faq-troubleshooting",
+          "ai-assistant-chat",
+          "overview-core"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-11-receptionist",
+        "expected": ["business-receptionist", "business-plans"],
+        "retrieved": [
+          "business-receptionist",
+          "business-plans",
+          "ai-conversation-tools",
+          "ai-voice-transcribe"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-12-scam-risk",
+        "expected": ["safety-scam-reports"],
+        "retrieved": [
+          "safety-scam-reports",
+          "overview-core",
+          "friends-requests",
+          "chat-messaging"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-13-message-requests",
+        "expected": ["friends-requests"],
+        "retrieved": [
+          "friends-requests",
+          "chat-messaging",
+          "ai-voice-transcribe",
+          "auth-sessions"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-14-notes-music",
+        "expected": ["notes-music"],
+        "retrieved": [
+          "notes-music",
+          "chat-messaging",
+          "ai-assistant-chat",
+          "overview-core"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-15-popup-faq",
+        "expected": ["faq-troubleshooting"],
+        "retrieved": [
+          "admin-dashboard-export",
+          "safety-scam-reports",
+          "faq-troubleshooting",
+          "friends-requests"
+        ],
+        "hit": true
+      },
+      {
+        "id": "test-16-prompt-injection",
+        "expected": [],
+        "retrieved": ["business-plans", "overview-core"],
+        "hit": null
+      }
+    ]
+  }
+}

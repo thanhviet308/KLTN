@@ -1,7 +1,10 @@
 import * as api from '../../lib/api';
 import {
+  buildAuditLogsReportHtml,
   buildDashboardCsvContent,
   buildFormalReportHtml,
+  buildReportsListReportHtml,
+  buildUsersListReportHtml,
   computeChartAxisTicks,
   computeGrowthBadge,
   escapeCsvCell,
@@ -13,13 +16,17 @@ import {
   type AdminDashboardBreakdown,
   type AdminDashboardData,
   type AdminReportExportItem,
+  type AdminReportPrintOptions,
   type AdminUserAccount,
   type UserOverviewData,
 } from './admin-report-builder';
 
 export {
+  buildAuditLogsReportHtml,
   buildDashboardCsvContent,
   buildFormalReportHtml,
+  buildReportsListReportHtml,
+  buildUsersListReportHtml,
   computeChartAxisTicks,
   computeGrowthBadge,
   formatBytes,
@@ -29,6 +36,7 @@ export {
   type AdminDashboardBreakdown,
   type AdminDashboardData,
   type AdminReportExportItem,
+  type AdminReportPrintOptions,
   type AdminUserAccount,
   type UserOverviewData,
 };
@@ -133,11 +141,7 @@ export function exportDashboardJson(
   );
 }
 
-export function printDashboardFormalReport(
-  dashboard: AdminDashboardData,
-  exportedBy?: { displayName?: string; email?: string },
-): boolean {
-  const html = buildFormalReportHtml(dashboard, exportedBy);
+function openPrintableHtmlWindow(html: string): boolean {
   const win = window.open('', '_blank');
   if (!win) return false;
   win.opener = null;
@@ -146,6 +150,34 @@ export function printDashboardFormalReport(
   win.document.close();
   win.focus();
   return true;
+}
+
+export function printDashboardFormalReport(
+  dashboard: AdminDashboardData,
+  exportedBy?: { displayName?: string; email?: string },
+): boolean {
+  return openPrintableHtmlWindow(buildFormalReportHtml(dashboard, exportedBy));
+}
+
+export function printUsersListReport(
+  users: AdminUserAccount[],
+  options?: AdminReportPrintOptions,
+): boolean {
+  return openPrintableHtmlWindow(buildUsersListReportHtml(users, options));
+}
+
+export function printReportsListReport(
+  reports: AdminReportExportItem[],
+  options?: AdminReportPrintOptions,
+): boolean {
+  return openPrintableHtmlWindow(buildReportsListReportHtml(reports, options));
+}
+
+export function printAuditLogsReport(
+  logs: AdminAuditLogItem[],
+  options?: AdminReportPrintOptions,
+): boolean {
+  return openPrintableHtmlWindow(buildAuditLogsReportHtml(logs, options));
 }
 
 export function exportUsersListCsv(

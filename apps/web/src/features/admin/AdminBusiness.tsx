@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { InvoiceDialog } from '../home/DemoInvoiceView';
+import type { DemoInvoice } from '@chat/contracts';
 import {
   ArrowDownToLine,
   Calendar,
@@ -720,6 +722,7 @@ export function AdminBusiness({
   onExpired: () => void;
 }) {
   const [data, setData] = useState<AdminBusinessResponse>();
+  const [invoice, setInvoice] = useState<DemoInvoice>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [queryInput, setQueryInput] = useState('');
@@ -927,6 +930,9 @@ export function AdminBusiness({
 
   return (
     <>
+      {invoice && (
+        <InvoiceDialog invoice={invoice} close={() => setInvoice(undefined)} />
+      )}
       <div
         className="admin-plan-bar"
         role="group"
@@ -1355,21 +1361,46 @@ export function AdminBusiness({
                   <td className="is-right">
                     <div className="admin-row-actions is-right">
                       {item.status === 'paid' ? (
-                        <button
-                          type="button"
-                          className="admin-mini-btn"
-                          onClick={() => {
-                            const ok = printBusinessInvoice(item, adminName);
-                            if (!ok) {
-                              onNotify(
-                                'Trình duyệt đã chặn cửa sổ in. Hãy cho phép popup rồi thử lại.',
-                              );
-                            }
-                          }}
-                        >
-                          <Printer size={14} aria-hidden="true" />
-                          In hóa đơn
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            className="admin-mini-btn"
+                            onClick={async () => {
+                              try {
+                                const result = await api.authenticated<{
+                                  invoice: DemoInvoice | null;
+                                }>(
+                                  '/business/admin/invoices/' +
+                                    encodeURIComponent(item.code),
+                                );
+                                if (result.invoice) setInvoice(result.invoice);
+                                else
+                                  onNotify(
+                                    'Giao dịch này chưa có hóa đơn GTGT mô phỏng.',
+                                  );
+                              } catch (e) {
+                                onNotify(api.errorMessage(e));
+                              }
+                            }}
+                          >
+                            GTGT demo
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-mini-btn"
+                            onClick={() => {
+                              const ok = printBusinessInvoice(item, adminName);
+                              if (!ok) {
+                                onNotify(
+                                  'Trình duyệt đã chặn cửa sổ in. Hãy cho phép popup rồi thử lại.',
+                                );
+                              }
+                            }}
+                          >
+                            <Printer size={14} aria-hidden="true" />
+                            In biên lai
+                          </button>
+                        </>
                       ) : (
                         <span className="admin-role-pill">Chờ quét QR</span>
                       )}

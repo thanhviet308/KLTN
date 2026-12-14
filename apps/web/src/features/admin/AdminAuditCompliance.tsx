@@ -5,6 +5,7 @@ import {
   ClipboardList,
   Database,
   Lock,
+  Printer,
   RotateCcw,
   Search,
   ShieldAlert,
@@ -15,6 +16,7 @@ import {
   exportAuditLogsCsv,
   exportUserLogFile,
   formatDateTime,
+  printAuditLogsReport,
   type AdminAuditLogItem,
   type AdminUserAccount,
 } from './admin-export';
@@ -31,8 +33,10 @@ const targetLabels: Record<string, string> = {
 };
 
 export function AdminAuditCompliance({
+  exportedBy,
   onRetentionApplied,
 }: {
+  exportedBy?: { displayName?: string; email?: string };
   onRetentionApplied?: () => void;
 }) {
   const [items, setItems] = useState<AdminAuditLogItem[]>([]);
@@ -438,12 +442,44 @@ export function AdminAuditCompliance({
             </button>
             <button
               type="button"
-              className="admin-button primary"
+              className="admin-button"
               disabled={!items.length}
               onClick={() => exportAuditLogsCsv(items)}
             >
               <ArrowDownToLine size={15} />
               Xuất Audit CSV
+            </button>
+            <button
+              type="button"
+              className="admin-button primary"
+              disabled={!items.length}
+              onClick={() => {
+                const scopeParts: string[] = [];
+                if (actorId.trim()) scopeParts.push(`Actor: ${actorId.trim()}`);
+                if (targetType) {
+                  scopeParts.push(
+                    `Đối tượng: ${targetLabels[targetType] ?? targetType}`,
+                  );
+                }
+                if (action.trim())
+                  scopeParts.push(`Hành động: ${action.trim()}`);
+                if (from) scopeParts.push(`Từ: ${from}`);
+                if (to) scopeParts.push(`Đến: ${to}`);
+                const opened = printAuditLogsReport(items, {
+                  exportedBy,
+                  scopeDescription: scopeParts.length
+                    ? scopeParts.join(' · ')
+                    : 'Toàn bộ nhật ký đang hiển thị',
+                });
+                if (!opened) {
+                  setError(
+                    'Trình duyệt đang chặn cửa sổ bật lên (popup). Hãy cho phép popup để mở trang In / Lưu PDF.',
+                  );
+                }
+              }}
+            >
+              <Printer size={15} />
+              Xuất Audit PDF / In
             </button>
           </div>
         </div>

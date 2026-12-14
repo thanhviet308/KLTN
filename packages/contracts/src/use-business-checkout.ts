@@ -56,6 +56,50 @@ export interface BusinessCheckoutSignal {
 
 const ORDER_POLL_INTERVAL_MS = 2500;
 
+export interface InvoiceBuyer {
+  kind: 'personal' | 'business';
+  name: string;
+  address: string;
+  identifier: string;
+}
+export interface DemoInvoice {
+  number: string;
+  issuedAt: string;
+  planId: PlanId;
+  buyer: InvoiceBuyer | null;
+  net: number;
+  rate: number;
+  tax: number;
+  total: number;
+}
+export function invoiceLines(invoice: DemoInvoice) {
+  const { buyer } = invoice;
+  return [
+    ['Số hóa đơn', invoice.number],
+    [
+      'Ngày lập',
+      new Date(invoice.issuedAt).toLocaleString('vi-VN', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+      }),
+    ],
+    ['Bên bán', 'PingPong (mô phỏng)'],
+    ['Người mua', buyer?.name ?? 'Bán cho người tiêu dùng'],
+    ...(buyer
+      ? [
+          [
+            buyer.kind === 'personal' ? 'Số định danh' : 'Mã số thuế',
+            buyer.identifier,
+          ],
+          ['Địa chỉ', buyer.address],
+        ]
+      : []),
+    ['Dịch vụ', planLabel(invoice.planId)],
+    ['Tiền trước thuế', formatVnd(invoice.net)],
+    [`Thuế GTGT minh họa (${invoice.rate}%)`, formatVnd(invoice.tax)],
+    ['Tổng thanh toán', formatVnd(invoice.total)],
+  ];
+}
+
 export function useBusinessCheckout(
   request: <T>(path: string, body?: object) => Promise<T>,
   describeError: (e: unknown) => string,
@@ -66,6 +110,53 @@ export function useBusinessCheckout(
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [paid, setPaid] = useState(false);
+  const [buyer, setBuyer] = useState<InvoiceBuyer>();
+  const [invoices, setInvoices] = useState<DemoInvoice[]>();
+  const [invoiceError, setInvoiceError] = useState('');
+  const [history, setHistory] = useState(false);
+  function chooseBuyer(kind?: InvoiceBuyer['kind']) {
+    setBuyer(
+      kind ? { kind, name: '', identifier: '', address: '' } : undefined,
+    );
+  }
+  const personal = buyer?.kind === 'personal';
+  const fields = [
+    {
+      key: 'name',
+      label: personal ? 'Họ và tên' : 'Tên doanh nghiệp',
+      max: 160,
+    },
+    {
+      key: 'identifier',
+      label: personal
+        ? 'Số định danh (12 chữ số)'
+        : 'Mã số thuế (10 số hoặc 10 số-3 số)',
+      max: personal ? 12 : 14,
+    },
+    { key: 'address', label: 'Địa chỉ', max: 300 },
+  ] as const;
+  useEffect(() => {
+    if (paid) {
+      setBuyer(undefined);
+      setHistory(true);
+    }
+  }, [paid]);
+  useEffect(() => {
+    if (!history || order) return;
+    let live = true;
+    setInvoiceError('');
+    setInvoices(undefined);
+    request<DemoInvoice[]>('/business/invoices')
+      .then((rows) => {
+        if (live) setInvoices(rows);
+      })
+      .catch((e) => {
+        if (live) setInvoiceError(describeError(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [history, order, paid, request, describeError]);
   const [revision, setRevision] = useState(0);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
 
@@ -174,11 +265,32 @@ export function useBusinessCheckout(
 
   async function select(id: PlanId) {
     if (busy) return;
+    if (
+      buyer &&
+      (!buyer.name.trim() ||
+        !buyer.address.trim() ||
+        !(personal ? /^\d{12}$/ : /^\d{10}(-\d{3})?$/).test(
+          buyer.identifier.trim(),
+        ))
+    ) {
+      setError(
+        'Hãy điền đủ thông tin hóa đơn và kiểm tra ' +
+          fields[1].label.toLowerCase() +
+          '.',
+      );
+      return;
+    }
+    setHistory(false);
     setBusy(true);
     setPaid(false);
     setError('');
     try {
-      setOrder(await request<Order>('/business/orders', { plan: id }));
+      setOrder(
+        await request<Order>(
+          '/business/orders',
+          buyer ? { plan: id, buyer } : { plan: id },
+        ),
+      );
     } catch (e) {
       setError(describeError(e));
     } finally {
@@ -192,6 +304,16 @@ export function useBusinessCheckout(
     busy,
     error,
     paid,
+    invoice: {
+      buyer,
+      setBuyer,
+      chooseBuyer,
+      fields,
+      history,
+      setHistory,
+      invoices,
+      invoiceError,
+    },
     select,
     back: () => setOrder(undefined),
     retry: () => setRevision((v) => v + 1),

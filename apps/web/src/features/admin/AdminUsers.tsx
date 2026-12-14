@@ -7,6 +7,7 @@ import {
   Eye,
   FileArchive,
   FolderOpen,
+  Printer,
   RotateCcw,
   Search,
   Shield,
@@ -22,6 +23,7 @@ import {
   exportUsersListCsv,
   formatBytes,
   formatDateTime,
+  printUsersListReport,
   type AdminUserAccount,
   type UserOverviewData,
 } from './admin-export';
@@ -43,11 +45,13 @@ function avatarTone(seed: string) {
 
 export function AdminUsers({
   currentUserId,
+  exportedBy,
   focusUserId,
   onFocusHandled,
   onAuditChanged,
 }: {
   currentUserId?: string;
+  exportedBy?: { displayName?: string; email?: string };
   focusUserId?: string | null;
   onFocusHandled?: () => void;
   onAuditChanged?: () => void;
@@ -216,28 +220,72 @@ export function AdminUsers({
     }
   }
 
+  async function fetchFilteredUsersForExport(): Promise<AdminUserAccount[]> {
+    const params = new URLSearchParams({ limit: '50' });
+    if (query.trim()) params.set('query', query.trim());
+    if (statusFilter) params.set('status', statusFilter);
+    if (roleFilter) params.set('role', roleFilter);
+    const firstPage = await api.authenticated<{
+      items: AdminUserAccount[];
+      nextCursor: string | null;
+    }>(`/admin/users?${params.toString()}`);
+    let all = [...firstPage.items];
+    if (firstPage.nextCursor) {
+      params.set('cursor', firstPage.nextCursor);
+      const secondPage = await api.authenticated<{
+        items: AdminUserAccount[];
+      }>(`/admin/users?${params.toString()}`);
+      all = [...all, ...secondPage.items];
+    }
+    return all;
+  }
+
   async function handleExportFilteredCsv() {
     setBusy(true);
     setError('');
     try {
-      const params = new URLSearchParams({ limit: '50' });
-      if (query.trim()) params.set('query', query.trim());
-      if (statusFilter) params.set('status', statusFilter);
-      if (roleFilter) params.set('role', roleFilter);
-      const firstPage = await api.authenticated<{
-        items: AdminUserAccount[];
-        nextCursor: string | null;
-      }>(`/admin/users?${params.toString()}`);
-      let all = [...firstPage.items];
-      if (firstPage.nextCursor) {
-        params.set('cursor', firstPage.nextCursor);
-        const secondPage = await api.authenticated<{
-          items: AdminUserAccount[];
-        }>(`/admin/users?${params.toString()}`);
-        all = [...all, ...secondPage.items];
-      }
+      const all = await fetchFilteredUsersForExport();
       exportUsersListCsv(all);
       setNotice(`Đã xuất danh sách ${all.length} tài khoản ra tệp CSV.`);
+    } catch (e) {
+      setError(api.errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePrintFilteredPdf() {
+    setBusy(true);
+    setError('');
+    try {
+      const all = await fetchFilteredUsersForExport();
+      const scopeParts: string[] = [];
+      if (query.trim()) scopeParts.push(`Từ khóa: "${query.trim()}"`);
+      if (statusFilter) {
+        scopeParts.push(
+          `Trạng thái: ${statusLabels[statusFilter as AdminUserAccount['status']] ?? statusFilter}`,
+        );
+      }
+      if (roleFilter) {
+        scopeParts.push(
+          `Vai trò: ${roleFilter === 'admin' ? 'Quản trị viên' : 'Thành viên'}`,
+        );
+      }
+      const opened = printUsersListReport(all, {
+        exportedBy,
+        scopeDescription: scopeParts.length
+          ? scopeParts.join(' · ')
+          : 'Tất cả người dùng',
+      });
+      if (!opened) {
+        setError(
+          'Trình duyệt đang chặn cửa sổ bật lên (popup). Hãy cho phép popup để mở trang In / Lưu PDF.',
+        );
+        return;
+      }
+      setNotice(
+        `Đã mở bản xem trước PDF A4 cho ${all.length} tài khoản người dùng.`,
+      );
     } catch (e) {
       setError(api.errorMessage(e));
     } finally {
@@ -271,12 +319,21 @@ export function AdminUsers({
           </button>
           <button
             type="button"
-            className="admin-button primary"
+            className="admin-button"
             disabled={busy}
             onClick={() => void handleExportFilteredCsv()}
           >
             <ArrowDownToLine size={15} />
             Xuất danh sách CSV
+          </button>
+          <button
+            type="button"
+            className="admin-button primary"
+            disabled={busy}
+            onClick={() => void handlePrintFilteredPdf()}
+          >
+            <Printer size={15} />
+            Xuất PDF / In
           </button>
         </div>
       </div>

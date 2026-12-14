@@ -6,13 +6,14 @@ import {
   HttpCode,
   Inject,
   Optional,
+  Param,
   Post,
   Put,
   Query,
 } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { DataSource } from 'typeorm';
-import { CurrentUser, Public } from '../auth/auth.decorators';
+import { CurrentUser, Public, Roles } from '../auth/auth.decorators';
 import type { User } from '../database/entities/user.entity';
 import type { AiProviderService } from '../ai/ai-provider.service';
 import type { RealtimeEvents } from '../realtime/realtime-events.module';
@@ -74,8 +75,23 @@ export class BusinessController {
   }
 
   @Post('orders')
-  order(@CurrentUser() user: User, @Body('plan') id: unknown) {
-    return this.service.order(user, id);
+  order(
+    @CurrentUser() user: User,
+    @Body('plan') id: unknown,
+    @Body('buyer') buyer?: unknown,
+  ) {
+    return this.service.order(user, id, buyer);
+  }
+
+  @Get('invoices')
+  invoices(@CurrentUser() user: User) {
+    return this.service.invoices(user);
+  }
+
+  @Get('admin/invoices/:code')
+  @Roles('admin')
+  adminInvoice(@Param('code') code: string) {
+    return this.service.adminInvoice(code);
   }
 
   @Public()
