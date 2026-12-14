@@ -1236,6 +1236,22 @@ export class AccountsService {
       params.push(`%${escaped}%`);
     }
 
+    if (input.from) {
+      const fromDate = new Date(input.from);
+      if (!Number.isNaN(fromDate.getTime())) {
+        where.push(`o.created_at >= @${params.length}`);
+        params.push(fromDate);
+      }
+    }
+
+    if (input.to) {
+      const toDate = new Date(input.to);
+      if (!Number.isNaN(toDate.getTime())) {
+        where.push(`o.created_at <= @${params.length}`);
+        params.push(toDate);
+      }
+    }
+
     const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const filterParams = [...params];
     const limitIdx = params.length;

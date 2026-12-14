@@ -29,6 +29,146 @@ export type AdminBusinessPlanId =
   | 'yearly';
 
 type AdminPlanFilter = 'all' | 'lite' | 'pro';
+type AdminPeriodPreset =
+  'all' | 'today' | 'week' | 'month' | 'quarter' | 'year' | 'custom';
+
+const PERIOD_PRESETS: readonly { id: AdminPeriodPreset; label: string }[] = [
+  { id: 'all', label: 'Toàn thời gian' },
+  { id: 'today', label: 'Hôm nay' },
+  { id: 'week', label: 'Tuần này' },
+  { id: 'month', label: 'Tháng này' },
+  { id: 'quarter', label: 'Quý này' },
+  { id: 'year', label: 'Năm nay' },
+  { id: 'custom', label: 'Tùy chọn ngày' },
+];
+
+function pad2(n: number) {
+  return String(n).padStart(2, '0');
+}
+
+function vnDateParts(date: Date) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const year = Number(parts.find((p) => p.type === 'year')?.value ?? 2026);
+  const month = Number(parts.find((p) => p.type === 'month')?.value ?? 1);
+  const day = Number(parts.find((p) => p.type === 'day')?.value ?? 1);
+  return { year, month, day };
+}
+
+function toVnIsoBound(
+  year: number,
+  month: number,
+  day: number,
+  endOfDay: boolean,
+) {
+  const time = endOfDay ? '23:59:59.999' : '00:00:00.000';
+  return new Date(
+    `${year}-${pad2(month)}-${pad2(day)}T${time}+07:00`,
+  ).toISOString();
+}
+
+function formatIsoDayVn(isoDay: string) {
+  const m = isoDay.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : isoDay;
+}
+
+function resolveBusinessPeriodRange(
+  preset: AdminPeriodPreset,
+  customFrom: string,
+  customTo: string,
+): { from?: string; to?: string; label: string } {
+  if (preset === 'all') return { label: 'Toàn thời gian' };
+  const now = new Date();
+  const { year, month, day } = vnDateParts(now);
+
+  if (preset === 'today') {
+    return {
+      from: toVnIsoBound(year, month, day, false),
+      to: toVnIsoBound(year, month, day, true),
+      label: `Hôm nay (${pad2(day)}/${pad2(month)}/${year})`,
+    };
+  }
+  if (preset === 'week') {
+    const anchor = new Date(Date.UTC(year, month - 1, day));
+    const dow = (anchor.getUTCDay() + 6) % 7; // Monday = 0
+    const start = new Date(Date.UTC(year, month - 1, day - dow));
+    const end = new Date(Date.UTC(year, month - 1, day - dow + 6));
+    const sy = start.getUTCFullYear();
+    const sm = start.getUTCMonth() + 1;
+    const sd = start.getUTCDate();
+    const ey = end.getUTCFullYear();
+    const em = end.getUTCMonth() + 1;
+    const ed = end.getUTCDate();
+    return {
+      from: toVnIsoBound(sy, sm, sd, false),
+      to: toVnIsoBound(ey, em, ed, true),
+      label: `Tuần này (${pad2(sd)}/${pad2(sm)} – ${pad2(ed)}/${pad2(em)}/${ey})`,
+    };
+  }
+  if (preset === 'month') {
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return {
+      from: toVnIsoBound(year, month, 1, false),
+      to: toVnIsoBound(year, month, lastDay, true),
+      label: `Tháng ${pad2(month)}/${year}`,
+    };
+  }
+  if (preset === 'quarter') {
+    const q = Math.floor((month - 1) / 3) + 1;
+    const startMonth = (q - 1) * 3 + 1;
+    const endMonth = startMonth + 2;
+    const lastDay = new Date(Date.UTC(year, endMonth, 0)).getUTCDate();
+    return {
+      from: toVnIsoBound(year, startMonth, 1, false),
+      to: toVnIsoBound(year, endMonth, lastDay, true),
+      label: `Quý ${q}/${year}`,
+    };
+  }
+  if (preset === 'year') {
+    return {
+      from: toVnIsoBound(year, 1, 1, false),
+      to: toVnIsoBound(year, 12, 31, true),
+      label: `Năm ${year}`,
+    };
+  }
+  // custom
+  const fromMatch = customFrom.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const toMatch = customTo.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const from = fromMatch
+    ? toVnIsoBound(
+        Number(fromMatch[1]),
+        Number(fromMatch[2]),
+        Number(fromMatch[3]),
+        false,
+      )
+    : undefined;
+  const to = toMatch
+    ? toVnIsoBound(
+        Number(toMatch[1]),
+        Number(toMatch[2]),
+        Number(toMatch[3]),
+        true,
+      )
+    : undefined;
+  if (customFrom && customTo) {
+    return {
+      from,
+      to,
+      label: `Từ ${formatIsoDayVn(customFrom)} đến ${formatIsoDayVn(customTo)}`,
+    };
+  }
+  if (customFrom) {
+    return { from, label: `Từ ${formatIsoDayVn(customFrom)}` };
+  }
+  if (customTo) {
+    return { to, label: `Đến ${formatIsoDayVn(customTo)}` };
+  }
+  return { label: 'Tùy chọn ngày' };
+}
 
 export interface AdminBusinessFilteredSummary {
   totalRevenue: number;
@@ -731,6 +871,9 @@ export function AdminBusiness({
     'paid',
   );
   const [planFilter, setPlanFilter] = useState<AdminPlanFilter>('all');
+  const [periodPreset, setPeriodPreset] = useState<AdminPeriodPreset>('all');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
   const requestSeq = useRef(0);
 
   const load = useCallback(
@@ -739,6 +882,9 @@ export function AdminBusiness({
       nextStatus = statusFilter,
       nextPlan = planFilter,
       silent = false,
+      nextPeriod = periodPreset,
+      nextCustomFrom = customFrom,
+      nextCustomTo = customTo,
     ) => {
       const req = ++requestSeq.current;
       if (!silent) {
@@ -752,6 +898,13 @@ export function AdminBusiness({
           limit: '100',
         });
         if (nextQuery.trim()) params.set('query', nextQuery.trim());
+        const range = resolveBusinessPeriodRange(
+          nextPeriod,
+          nextCustomFrom,
+          nextCustomTo,
+        );
+        if (range.from) params.set('from', range.from);
+        if (range.to) params.set('to', range.to);
         const result = await api.authenticated<AdminBusinessResponse>(
           `/admin/business/orders?${params.toString()}`,
         );
@@ -771,7 +924,15 @@ export function AdminBusiness({
         }
       }
     },
-    [appliedQuery, statusFilter, planFilter, onExpired],
+    [
+      appliedQuery,
+      statusFilter,
+      planFilter,
+      periodPreset,
+      customFrom,
+      customTo,
+      onExpired,
+    ],
   );
 
   const silentLoadRef = useRef(load);
@@ -820,7 +981,15 @@ export function AdminBusiness({
     },
   };
   const items = data?.items ?? [];
-  const isFiltered = Boolean(appliedQuery.trim() || planFilter !== 'all');
+  const activePeriod = resolveBusinessPeriodRange(
+    periodPreset,
+    customFrom,
+    customTo,
+  );
+  const hasPeriodFilter = Boolean(activePeriod.from || activePeriod.to);
+  const isFiltered = Boolean(
+    appliedQuery.trim() || planFilter !== 'all' || hasPeriodFilter,
+  );
   const activeSummary = isFiltered ? filteredSummary : summary;
   const totalOrders = activeSummary.paidOrders + activeSummary.pendingOrders;
   const conversionRate =
@@ -844,15 +1013,42 @@ export function AdminBusiness({
     queryInput.trim() ||
     appliedQuery.trim() ||
     statusFilter !== 'paid' ||
-    planFilter !== 'all',
+    planFilter !== 'all' ||
+    periodPreset !== 'all',
   );
 
   const selectPlanFilter = (next: AdminPlanFilter) => {
     setPlanFilter(next);
-    void load(appliedQuery, statusFilter, next);
+    void load(
+      appliedQuery,
+      statusFilter,
+      next,
+      false,
+      periodPreset,
+      customFrom,
+      customTo,
+    );
+  };
+
+  const selectPeriodPreset = (next: AdminPeriodPreset) => {
+    setPeriodPreset(next);
+    if (next !== 'custom') {
+      void load(appliedQuery, statusFilter, planFilter, false, next, '', '');
+    } else if (customFrom || customTo) {
+      void load(
+        appliedQuery,
+        statusFilter,
+        planFilter,
+        false,
+        'custom',
+        customFrom,
+        customTo,
+      );
+    }
   };
 
   const scopeParts = [filterPlanLabel(planFilter)];
+  if (hasPeriodFilter) scopeParts.push(activePeriod.label);
   if (statusFilter === 'paid') scopeParts.push('Đã thanh toán');
   else if (statusFilter === 'pending') scopeParts.push('Chờ thanh toán');
   if (appliedQuery.trim()) scopeParts.push(`Từ khóa "${appliedQuery.trim()}"`);
@@ -860,8 +1056,9 @@ export function AdminBusiness({
 
   const kpiCards = [
     {
-      title:
-        planFilter === 'all'
+      title: hasPeriodFilter
+        ? `Doanh thu · ${activePeriod.label}`
+        : planFilter === 'all'
           ? 'Tổng doanh thu Business'
           : `Doanh thu · ${filterPlanLabel(planFilter)}`,
       value: loading && !data ? '…' : formatVnd(activeSummary.totalRevenue),
@@ -933,6 +1130,70 @@ export function AdminBusiness({
       {invoice && (
         <InvoiceDialog invoice={invoice} close={() => setInvoice(undefined)} />
       )}
+      <div
+        className="admin-plan-bar"
+        role="group"
+        aria-label="Lọc kỳ thống kê doanh thu"
+      >
+        <span className="admin-period-label">
+          <Calendar size={15} aria-hidden="true" />
+          Kỳ thống kê:
+        </span>
+        {PERIOD_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            className={`admin-plan-chip ${periodPreset === preset.id ? 'is-active' : ''}`}
+            onClick={() => selectPeriodPreset(preset.id)}
+          >
+            <span>{preset.label}</span>
+          </button>
+        ))}
+        {periodPreset === 'custom' && (
+          <div className="admin-period-custom">
+            <input
+              type="date"
+              aria-label="Từ ngày"
+              value={customFrom}
+              max={customTo || undefined}
+              onChange={(event) => {
+                const nextFrom = event.target.value;
+                setCustomFrom(nextFrom);
+                void load(
+                  appliedQuery,
+                  statusFilter,
+                  planFilter,
+                  false,
+                  'custom',
+                  nextFrom,
+                  customTo,
+                );
+              }}
+            />
+            <span>đến</span>
+            <input
+              type="date"
+              aria-label="Đến ngày"
+              value={customTo}
+              min={customFrom || undefined}
+              onChange={(event) => {
+                const nextTo = event.target.value;
+                setCustomTo(nextTo);
+                void load(
+                  appliedQuery,
+                  statusFilter,
+                  planFilter,
+                  false,
+                  'custom',
+                  customFrom,
+                  nextTo,
+                );
+              }}
+            />
+          </div>
+        )}
+      </div>
+
       <div
         className="admin-plan-bar"
         role="group"
@@ -1269,7 +1530,10 @@ export function AdminBusiness({
                 setAppliedQuery('');
                 setStatusFilter('paid');
                 setPlanFilter('all');
-                void load('', 'paid', 'all');
+                setPeriodPreset('all');
+                setCustomFrom('');
+                setCustomTo('');
+                void load('', 'paid', 'all', false, 'all', '', '');
               }}
             >
               Đặt lại
