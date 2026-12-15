@@ -334,9 +334,9 @@ export function buildDashboardCsvContent(
       newUsers: acc.newUsers + p.newUsers,
       messages: acc.messages + p.messages,
       calls: acc.calls + p.calls,
-      games: acc.games + p.games,
+      revenue: acc.revenue + Number(p.revenue ?? 0),
     }),
-    { newUsers: 0, messages: 0, calls: 0, games: 0 },
+    { newUsers: 0, messages: 0, calls: 0, revenue: 0 },
   );
   const dayCount = Math.max(1, dashboard.series.length || dashboard.days);
 
@@ -401,9 +401,9 @@ export function buildDashboardCsvContent(
       `${calls.completed} cuộc gọi hoàn tất`,
     ],
     [
-      `Phiên trò chơi tương tác (${dashboard.days} ngày)`,
-      dashboard.totals.gamesPeriod,
-      'Trò chơi trong phòng chat',
+      `Doanh thu Business (${dashboard.days} ngày)`,
+      `${(dashboard.totals.revenuePeriod ?? seriesTotals.revenue).toLocaleString('vi-VN')}đ`,
+      `${dashboard.totals.paidOrdersPeriod ?? 0} đơn thành công · ${dashboard.totals.activeBusinessSubscribers ?? 0} hội viên active`,
     ],
     [
       'Tệp đính kèm & Lưu trữ media',
@@ -471,32 +471,34 @@ export function buildDashboardCsvContent(
     ],
     [],
     [
-      `IV. BIẾN ĐỘNG CHI TIẾT THEO NGÀY (${dashboard.days} NGÀY)`,
+      dashboard.days > 90
+        ? 'IV. BIẾN ĐỘNG CHI TIẾT THEO THÁNG (12 THÁNG)'
+        : `IV. BIẾN ĐỘNG CHI TIẾT THEO NGÀY (${dashboard.days} NGÀY)`,
       'ĐĂNG KÝ MỚI',
       'TIN NHẮN',
       'CUỘC GỌI',
-      'TRÒ CHƠI',
+      'DOANH THU (VND)',
     ],
     ...dashboard.series.map((point) => [
       point.date,
       point.newUsers,
       point.messages,
       point.calls,
-      point.games,
+      Number(point.revenue ?? 0),
     ]),
     [
       'TỔNG CỘNG TRONG KỲ',
       seriesTotals.newUsers,
       seriesTotals.messages,
       seriesTotals.calls,
-      seriesTotals.games,
+      seriesTotals.revenue,
     ],
     [
-      'TRUNG BÌNH / NGÀY',
+      dashboard.days > 90 ? 'TRUNG BÌNH / THÁNG' : 'TRUNG BÌNH / NGÀY',
       (seriesTotals.newUsers / dayCount).toFixed(2),
       (seriesTotals.messages / dayCount).toFixed(2),
       (seriesTotals.calls / dayCount).toFixed(2),
-      (seriesTotals.games / dayCount).toFixed(2),
+      Math.round(seriesTotals.revenue / dayCount),
     ],
   ];
 
@@ -559,9 +561,9 @@ export function buildFormalReportHtml(
       newUsers: acc.newUsers + p.newUsers,
       messages: acc.messages + p.messages,
       calls: acc.calls + p.calls,
-      games: acc.games + p.games,
+      revenue: acc.revenue + Number(p.revenue ?? 0),
     }),
-    { newUsers: 0, messages: 0, calls: 0, games: 0 },
+    { newUsers: 0, messages: 0, calls: 0, revenue: 0 },
   );
   const dayCount = Math.max(1, dashboard.series.length || dashboard.days);
 
@@ -834,22 +836,22 @@ export function buildFormalReportHtml(
             <tr><td>Báo cáo Chờ / Đang xử lý</td><td class="num">${escapeHtml(reports.open)} / ${escapeHtml(reports.reviewing)}</td><td>Ưu tiên kiểm duyệt</td></tr>
             <tr><td>Báo cáo Đã giải quyết / Bác bỏ</td><td class="num">${escapeHtml(reports.resolved)} / ${escapeHtml(reports.dismissed)}</td><td>Hoàn tất: ${escapeHtml(resolutionRate)}</td></tr>
             <tr><td>Đối tượng bị báo cáo</td><td class="num">${escapeHtml(reports.total)}</td><td>Tin: ${escapeHtml(reports.byTarget.message)}, User: ${escapeHtml(reports.byTarget.user)}, Ảnh: ${escapeHtml(reports.byTarget.attachment)}</td></tr>
-            <tr><td>Phiên trò chơi tương tác</td><td class="num">${escapeHtml(dashboard.totals.gamesPeriod)}</td><td>Hoạt động giải trí</td></tr>
+            <tr><td>Doanh thu Business trong kỳ</td><td class="num">${escapeHtml((dashboard.totals.revenuePeriod ?? seriesTotals.revenue).toLocaleString('vi-VN'))}đ</td><td>${escapeHtml(dashboard.totals.paidOrdersPeriod ?? 0)} đơn thành công · ${escapeHtml(dashboard.totals.activeBusinessSubscribers ?? 0)} hội viên active</td></tr>
           </tbody>
         </table>
       </div>
     </div>
 
-    <h2>4. Thống kê chi tiết biến động theo ngày</h2>
+    <h2>4. ${dashboard.days > 90 ? 'Thống kê chi tiết biến động theo tháng' : 'Thống kê chi tiết biến động theo ngày'}</h2>
     ${buildDailyMessagesSvgChart(dashboard.series)}
     <table>
       <thead>
         <tr>
-          <th>Ngày</th>
+          <th>${dashboard.days > 90 ? 'Tháng' : 'Ngày'}</th>
           <th class="num">Đăng ký mới</th>
           <th class="num">Tin nhắn</th>
           <th class="num">Cuộc gọi</th>
-          <th class="num">Phiên trò chơi</th>
+          <th class="num">Doanh thu (VND)</th>
         </tr>
       </thead>
       <tbody>
@@ -860,23 +862,23 @@ export function buildFormalReportHtml(
           <td class="num">${escapeHtml(point.newUsers.toLocaleString('vi-VN'))}</td>
           <td class="num">${escapeHtml(point.messages.toLocaleString('vi-VN'))}</td>
           <td class="num">${escapeHtml(point.calls.toLocaleString('vi-VN'))}</td>
-          <td class="num">${escapeHtml(point.games.toLocaleString('vi-VN'))}</td>
+          <td class="num">${escapeHtml(Number(point.revenue ?? 0).toLocaleString('vi-VN'))}đ</td>
         </tr>`,
           )
           .join('')}
         <tr class="summary-row">
-          <td>TỔNG CỘNG (${escapeHtml(dashboard.days)} NGÀY)</td>
+          <td>TỔNG CỘNG (${dashboard.days > 90 ? '12 THÁNG' : `${escapeHtml(dashboard.days)} NGÀY`})</td>
           <td class="num">${escapeHtml(seriesTotals.newUsers.toLocaleString('vi-VN'))}</td>
           <td class="num">${escapeHtml(seriesTotals.messages.toLocaleString('vi-VN'))}</td>
           <td class="num">${escapeHtml(seriesTotals.calls.toLocaleString('vi-VN'))}</td>
-          <td class="num">${escapeHtml(seriesTotals.games.toLocaleString('vi-VN'))}</td>
+          <td class="num">${escapeHtml(seriesTotals.revenue.toLocaleString('vi-VN'))}đ</td>
         </tr>
         <tr class="summary-row">
-          <td>TRUNG BÌNH / NGÀY</td>
+          <td>${dashboard.days > 90 ? 'TRUNG BÌNH / THÁNG' : 'TRUNG BÌNH / NGÀY'}</td>
           <td class="num">${escapeHtml((seriesTotals.newUsers / dayCount).toFixed(1))}</td>
           <td class="num">${escapeHtml((seriesTotals.messages / dayCount).toFixed(1))}</td>
           <td class="num">${escapeHtml((seriesTotals.calls / dayCount).toFixed(1))}</td>
-          <td class="num">${escapeHtml((seriesTotals.games / dayCount).toFixed(1))}</td>
+          <td class="num">${escapeHtml(Math.round(seriesTotals.revenue / dayCount).toLocaleString('vi-VN'))}đ</td>
         </tr>
       </tbody>
     </table>

@@ -39,7 +39,6 @@ const PERIOD_PRESETS: readonly { id: AdminPeriodPreset; label: string }[] = [
   { id: 'month', label: 'Tháng này' },
   { id: 'quarter', label: 'Quý này' },
   { id: 'year', label: 'Năm nay' },
-  { id: 'custom', label: 'Tùy chọn ngày' },
 ];
 
 function pad2(n: number) {
@@ -80,15 +79,26 @@ function resolveBusinessPeriodRange(
   preset: AdminPeriodPreset,
   customFrom: string,
   customTo: string,
-): { from?: string; to?: string; label: string } {
-  if (preset === 'all') return { label: 'Toàn thời gian' };
+): {
+  from?: string;
+  to?: string;
+  fromDay: string;
+  toDay: string;
+  label: string;
+} {
+  if (preset === 'all') {
+    return { fromDay: '', toDay: '', label: 'Toàn thời gian' };
+  }
   const now = new Date();
   const { year, month, day } = vnDateParts(now);
 
   if (preset === 'today') {
+    const todayStr = `${year}-${pad2(month)}-${pad2(day)}`;
     return {
       from: toVnIsoBound(year, month, day, false),
       to: toVnIsoBound(year, month, day, true),
+      fromDay: todayStr,
+      toDay: todayStr,
       label: `Hôm nay (${pad2(day)}/${pad2(month)}/${year})`,
     };
   }
@@ -106,6 +116,8 @@ function resolveBusinessPeriodRange(
     return {
       from: toVnIsoBound(sy, sm, sd, false),
       to: toVnIsoBound(ey, em, ed, true),
+      fromDay: `${sy}-${pad2(sm)}-${pad2(sd)}`,
+      toDay: `${ey}-${pad2(em)}-${pad2(ed)}`,
       label: `Tuần này (${pad2(sd)}/${pad2(sm)} – ${pad2(ed)}/${pad2(em)}/${ey})`,
     };
   }
@@ -114,6 +126,8 @@ function resolveBusinessPeriodRange(
     return {
       from: toVnIsoBound(year, month, 1, false),
       to: toVnIsoBound(year, month, lastDay, true),
+      fromDay: `${year}-${pad2(month)}-01`,
+      toDay: `${year}-${pad2(month)}-${pad2(lastDay)}`,
       label: `Tháng ${pad2(month)}/${year}`,
     };
   }
@@ -125,6 +139,8 @@ function resolveBusinessPeriodRange(
     return {
       from: toVnIsoBound(year, startMonth, 1, false),
       to: toVnIsoBound(year, endMonth, lastDay, true),
+      fromDay: `${year}-${pad2(startMonth)}-01`,
+      toDay: `${year}-${pad2(endMonth)}-${pad2(lastDay)}`,
       label: `Quý ${q}/${year}`,
     };
   }
@@ -132,6 +148,8 @@ function resolveBusinessPeriodRange(
     return {
       from: toVnIsoBound(year, 1, 1, false),
       to: toVnIsoBound(year, 12, 31, true),
+      fromDay: `${year}-01-01`,
+      toDay: `${year}-12-31`,
       label: `Năm ${year}`,
     };
   }
@@ -158,16 +176,28 @@ function resolveBusinessPeriodRange(
     return {
       from,
       to,
+      fromDay: customFrom,
+      toDay: customTo,
       label: `Từ ${formatIsoDayVn(customFrom)} đến ${formatIsoDayVn(customTo)}`,
     };
   }
   if (customFrom) {
-    return { from, label: `Từ ${formatIsoDayVn(customFrom)}` };
+    return {
+      from,
+      fromDay: customFrom,
+      toDay: '',
+      label: `Từ ${formatIsoDayVn(customFrom)}`,
+    };
   }
   if (customTo) {
-    return { to, label: `Đến ${formatIsoDayVn(customTo)}` };
+    return {
+      to,
+      fromDay: '',
+      toDay: customTo,
+      label: `Đến ${formatIsoDayVn(customTo)}`,
+    };
   }
-  return { label: 'Tùy chọn ngày' };
+  return { fromDay: '', toDay: '', label: 'Tùy chọn ngày' };
 }
 
 export interface AdminBusinessFilteredSummary {
@@ -1131,67 +1161,89 @@ export function AdminBusiness({
         <InvoiceDialog invoice={invoice} close={() => setInvoice(undefined)} />
       )}
       <div
-        className="admin-plan-bar"
-        role="group"
+        className="admin-overview-period-bar"
+        role="region"
         aria-label="Lọc kỳ thống kê doanh thu"
       >
-        <span className="admin-period-label">
-          <Calendar size={15} aria-hidden="true" />
-          Kỳ thống kê:
-        </span>
-        {PERIOD_PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            className={`admin-plan-chip ${periodPreset === preset.id ? 'is-active' : ''}`}
-            onClick={() => selectPeriodPreset(preset.id)}
-          >
-            <span>{preset.label}</span>
-          </button>
-        ))}
-        {periodPreset === 'custom' && (
-          <div className="admin-period-custom">
-            <input
-              type="date"
-              aria-label="Từ ngày"
-              value={customFrom}
-              max={customTo || undefined}
-              onChange={(event) => {
-                const nextFrom = event.target.value;
-                setCustomFrom(nextFrom);
-                void load(
-                  appliedQuery,
-                  statusFilter,
-                  planFilter,
-                  false,
-                  'custom',
-                  nextFrom,
-                  customTo,
-                );
-              }}
-            />
-            <span>đến</span>
-            <input
-              type="date"
-              aria-label="Đến ngày"
-              value={customTo}
-              min={customFrom || undefined}
-              onChange={(event) => {
-                const nextTo = event.target.value;
-                setCustomTo(nextTo);
-                void load(
-                  appliedQuery,
-                  statusFilter,
-                  planFilter,
-                  false,
-                  'custom',
-                  customFrom,
-                  nextTo,
-                );
-              }}
-            />
-          </div>
-        )}
+        <div
+          className="admin-overview-presets"
+          role="group"
+          aria-label="Chọn nhanh kỳ thống kê doanh thu"
+        >
+          <span className="admin-period-label">
+            <Calendar size={15} aria-hidden="true" />
+            Kỳ thống kê:
+          </span>
+          {PERIOD_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className={`admin-plan-chip ${periodPreset === preset.id ? 'is-active' : ''}`}
+              onClick={() => selectPeriodPreset(preset.id)}
+            >
+              <span>{preset.label}</span>
+            </button>
+          ))}
+        </div>
+        <div
+          className={`admin-overview-range ${periodPreset === 'custom' ? 'is-active' : ''}`}
+        >
+          <input
+            type="date"
+            aria-label="Từ ngày"
+            value={
+              periodPreset === 'custom' ? customFrom : activePeriod.fromDay
+            }
+            max={
+              (periodPreset === 'custom' ? customTo : activePeriod.toDay) ||
+              undefined
+            }
+            onChange={(event) => {
+              const nextFrom = event.target.value;
+              const nextTo =
+                periodPreset === 'custom' ? customTo : activePeriod.toDay;
+              setPeriodPreset('custom');
+              setCustomFrom(nextFrom);
+              setCustomTo(nextTo);
+              void load(
+                appliedQuery,
+                statusFilter,
+                planFilter,
+                false,
+                'custom',
+                nextFrom,
+                nextTo,
+              );
+            }}
+          />
+          <span>→</span>
+          <input
+            type="date"
+            aria-label="Đến ngày"
+            value={periodPreset === 'custom' ? customTo : activePeriod.toDay}
+            min={
+              (periodPreset === 'custom' ? customFrom : activePeriod.fromDay) ||
+              undefined
+            }
+            onChange={(event) => {
+              const nextFrom =
+                periodPreset === 'custom' ? customFrom : activePeriod.fromDay;
+              const nextTo = event.target.value;
+              setPeriodPreset('custom');
+              setCustomFrom(nextFrom);
+              setCustomTo(nextTo);
+              void load(
+                appliedQuery,
+                statusFilter,
+                planFilter,
+                false,
+                'custom',
+                nextFrom,
+                nextTo,
+              );
+            }}
+          />
+        </div>
       </div>
 
       <div
