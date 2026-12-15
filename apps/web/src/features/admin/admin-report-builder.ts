@@ -111,6 +111,11 @@ export interface AdminDashboardData {
     recalledMessagesPeriod?: number;
     uploadFilesTotal: number;
     uploadBytesTotal: string;
+    revenuePeriod?: number;
+    revenuePreviousPeriod?: number;
+    revenueTotal?: number;
+    paidOrdersPeriod?: number;
+    activeBusinessSubscribers?: number;
   };
   series: {
     date: string;
@@ -118,6 +123,7 @@ export interface AdminDashboardData {
     messages: number;
     calls: number;
     games: number;
+    revenue?: number;
   }[];
   breakdown?: AdminDashboardBreakdown;
 }

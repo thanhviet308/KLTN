@@ -53,6 +53,11 @@ export function buildDemoDashboard(
       recalledMessagesPeriod: 64,
       uploadFilesTotal: 1284,
       uploadBytesTotal: String(428 * 1024 * 1024),
+      revenuePeriod: 2950000,
+      revenuePreviousPeriod: 2360000,
+      revenueTotal: 14800000,
+      paidOrdersPeriod: 18,
+      activeBusinessSubscribers: 42,
     },
     series: slice.map((val, idx) => ({
       date: `2026-11-${String(Math.max(1, 18 - slice.length + idx + 1)).padStart(2, '0')}`,
@@ -60,6 +65,7 @@ export function buildDemoDashboard(
       messages: val * 12,
       calls: Math.max(1, Math.round(val / 3)),
       games: Math.max(1, Math.round(val / 5)),
+      revenue: idx % 3 === 0 ? 59000 * Math.max(1, Math.round(val / 30)) : 0,
     })),
     breakdown: {
       messageTypes: {

@@ -75,6 +75,11 @@ export class AccountsService {
           recalledMessagesPeriod?: number;
           uploadFilesTotal: number;
           uploadBytesTotal: string;
+          revenuePeriod?: string | number | null;
+          revenuePreviousPeriod?: string | number | null;
+          revenueTotal?: string | number | null;
+          paidOrdersPeriod?: number;
+          activeBusinessSubscribers?: number;
         }[]
       >(
         `SELECT
@@ -91,7 +96,12 @@ export class AccountsService {
           (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE spam_label = 1 AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "spamDetectedPeriod",
           (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NOT NULL AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "recalledMessagesPeriod",
           (SELECT CAST(COUNT(*) AS INT) FROM attachments a LEFT JOIN messages m ON m.id = a.message_id WHERE a.status IN ('uploaded', 'attached') AND (a.message_id IS NULL OR m.deleted_at IS NULL)) AS "uploadFilesTotal",
-          (SELECT CAST(COALESCE(SUM(a.size), 0) AS NVARCHAR(30)) FROM attachments a LEFT JOIN messages m ON m.id = a.message_id WHERE a.status IN ('uploaded', 'attached') AND (a.message_id IS NULL OR m.deleted_at IS NULL)) AS "uploadBytesTotal"`,
+          (SELECT CAST(COALESCE(SUM(a.size), 0) AS NVARCHAR(30)) FROM attachments a LEFT JOIN messages m ON m.id = a.message_id WHERE a.status IN ('uploaded', 'attached') AND (a.message_id IS NULL OR m.deleted_at IS NULL)) AS "uploadBytesTotal",
+          (SELECT COALESCE(SUM(CAST(amount AS BIGINT)), 0) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIME2)) AS "revenuePeriod",
+          (SELECT COALESCE(SUM(CAST(amount AS BIGINT)), 0) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(DATEADD(day, -(@0 * 2 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIME2) AND created_at < CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIME2)) AS "revenuePreviousPeriod",
+          (SELECT COALESCE(SUM(CAST(amount AS BIGINT)), 0) FROM business_orders WHERE transaction_id IS NOT NULL) AS "revenueTotal",
+          (SELECT CAST(COUNT(*) AS INT) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIME2)) AS "paidOrdersPeriod",
+          (SELECT CAST(COUNT(DISTINCT user_id) AS INT) FROM business_orders WHERE active_until > SYSUTCDATETIME()) AS "activeBusinessSubscribers"`,
         [days],
       ),
       this.db.query<
@@ -101,6 +111,7 @@ export class AccountsService {
           messages: number;
           calls: number;
           games: number;
+          revenue: string | number | null;
         }[]
       >(
         `WITH days AS (
@@ -115,7 +126,8 @@ export class AccountsService {
           COALESCE((SELECT CAST(COUNT(*) AS INT) FROM users u WHERE u.created_at >= CAST(d.day AS DATETIMEOFFSET) AND u.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS "newUsers",
           COALESCE((SELECT CAST(COUNT(*) AS INT) FROM messages m WHERE m.deleted_at IS NULL AND m.created_at >= CAST(d.day AS DATETIMEOFFSET) AND m.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS messages,
           COALESCE((SELECT CAST(COUNT(*) AS INT) FROM calls c WHERE c.created_at >= CAST(d.day AS DATETIMEOFFSET) AND c.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS calls,
-          COALESCE((SELECT CAST(COUNT(*) AS INT) FROM game_sessions g WHERE g.created_at >= CAST(d.day AS DATETIMEOFFSET) AND g.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS games
+          COALESCE((SELECT CAST(COUNT(*) AS INT) FROM game_sessions g WHERE g.created_at >= CAST(d.day AS DATETIMEOFFSET) AND g.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS games,
+          COALESCE((SELECT SUM(CAST(o.amount AS BIGINT)) FROM business_orders o WHERE o.transaction_id IS NOT NULL AND o.created_at >= CAST(d.day AS DATETIME2) AND o.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIME2)), 0) AS revenue
         FROM days d
         ORDER BY d.day ASC
         OPTION (MAXRECURSION 100)`,
@@ -214,8 +226,20 @@ export class AccountsService {
         recalledMessagesPeriod: t?.recalledMessagesPeriod ?? 0,
         uploadFilesTotal: t?.uploadFilesTotal ?? 0,
         uploadBytesTotal: t?.uploadBytesTotal ?? '0',
+        revenuePeriod: Number(t?.revenuePeriod ?? 0),
+        revenuePreviousPeriod: Number(t?.revenuePreviousPeriod ?? 0),
+        revenueTotal: Number(t?.revenueTotal ?? 0),
+        paidOrdersPeriod: Number(t?.paidOrdersPeriod ?? 0),
+        activeBusinessSubscribers: Number(t?.activeBusinessSubscribers ?? 0),
       },
-      series: seriesRows,
+      series: seriesRows.map((row) => ({
+        date: row.date,
+        newUsers: row.newUsers,
+        messages: row.messages,
+        calls: row.calls,
+        games: row.games,
+        revenue: Number(row.revenue ?? 0),
+      })),
       breakdown: {
         messageTypes: {
           text: b?.msgText ?? 0,

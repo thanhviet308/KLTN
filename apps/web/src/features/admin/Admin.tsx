@@ -40,7 +40,6 @@ import {
   exportUsersListCsv,
   formatBytes,
   formatDateTime,
-  formatDurationSeconds,
   printDashboardFormalReport,
   type AdminDashboardData,
   type AdminUserAccount,
@@ -63,14 +62,25 @@ const icons = {
   activity: ClipboardList,
 };
 
-type SeriesMetric = 'messages' | 'newUsers' | 'calls' | 'games';
+type SeriesMetric = 'messages' | 'newUsers' | 'calls' | 'revenue';
 
 const metricLabels: Record<SeriesMetric, string> = {
   messages: 'Tin nhắn',
   newUsers: 'Đăng ký mới',
   calls: 'Cuộc gọi',
-  games: 'Trò chơi',
+  revenue: 'Doanh thu',
 };
+
+function formatSeriesValue(
+  metric: SeriesMetric,
+  value: number,
+  maxFractionDigits = 0,
+) {
+  const formatted = value.toLocaleString('vi-VN', {
+    maximumFractionDigits: maxFractionDigits,
+  });
+  return metric === 'revenue' ? `${formatted}đ` : formatted;
+}
 
 const avatarTones = ['peach', 'sage', 'lilac', 'sand'] as const;
 function avatarTone(seed: string) {
@@ -352,7 +362,9 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
 
   const activeData = activeDashboardSnapshot();
   const realSeries = isAdmin ? (dashboard?.series ?? []) : activeData.series;
-  const realValues = realSeries.map((point) => point[seriesMetric]);
+  const realValues = realSeries.map((point) =>
+    Number(point[seriesMetric] ?? 0),
+  );
   const realMax = Math.max(0, ...realValues);
   const axisTicks = computeChartAxisTicks(realMax);
   const axisMax = axisTicks[0];
@@ -360,7 +372,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
   const avgPerDay = realSeries.length > 0 ? periodSum / realSeries.length : 0;
   const peakPoint = realSeries.reduce<{ date: string; value: number } | null>(
     (best, p) => {
-      const val = p[seriesMetric];
+      const val = Number(p[seriesMetric] ?? 0);
       if (!best || val >= best.value) return { date: p.date, value: val };
       return best;
     },
@@ -460,9 +472,9 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
     activeData.totals.messagesPeriod,
     activeData.totals.messagesPreviousPeriod,
   );
-  const callGrowth = computeGrowthBadge(
-    activeData.totals.callsPeriod,
-    activeData.totals.callsPreviousPeriod,
+  const revenueGrowth = computeGrowthBadge(
+    activeData.totals.revenuePeriod ?? 0,
+    activeData.totals.revenuePreviousPeriod ?? 0,
   );
 
   const kpiCards = [
@@ -487,14 +499,14 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
       foot: `Hôm nay: ${activeData.totals.messagesToday.toLocaleString('vi-VN')} · ${activeData.totals.directConversationsTotal ?? 0} chat 1-1 · ${activeData.totals.groupsTotal} nhóm`,
     },
     {
-      title: `Đàm thoại & Trò chơi (${activeData.days}d)`,
-      value: activeData.totals.callsPeriod.toLocaleString('vi-VN'),
-      badge: callGrowth.label,
-      tone: callGrowth.tone,
-      direction: callGrowth.direction,
-      icon: PhoneCall,
+      title: `Doanh thu Business (${activeData.days}d)`,
+      value: `${(activeData.totals.revenuePeriod ?? 0).toLocaleString('vi-VN')}đ`,
+      badge: revenueGrowth.label,
+      tone: revenueGrowth.tone,
+      direction: revenueGrowth.direction,
+      icon: Crown,
       color: 'lilac',
-      foot: `${formatDurationSeconds(callStats.totalDurationSeconds)} gọi · ${activeData.totals.gamesPeriod} ván Caro`,
+      foot: `${activeData.totals.paidOrdersPeriod ?? 0} đơn thành công · ${activeData.totals.activeBusinessSubscribers ?? 0} hội viên active · Tổng ${(activeData.totals.revenueTotal ?? 0).toLocaleString('vi-VN')}đ`,
     },
     {
       title: 'Kiểm duyệt & An toàn',
@@ -754,22 +766,26 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                   <div className="admin-chart-summary">
                     <div>
                       <span>Tổng trong kỳ ({activeData.days}d)</span>
-                      <strong>{periodSum.toLocaleString('vi-VN')}</strong>
+                      <strong>
+                        {formatSeriesValue(seriesMetric, periodSum)}
+                      </strong>
                     </div>
                     <div>
                       <span>Trung bình / ngày</span>
                       <strong>
-                        {avgPerDay.toLocaleString('vi-VN', {
-                          maximumFractionDigits: 1,
-                        })}
+                        {formatSeriesValue(
+                          seriesMetric,
+                          avgPerDay,
+                          seriesMetric === 'revenue' ? 0 : 1,
+                        )}
                       </strong>
                     </div>
                     <div>
                       <span>Đỉnh cao nhất</span>
                       <strong>
                         {peakPoint
-                          ? `${peakPoint.value.toLocaleString('vi-VN')} (${formatShortIsoDate(peakPoint.date)})`
-                          : '0'}
+                          ? `${formatSeriesValue(seriesMetric, peakPoint.value)} (${formatShortIsoDate(peakPoint.date)})`
+                          : formatSeriesValue(seriesMetric, 0)}
                       </strong>
                     </div>
                   </div>
@@ -777,12 +793,14 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                   <div className="admin-plot">
                     <div className="admin-y-axis">
                       {axisTicks.map((tick) => (
-                        <span key={tick}>{tick.toLocaleString('vi-VN')}</span>
+                        <span key={tick}>
+                          {formatSeriesValue(seriesMetric, tick)}
+                        </span>
                       ))}
                     </div>
                     <div className="admin-bars">
                       {realSeries.map((point, i) => {
-                        const val = point[seriesMetric];
+                        const val = Number(point[seriesMetric] ?? 0);
                         const pct =
                           val > 0
                             ? Math.max(8, Math.min(100, (val / axisMax) * 100))
@@ -794,6 +812,10 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                           realSeries.length <= 15 ||
                           i % Math.ceil(realSeries.length / 10) === 0 ||
                           i === realSeries.length - 1;
+                        const formattedVal = formatSeriesValue(
+                          seriesMetric,
+                          val,
+                        );
                         return (
                           <div className="admin-bar-column" key={point.date}>
                             <button
@@ -806,11 +828,11 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                                     : 'admin-bar'
                               }
                               style={{ height: `${pct}%` }}
-                              aria-label={`Ngày ${labelDate}: ${val} ${metricLabels[seriesMetric]}`}
-                              title={`${point.date}: ${val.toLocaleString('vi-VN')} ${metricLabels[seriesMetric]}`}
+                              aria-label={`Ngày ${labelDate}: ${formattedVal} ${metricLabels[seriesMetric]}`}
+                              title={`${point.date}: ${formattedVal} ${metricLabels[seriesMetric]}`}
                             >
                               <span>
-                                {labelDate}: {val.toLocaleString('vi-VN')}
+                                {labelDate}: {formattedVal}
                               </span>
                             </button>
                             {showTick && <small>{labelDate}</small>}
@@ -822,7 +844,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                   <div className="admin-chart-footer">
                     <span>
                       <span className="admin-positive">
-                        Σ {periodSum.toLocaleString('vi-VN')}
+                        Σ {formatSeriesValue(seriesMetric, periodSum)}
                       </span>{' '}
                       {metricLabels[seriesMetric].toLowerCase()} ghi nhận trong{' '}
                       {activeData.days} ngày
