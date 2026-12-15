@@ -16,7 +16,12 @@ export function chartDate(index: number, period: string) {
 }
 
 export function formatShortIsoDate(isoDate: string) {
-  const [, m, d] = isoDate.split('-');
+  const parts = isoDate.split('-');
+  if (parts.length === 2) {
+    const [y, m] = parts;
+    return m && y ? `${m}/${y.slice(-2)}` : isoDate;
+  }
+  const [, m, d] = parts;
   return d && m ? `${d}/${m}` : isoDate;
 }
 

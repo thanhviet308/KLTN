@@ -31,7 +31,66 @@ export class AccountsService {
   }
   async dashboard(actor: User, input: AdminDashboardDto) {
     this.admin(actor);
-    const days = Math.min(Math.max(Number(input.days || 14), 1), 90);
+    const days = Math.min(Math.max(Number(input.days || 14), 1), 365);
+    const seriesQuery =
+      days > 90
+        ? this.db.query<
+            {
+              date: string;
+              newUsers: number;
+              messages: number;
+              calls: number;
+              games: number;
+              revenue: string | number | null;
+            }[]
+          >(
+            `WITH months AS (
+              SELECT DATEFROMPARTS(YEAR(DATEADD(month, -11, CAST(SYSDATETIMEOFFSET() AS DATE))), MONTH(DATEADD(month, -11, CAST(SYSDATETIMEOFFSET() AS DATE))), 1) AS m_start
+              UNION ALL
+              SELECT DATEADD(month, 1, m_start)
+              FROM months
+              WHERE m_start < DATEFROMPARTS(YEAR(CAST(SYSDATETIMEOFFSET() AS DATE)), MONTH(CAST(SYSDATETIMEOFFSET() AS DATE)), 1)
+            )
+            SELECT
+              CONVERT(NVARCHAR(7), m.m_start, 23) AS date,
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM users u WHERE u.created_at >= CAST(m.m_start AS DATETIMEOFFSET) AND u.created_at < CAST(DATEADD(month, 1, m.m_start) AS DATETIMEOFFSET)), 0) AS "newUsers",
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM messages msg WHERE msg.deleted_at IS NULL AND msg.created_at >= CAST(m.m_start AS DATETIMEOFFSET) AND msg.created_at < CAST(DATEADD(month, 1, m.m_start) AS DATETIMEOFFSET)), 0) AS messages,
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM calls c WHERE c.created_at >= CAST(m.m_start AS DATETIMEOFFSET) AND c.created_at < CAST(DATEADD(month, 1, m.m_start) AS DATETIMEOFFSET)), 0) AS calls,
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM game_sessions g WHERE g.created_at >= CAST(m.m_start AS DATETIMEOFFSET) AND g.created_at < CAST(DATEADD(month, 1, m.m_start) AS DATETIMEOFFSET)), 0) AS games,
+              COALESCE((SELECT SUM(CAST(o.amount AS BIGINT)) FROM business_orders o WHERE o.transaction_id IS NOT NULL AND o.created_at >= CAST(m.m_start AS DATETIME2) AND o.created_at < CAST(DATEADD(month, 1, m.m_start) AS DATETIME2)), 0) AS revenue
+            FROM months m
+            ORDER BY m.m_start ASC
+            OPTION (MAXRECURSION 24)`,
+          )
+        : this.db.query<
+            {
+              date: string;
+              newUsers: number;
+              messages: number;
+              calls: number;
+              games: number;
+              revenue: string | number | null;
+            }[]
+          >(
+            `WITH days AS (
+              SELECT CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATE) AS day
+              UNION ALL
+              SELECT DATEADD(day, 1, day)
+              FROM days
+              WHERE day < CAST(SYSDATETIMEOFFSET() AS DATE)
+            )
+            SELECT
+              CONVERT(NVARCHAR(10), d.day, 23) AS date,
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM users u WHERE u.created_at >= CAST(d.day AS DATETIMEOFFSET) AND u.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS "newUsers",
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM messages m WHERE m.deleted_at IS NULL AND m.created_at >= CAST(d.day AS DATETIMEOFFSET) AND m.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS messages,
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM calls c WHERE c.created_at >= CAST(d.day AS DATETIMEOFFSET) AND c.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS calls,
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM game_sessions g WHERE g.created_at >= CAST(d.day AS DATETIMEOFFSET) AND g.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS games,
+              COALESCE((SELECT SUM(CAST(o.amount AS BIGINT)) FROM business_orders o WHERE o.transaction_id IS NOT NULL AND o.created_at >= CAST(d.day AS DATETIME2) AND o.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIME2)), 0) AS revenue
+            FROM days d
+            ORDER BY d.day ASC
+            OPTION (MAXRECURSION 100)`,
+            [days],
+          );
     const [userRows, totalRows, seriesRows, breakdownRows] = await Promise.all([
       this.db.query<
         {
@@ -104,35 +163,7 @@ export class AccountsService {
           (SELECT CAST(COUNT(DISTINCT user_id) AS INT) FROM business_orders WHERE active_until > SYSUTCDATETIME()) AS "activeBusinessSubscribers"`,
         [days],
       ),
-      this.db.query<
-        {
-          date: string;
-          newUsers: number;
-          messages: number;
-          calls: number;
-          games: number;
-          revenue: string | number | null;
-        }[]
-      >(
-        `WITH days AS (
-          SELECT CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATE) AS day
-          UNION ALL
-          SELECT DATEADD(day, 1, day)
-          FROM days
-          WHERE day < CAST(SYSDATETIMEOFFSET() AS DATE)
-        )
-        SELECT
-          CONVERT(NVARCHAR(10), d.day, 23) AS date,
-          COALESCE((SELECT CAST(COUNT(*) AS INT) FROM users u WHERE u.created_at >= CAST(d.day AS DATETIMEOFFSET) AND u.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS "newUsers",
-          COALESCE((SELECT CAST(COUNT(*) AS INT) FROM messages m WHERE m.deleted_at IS NULL AND m.created_at >= CAST(d.day AS DATETIMEOFFSET) AND m.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS messages,
-          COALESCE((SELECT CAST(COUNT(*) AS INT) FROM calls c WHERE c.created_at >= CAST(d.day AS DATETIMEOFFSET) AND c.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS calls,
-          COALESCE((SELECT CAST(COUNT(*) AS INT) FROM game_sessions g WHERE g.created_at >= CAST(d.day AS DATETIMEOFFSET) AND g.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS games,
-          COALESCE((SELECT SUM(CAST(o.amount AS BIGINT)) FROM business_orders o WHERE o.transaction_id IS NOT NULL AND o.created_at >= CAST(d.day AS DATETIME2) AND o.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIME2)), 0) AS revenue
-        FROM days d
-        ORDER BY d.day ASC
-        OPTION (MAXRECURSION 100)`,
-        [days],
-      ),
+      seriesQuery,
       this.db.query<
         {
           msgText?: number;

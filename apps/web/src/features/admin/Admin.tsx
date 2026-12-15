@@ -625,10 +625,12 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                   value={period}
                   onChange={(e) => setPeriod(e.target.value)}
                 >
-                  <option value="7">Kỳ 7 ngày</option>
+                  <option value="1">Hôm nay (1 ngày)</option>
+                  <option value="7">Theo tuần (7 ngày)</option>
                   <option value="14">Kỳ 14 ngày</option>
-                  <option value="30">Kỳ 30 ngày</option>
-                  {isAdmin && <option value="90">Kỳ 90 ngày</option>}
+                  <option value="30">Theo tháng (30 ngày)</option>
+                  {isAdmin && <option value="90">Theo quý (90 ngày)</option>}
+                  {isAdmin && <option value="365">Theo năm (12 tháng)</option>}
                 </select>
                 {isAdmin && (
                   <button
@@ -732,13 +734,22 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                 <section className="admin-panel admin-chart">
                   <div className="admin-panel-heading">
                     <div>
-                      <h2>Biểu đồ biến động theo ngày</h2>
+                      <h2>
+                        {activeData.days > 90
+                          ? 'Biểu đồ biến động theo tháng'
+                          : 'Biểu đồ biến động theo ngày'}
+                      </h2>
                       <p>
                         Theo dõi chuỗi thời gian của{' '}
                         <strong>
                           {metricLabels[seriesMetric].toLowerCase()}
                         </strong>{' '}
-                        trong {activeData.days} ngày gần nhất
+                        trong{' '}
+                        {activeData.days > 90
+                          ? '12 tháng gần nhất'
+                          : activeData.days === 1
+                            ? 'hôm nay'
+                            : `${activeData.days} ngày gần nhất`}
                       </p>
                     </div>
                     <div
@@ -765,13 +776,23 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
 
                   <div className="admin-chart-summary">
                     <div>
-                      <span>Tổng trong kỳ ({activeData.days}d)</span>
+                      <span>
+                        Tổng trong kỳ (
+                        {activeData.days > 90
+                          ? '12 tháng'
+                          : `${activeData.days}d`}
+                        )
+                      </span>
                       <strong>
                         {formatSeriesValue(seriesMetric, periodSum)}
                       </strong>
                     </div>
                     <div>
-                      <span>Trung bình / ngày</span>
+                      <span>
+                        {activeData.days > 90
+                          ? 'Trung bình / tháng'
+                          : 'Trung bình / ngày'}
+                      </span>
                       <strong>
                         {formatSeriesValue(
                           seriesMetric,
@@ -847,7 +868,9 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                         Σ {formatSeriesValue(seriesMetric, periodSum)}
                       </span>{' '}
                       {metricLabels[seriesMetric].toLowerCase()} ghi nhận trong{' '}
-                      {activeData.days} ngày
+                      {activeData.days > 90
+                        ? '12 tháng gần nhất'
+                        : `${activeData.days} ngày`}
                     </span>
                     {!isAdmin && <span>Dữ liệu mô phỏng</span>}
                   </div>
