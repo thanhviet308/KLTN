@@ -31,7 +31,73 @@ export class AccountsService {
   }
   async dashboard(actor: User, input: AdminDashboardDto) {
     this.admin(actor);
-    const days = Math.min(Math.max(Number(input.days || 14), 1), 365);
+    const isoDay = (date: Date) => date.toISOString().slice(0, 10);
+    const parseIsoDay = (value?: string) => {
+      if (!value) return null;
+      const d = new Date(value);
+      if (Number.isNaN(d.getTime())) return null;
+      return new Date(
+        Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+      );
+    };
+    const todayUtc = (() => {
+      const now = new Date();
+      return new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+      );
+    })();
+    const parsedFrom = parseIsoDay(input.from);
+    const parsedTo = parseIsoDay(input.to);
+    const requestedDays = Math.min(Math.max(Number(input.days || 14), 1), 365);
+
+    let endDay = parsedTo ?? todayUtc;
+    let startDay =
+      parsedFrom ??
+      new Date(
+        Date.UTC(
+          endDay.getUTCFullYear(),
+          endDay.getUTCMonth(),
+          endDay.getUTCDate() - (requestedDays - 1),
+        ),
+      );
+    if (startDay.getTime() > endDay.getTime()) {
+      const tmp = startDay;
+      startDay = endDay;
+      endDay = tmp;
+    }
+    const rawSpan =
+      Math.round((endDay.getTime() - startDay.getTime()) / 86_400_000) + 1;
+    const days = Math.min(Math.max(rawSpan, 1), 366);
+    if (rawSpan > 366) {
+      startDay = new Date(
+        Date.UTC(
+          endDay.getUTCFullYear(),
+          endDay.getUTCMonth(),
+          endDay.getUTCDate() - 365,
+        ),
+      );
+    }
+    const endNextDay = new Date(
+      Date.UTC(
+        endDay.getUTCFullYear(),
+        endDay.getUTCMonth(),
+        endDay.getUTCDate() + 1,
+      ),
+    );
+    const prevStartDay = new Date(
+      Date.UTC(
+        startDay.getUTCFullYear(),
+        startDay.getUTCMonth(),
+        startDay.getUTCDate() - days,
+      ),
+    );
+
+    const startStr = isoDay(startDay);
+    const endStr = isoDay(endDay);
+    const endNextStr = isoDay(endNextDay);
+    const prevStartStr = isoDay(prevStartDay);
+    const rangeParams = [startStr, endNextStr, prevStartStr];
+
     const seriesQuery =
       days > 90
         ? this.db.query<
@@ -45,11 +111,11 @@ export class AccountsService {
             }[]
           >(
             `WITH months AS (
-              SELECT DATEFROMPARTS(YEAR(DATEADD(month, -11, CAST(SYSDATETIMEOFFSET() AS DATE))), MONTH(DATEADD(month, -11, CAST(SYSDATETIMEOFFSET() AS DATE))), 1) AS m_start
+              SELECT DATEFROMPARTS(YEAR(CAST(@0 AS DATE)), MONTH(CAST(@0 AS DATE)), 1) AS m_start
               UNION ALL
               SELECT DATEADD(month, 1, m_start)
               FROM months
-              WHERE m_start < DATEFROMPARTS(YEAR(CAST(SYSDATETIMEOFFSET() AS DATE)), MONTH(CAST(SYSDATETIMEOFFSET() AS DATE)), 1)
+              WHERE m_start < DATEFROMPARTS(YEAR(CAST(@1 AS DATE)), MONTH(CAST(@1 AS DATE)), 1)
             )
             SELECT
               CONVERT(NVARCHAR(7), m.m_start, 23) AS date,
@@ -61,6 +127,7 @@ export class AccountsService {
             FROM months m
             ORDER BY m.m_start ASC
             OPTION (MAXRECURSION 24)`,
+            [startStr, endStr],
           )
         : this.db.query<
             {
@@ -73,11 +140,11 @@ export class AccountsService {
             }[]
           >(
             `WITH days AS (
-              SELECT CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATE) AS day
+              SELECT CAST(@0 AS DATE) AS day
               UNION ALL
               SELECT DATEADD(day, 1, day)
               FROM days
-              WHERE day < CAST(SYSDATETIMEOFFSET() AS DATE)
+              WHERE day < CAST(@1 AS DATE)
             )
             SELECT
               CONVERT(NVARCHAR(10), d.day, 23) AS date,
@@ -89,7 +156,7 @@ export class AccountsService {
             FROM days d
             ORDER BY d.day ASC
             OPTION (MAXRECURSION 100)`,
-            [days],
+            [startStr, endStr],
           );
     const [userRows, totalRows, seriesRows, breakdownRows] = await Promise.all([
       this.db.query<
@@ -113,10 +180,10 @@ export class AccountsService {
           CAST(SUM(CASE WHEN role = 'admin' THEN 1 ELSE 0 END) AS INT) AS admins,
           CAST(SUM(CASE WHEN status = 'active' AND last_active_at >= DATEADD(hour, -24, SYSDATETIMEOFFSET()) THEN 1 ELSE 0 END) AS INT) AS "active24h",
           CAST(SUM(CASE WHEN status = 'active' AND last_active_at >= DATEADD(day, -7, SYSDATETIMEOFFSET()) THEN 1 ELSE 0 END) AS INT) AS "active7d",
-          CAST(SUM(CASE WHEN created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET) THEN 1 ELSE 0 END) AS INT) AS "newPeriod",
-          CAST(SUM(CASE WHEN created_at >= CAST(DATEADD(day, -(@0 * 2 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET) AND created_at < CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET) THEN 1 ELSE 0 END) AS INT) AS "newPreviousPeriod"
+          CAST(SUM(CASE WHEN created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET) THEN 1 ELSE 0 END) AS INT) AS "newPeriod",
+          CAST(SUM(CASE WHEN created_at >= CAST(@2 AS DATETIMEOFFSET) AND created_at < CAST(@0 AS DATETIMEOFFSET) THEN 1 ELSE 0 END) AS INT) AS "newPreviousPeriod"
         FROM users`,
-        [days],
+        rangeParams,
       ),
       this.db.query<
         {
@@ -143,25 +210,25 @@ export class AccountsService {
       >(
         `SELECT
           (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND created_at >= CAST(CAST(SYSDATETIMEOFFSET() AS DATE) AS DATETIMEOFFSET)) AS "messagesToday",
-          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "messagesPeriod",
-          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND created_at >= CAST(DATEADD(day, -(@0 * 2 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET) AND created_at < CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "messagesPreviousPeriod",
-          (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "callsPeriod",
-          (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE created_at >= CAST(DATEADD(day, -(@0 * 2 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET) AND created_at < CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "callsPreviousPeriod",
-          (SELECT CAST(COUNT(*) AS INT) FROM game_sessions WHERE created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "gamesPeriod",
-          (SELECT CAST(COUNT(*) AS INT) FROM game_sessions WHERE created_at >= CAST(DATEADD(day, -(@0 * 2 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET) AND created_at < CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "gamesPreviousPeriod",
+          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "messagesPeriod",
+          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND created_at >= CAST(@2 AS DATETIMEOFFSET) AND created_at < CAST(@0 AS DATETIMEOFFSET)) AS "messagesPreviousPeriod",
+          (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "callsPeriod",
+          (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE created_at >= CAST(@2 AS DATETIMEOFFSET) AND created_at < CAST(@0 AS DATETIMEOFFSET)) AS "callsPreviousPeriod",
+          (SELECT CAST(COUNT(*) AS INT) FROM game_sessions WHERE created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "gamesPeriod",
+          (SELECT CAST(COUNT(*) AS INT) FROM game_sessions WHERE created_at >= CAST(@2 AS DATETIMEOFFSET) AND created_at < CAST(@0 AS DATETIMEOFFSET)) AS "gamesPreviousPeriod",
           (SELECT CAST(COUNT(*) AS INT) FROM conversations WHERE type = 'group' AND deleted_at IS NULL) AS "groupsTotal",
           (SELECT CAST(COUNT(*) AS INT) FROM conversations WHERE type = 'direct' AND deleted_at IS NULL) AS "directConversationsTotal",
           (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE status IN ('open', 'reviewing')) AS "pendingReports",
-          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE spam_label = 1 AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "spamDetectedPeriod",
-          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NOT NULL AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "recalledMessagesPeriod",
+          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE spam_label = 1 AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "spamDetectedPeriod",
+          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NOT NULL AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "recalledMessagesPeriod",
           (SELECT CAST(COUNT(*) AS INT) FROM attachments a LEFT JOIN messages m ON m.id = a.message_id WHERE a.status IN ('uploaded', 'attached') AND (a.message_id IS NULL OR m.deleted_at IS NULL)) AS "uploadFilesTotal",
           (SELECT CAST(COALESCE(SUM(a.size), 0) AS NVARCHAR(30)) FROM attachments a LEFT JOIN messages m ON m.id = a.message_id WHERE a.status IN ('uploaded', 'attached') AND (a.message_id IS NULL OR m.deleted_at IS NULL)) AS "uploadBytesTotal",
-          (SELECT COALESCE(SUM(CAST(amount AS BIGINT)), 0) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIME2)) AS "revenuePeriod",
-          (SELECT COALESCE(SUM(CAST(amount AS BIGINT)), 0) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(DATEADD(day, -(@0 * 2 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIME2) AND created_at < CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIME2)) AS "revenuePreviousPeriod",
+          (SELECT COALESCE(SUM(CAST(amount AS BIGINT)), 0) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(@0 AS DATETIME2) AND created_at < CAST(@1 AS DATETIME2)) AS "revenuePeriod",
+          (SELECT COALESCE(SUM(CAST(amount AS BIGINT)), 0) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(@2 AS DATETIME2) AND created_at < CAST(@0 AS DATETIME2)) AS "revenuePreviousPeriod",
           (SELECT COALESCE(SUM(CAST(amount AS BIGINT)), 0) FROM business_orders WHERE transaction_id IS NOT NULL) AS "revenueTotal",
-          (SELECT CAST(COUNT(*) AS INT) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIME2)) AS "paidOrdersPeriod",
+          (SELECT CAST(COUNT(*) AS INT) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(@0 AS DATETIME2) AND created_at < CAST(@1 AS DATETIME2)) AS "paidOrdersPeriod",
           (SELECT CAST(COUNT(DISTINCT user_id) AS INT) FROM business_orders WHERE active_until > SYSUTCDATETIME()) AS "activeBusinessSubscribers"`,
-        [days],
+        rangeParams,
       ),
       seriesQuery,
       this.db.query<
@@ -196,23 +263,23 @@ export class AccountsService {
         }[]
       >(
         `SELECT
-          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND type = 'text' AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "msgText",
-          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND type = 'image' AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "msgImage",
-          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND type = 'file' AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "msgFile",
-          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND type = 'voice' AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "msgVoice",
-          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND type = 'location' AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "msgLocation",
-          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND type = 'call' AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "msgCall",
-          (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE type = 'audio' AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "callsAudio",
-          (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE type = 'video' AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "callsVideo",
-          (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE status = 'ended' AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "callsCompleted",
-          (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE status IN ('missed', 'rejected', 'cancelled') AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "callsMissedOrRejected",
-          (SELECT CAST(COALESCE(SUM(DATEDIFF(SECOND, started_at, ended_at)), 0) AS INT) FROM calls WHERE status = 'ended' AND started_at IS NOT NULL AND ended_at IS NOT NULL AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "callDurationSeconds",
-          (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE summary_enabled = 1 AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "callAiSummaries",
-          (SELECT CAST(COUNT(*) AS INT) FROM ai_jobs WHERE created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "aiTotal",
-          (SELECT CAST(COUNT(*) AS INT) FROM ai_jobs WHERE status = 'completed' AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "aiCompleted",
-          (SELECT CAST(COUNT(*) AS INT) FROM ai_jobs WHERE kind = 'chat' AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "aiChat",
-          (SELECT CAST(COUNT(*) AS INT) FROM ai_jobs WHERE kind = 'summary' AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "aiSummary",
-          (SELECT CAST(COUNT(*) AS INT) FROM ai_jobs WHERE kind = 'reply_suggestions' AND created_at >= CAST(DATEADD(day, -(@0 - 1), CAST(SYSDATETIMEOFFSET() AS DATE)) AS DATETIMEOFFSET)) AS "aiReplySuggestions",
+          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND type = 'text' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "msgText",
+          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND type = 'image' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "msgImage",
+          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND type = 'file' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "msgFile",
+          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND type = 'voice' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "msgVoice",
+          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND type = 'location' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "msgLocation",
+          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND type = 'call' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "msgCall",
+          (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE type = 'audio' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "callsAudio",
+          (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE type = 'video' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "callsVideo",
+          (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE status = 'ended' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "callsCompleted",
+          (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE status IN ('missed', 'rejected', 'cancelled') AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "callsMissedOrRejected",
+          (SELECT CAST(COALESCE(SUM(DATEDIFF(SECOND, started_at, ended_at)), 0) AS INT) FROM calls WHERE status = 'ended' AND started_at IS NOT NULL AND ended_at IS NOT NULL AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "callDurationSeconds",
+          (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE summary_enabled = 1 AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "callAiSummaries",
+          (SELECT CAST(COUNT(*) AS INT) FROM ai_jobs WHERE created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "aiTotal",
+          (SELECT CAST(COUNT(*) AS INT) FROM ai_jobs WHERE status = 'completed' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "aiCompleted",
+          (SELECT CAST(COUNT(*) AS INT) FROM ai_jobs WHERE kind = 'chat' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "aiChat",
+          (SELECT CAST(COUNT(*) AS INT) FROM ai_jobs WHERE kind = 'summary' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "aiSummary",
+          (SELECT CAST(COUNT(*) AS INT) FROM ai_jobs WHERE kind = 'reply_suggestions' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "aiReplySuggestions",
           (SELECT CAST(COUNT(*) AS INT) FROM reports) AS "reportsTotal",
           (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE status = 'open') AS "reportsOpen",
           (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE status = 'reviewing') AS "reportsReviewing",
@@ -223,7 +290,7 @@ export class AccountsService {
           (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE target_type = 'attachment') AS "reportsAttachment",
           (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE target_type = 'call') AS "reportsCall",
           (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE target_type = 'conversation') AS "reportsConversation"`,
-        [days],
+        [startStr, endNextStr],
       ),
     ]);
     const u = userRows[0];

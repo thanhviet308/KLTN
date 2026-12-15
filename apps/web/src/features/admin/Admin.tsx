@@ -102,6 +102,17 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
   const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [period, setPeriod] = useState('14');
+  const [customFrom, setCustomFrom] = useState(() => {
+    const d = new Date(Date.now() - 6 * 86_400_000);
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+    }).format(d);
+  });
+  const [customTo, setCustomTo] = useState(() =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+    }).format(new Date()),
+  );
   const [seriesMetric, setSeriesMetric] = useState<SeriesMetric>('messages');
   const [logs, setLogs] = useState<{ text: string; time: string }[]>([]);
   const [notice, setNotice] = useState('');
@@ -122,7 +133,12 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
   const dashboardRequest = useRef(0);
 
   const loadDashboard = useCallback(
-    async (days = period, silent = false) => {
+    async (
+      days = period,
+      silent = false,
+      fromDate = customFrom,
+      toDate = customTo,
+    ) => {
       if (!isAdmin) return;
       const request = ++dashboardRequest.current;
       if (!silent) {
@@ -130,10 +146,15 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
         setDashboardError('');
       }
       try {
+        const dashUrl =
+          days === 'custom' && (fromDate || toDate)
+            ? `/admin/dashboard?${new URLSearchParams({
+                ...(fromDate ? { from: fromDate } : {}),
+                ...(toDate ? { to: toDate } : {}),
+              }).toString()}`
+            : `/admin/dashboard?days=${Number(days) || 14}`;
         const [dash, recent] = await Promise.all([
-          api.authenticated<AdminDashboardData>(
-            `/admin/dashboard?days=${Number(days) || 14}`,
-          ),
+          api.authenticated<AdminDashboardData>(dashUrl),
           api.authenticated<{ items: AdminUserAccount[] }>(
             '/admin/users?limit=6',
           ),
@@ -152,7 +173,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
         }
       }
     },
-    [isAdmin, period],
+    [isAdmin, period, customFrom, customTo],
   );
 
   const sectionRef = useRef(section);
@@ -631,7 +652,27 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                   <option value="30">Theo tháng (30 ngày)</option>
                   {isAdmin && <option value="90">Theo quý (90 ngày)</option>}
                   {isAdmin && <option value="365">Theo năm (12 tháng)</option>}
+                  {isAdmin && <option value="custom">Tùy chọn ngày</option>}
                 </select>
+                {isAdmin && period === 'custom' && (
+                  <div className="admin-period-custom">
+                    <input
+                      type="date"
+                      aria-label="Từ ngày"
+                      value={customFrom}
+                      max={customTo || undefined}
+                      onChange={(e) => setCustomFrom(e.target.value)}
+                    />
+                    <span>đến</span>
+                    <input
+                      type="date"
+                      aria-label="Đến ngày"
+                      value={customTo}
+                      min={customFrom || undefined}
+                      onChange={(e) => setCustomTo(e.target.value)}
+                    />
+                  </div>
+                )}
                 {isAdmin && (
                   <button
                     type="button"

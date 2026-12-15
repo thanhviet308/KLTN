@@ -22,6 +22,14 @@ export class AdminDashboardDto {
   @Min(1)
   @Max(365)
   days = 14;
+
+  @IsOptional()
+  @IsISO8601()
+  from?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  to?: string;
 }
 
 export class AdminUsersDto extends PageDto {
