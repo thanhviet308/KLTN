@@ -23,6 +23,7 @@ import {
   exportReportsCsv,
   formatBytes,
   printReportsListReport,
+  type AdminDashboardBreakdown,
 } from '../admin/admin-export';
 import { reportError } from './ReportDialog';
 
@@ -1059,12 +1060,14 @@ function ReportReview({
 export function ReportQueue({
   user,
   refreshSeq,
+  reportStats,
   onCount,
   onInspectUser,
   onAuditChanged,
 }: {
   user?: api.User;
   refreshSeq?: number;
+  reportStats?: AdminDashboardBreakdown['reports'];
   onCount: (count: number) => void;
   onInspectUser?: (userId: string) => void;
   onAuditChanged?: () => void;
@@ -1197,291 +1200,391 @@ export function ReportQueue({
     });
   }, [items, searchTerm, sortMode]);
 
+  const totalReports = reportStats?.total ?? items.length;
+  const openCount =
+    reportStats?.open ?? items.filter((r) => r.status === 'open').length;
+  const reviewingCount =
+    reportStats?.reviewing ??
+    items.filter((r) => r.status === 'reviewing').length;
+  const resolvedCount =
+    reportStats?.resolved ??
+    items.filter((r) => r.status === 'resolved').length;
+  const dismissedCount =
+    reportStats?.dismissed ??
+    items.filter((r) => r.status === 'dismissed').length;
+  const pendingTotal = openCount + reviewingCount;
+  const handledTotal = resolvedCount + dismissedCount;
+  const resolutionRate =
+    totalReports > 0 ? Math.round((handledTotal / totalReports) * 100) : 100;
+  const highPriorityPending = items.filter(
+    (r) =>
+      (r.status === 'open' || r.status === 'reviewing') &&
+      (r.aiTriage?.priority === 'urgent' || r.aiTriage?.priority === 'high'),
+  ).length;
+
   return (
-    <section className="admin-panel" aria-label="Hàng đợi kiểm duyệt báo cáo">
-      <div className="admin-panel-heading">
-        <div>
-          <h2>
-            Hàng đợi kiểm duyệt{' '}
-            <span className="admin-total">{pending} chờ xử lý</span>
-          </h2>
+    <>
+      <div className="admin-metrics" aria-label="Thống kê báo cáo vi phạm">
+        <article className="admin-metric">
+          <div>
+            <span>Tổng báo cáo</span>
+            <span className="admin-metric-icon peach">
+              <Flag size={19} aria-hidden="true" />
+            </span>
+          </div>
+          <strong>{totalReports.toLocaleString('vi-VN')}</strong>
           <p>
-            {user
-              ? 'Xác minh hồ sơ & bằng chứng snapshot, khóa tài khoản vi phạm hoặc thu hồi nội dung ngay tại chỗ.'
-              : 'Đăng nhập bằng tài khoản quản trị viên để xem báo cáo thật.'}
+            <span className="admin-neutral">Toàn hệ thống</span>{' '}
+            <span>
+              Tin: {reportStats?.byTarget.message ?? 0} · User:{' '}
+              {reportStats?.byTarget.user ?? 0} · Ảnh:{' '}
+              {reportStats?.byTarget.attachment ?? 0}
+            </span>
           </p>
-        </div>
-        <div className="admin-heading-actions">
-          <button
-            type="button"
-            className="admin-button"
-            disabled={!user || loading}
-            onClick={() => void load(undefined, statusFilter, targetFilter)}
-          >
-            <RotateCw size={15} />
-            Làm mới
-          </button>
-          <button
-            type="button"
-            className="admin-button"
-            disabled={!filteredItems.length}
-            onClick={() => exportReportsCsv(filteredItems)}
-          >
-            <ArrowDownToLine size={15} />
-            Xuất báo cáo CSV
-          </button>
-          <button
-            type="button"
-            className="admin-button primary"
-            disabled={!filteredItems.length}
-            onClick={() => {
-              const scopeParts: string[] = [];
-              if (statusFilter) {
-                scopeParts.push(
-                  `Trạng thái: ${statusTabs.find((t) => t.value === statusFilter)?.label ?? statusFilter}`,
-                );
+        </article>
+        <article className="admin-metric">
+          <div>
+            <span>Cần kiểm duyệt</span>
+            <span className="admin-metric-icon sand">
+              <AlertTriangle size={19} aria-hidden="true" />
+            </span>
+          </div>
+          <strong>{String(pendingTotal).padStart(2, '0')}</strong>
+          <p>
+            <span
+              className={pendingTotal > 0 ? 'admin-warning' : 'admin-positive'}
+            >
+              {openCount} chờ xử lý
+            </span>{' '}
+            <span>· {reviewingCount} đang xem xét</span>
+          </p>
+        </article>
+        <article className="admin-metric">
+          <div>
+            <span>Đã hoàn tất xử lý</span>
+            <span className="admin-metric-icon sage">
+              <CheckCircle2 size={19} aria-hidden="true" />
+            </span>
+          </div>
+          <strong>{handledTotal.toLocaleString('vi-VN')}</strong>
+          <p>
+            <span className="admin-positive">Tỷ lệ {resolutionRate}%</span>{' '}
+            <span>
+              {resolvedCount} đã xử lý · {dismissedCount} bác bỏ
+            </span>
+          </p>
+        </article>
+        <article className="admin-metric">
+          <div>
+            <span>Ưu tiên cao (AI Triage)</span>
+            <span className="admin-metric-icon lilac">
+              <Sparkles size={19} aria-hidden="true" />
+            </span>
+          </div>
+          <strong>{String(highPriorityPending).padStart(2, '0')}</strong>
+          <p>
+            <span
+              className={
+                highPriorityPending > 0 ? 'admin-warning' : 'admin-positive'
               }
-              if (targetFilter) {
-                scopeParts.push(`Loại: ${types[targetFilter] ?? targetFilter}`);
-              }
-              if (searchTerm.trim()) {
-                scopeParts.push(`Tìm kiếm: "${searchTerm.trim()}"`);
-              }
-              const opened = printReportsListReport(filteredItems, {
-                exportedBy: {
-                  displayName: user?.displayName,
-                  email: user?.email,
-                },
-                scopeDescription: scopeParts.length
-                  ? scopeParts.join(' · ')
-                  : 'Tất cả báo cáo vi phạm',
-              });
-              if (!opened) {
-                setError(
-                  'Trình duyệt đang chặn cửa sổ bật lên (popup). Hãy cho phép popup để mở trang In / Lưu PDF.',
-                );
-              }
-            }}
-          >
-            <Printer size={15} />
-            Xuất báo cáo PDF / In
-          </button>
-        </div>
+            >
+              {highPriorityPending > 0
+                ? 'Cần ưu tiên duyệt'
+                : 'Không có ca khẩn cấp'}
+            </span>{' '}
+            <span>trong hàng đợi hiện tại</span>
+          </p>
+        </article>
       </div>
-
-      {user && (
-        <div className="admin-report-toolbar">
-          <div
-            className="admin-pill-tabs"
-            role="tablist"
-            aria-label="Lọc theo trạng thái báo cáo"
-          >
-            {statusTabs.map((tab) => (
-              <button
-                key={tab.value || 'all'}
-                type="button"
-                role="tab"
-                aria-selected={statusFilter === tab.value}
-                className={statusFilter === tab.value ? 'is-active' : ''}
-                onClick={() => setStatusFilter(tab.value)}
-              >
-                {tab.label}
-              </button>
-            ))}
+      <section className="admin-panel" aria-label="Hàng đợi kiểm duyệt báo cáo">
+        <div className="admin-panel-heading">
+          <div>
+            <h2>
+              Hàng đợi kiểm duyệt{' '}
+              <span className="admin-total">{pending} chờ xử lý</span>
+            </h2>
+            <p>
+              {user
+                ? 'Xác minh hồ sơ & bằng chứng snapshot, khóa tài khoản vi phạm hoặc thu hồi nội dung ngay tại chỗ.'
+                : 'Đăng nhập bằng tài khoản quản trị viên để xem báo cáo thật.'}
+            </p>
           </div>
-          <div className="admin-report-filter-controls">
-            <label className="admin-search admin-report-search">
-              <Search size={16} />
-              <span className="admin-sr">Tìm trong danh sách báo cáo</span>
-              <input
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Tìm tên, email, lý do hoặc UUID…"
-              />
-            </label>
-            <select
-              aria-label="Lọc theo loại đối tượng báo cáo"
-              value={targetFilter}
-              onChange={(e) => setTargetFilter(e.target.value)}
-            >
-              <option value="">Tất cả loại đối tượng</option>
-              <option value="user">Người dùng</option>
-              <option value="message">Tin nhắn</option>
-              <option value="attachment">Ảnh đính kèm</option>
-              <option value="call">Cuộc gọi</option>
-            </select>
-            <select
-              aria-label="Thứ tự ưu tiên hiển thị"
-              value={sortMode}
-              onChange={(e) =>
-                setSortMode(e.target.value as 'ai_priority' | 'newest')
-              }
-            >
-              <option value="ai_priority">Sắp xếp: Ưu tiên AI cao nhất</option>
-              <option value="newest">Sắp xếp: Mới gửi gần nhất</option>
-            </select>
-          </div>
-        </div>
-      )}
-
-      {notice && (
-        <div className="admin-inline-alert success" role="status">
-          <Check size={16} />
-          <span>{notice}</span>
-        </div>
-      )}
-
-      {error && (
-        <div className="admin-inline-alert danger" role="alert">
-          {error}
-        </div>
-      )}
-
-      {!user ? (
-        <div className="admin-empty">
-          <ShieldCheck size={30} />
-          <h3>Yêu cầu quyền Quản trị viên</h3>
-          <p>
-            Vui lòng đăng nhập tài khoản Admin để truy cập hàng đợi báo cáo.
-          </p>
-        </div>
-      ) : loading && !items.length ? (
-        <div className="admin-empty" role="status">
-          <Flag size={28} />
-          <h3>Đang tải danh sách báo cáo…</h3>
-          <p>Đang tải dữ liệu kiểm duyệt mới nhất.</p>
-        </div>
-      ) : !loading && !error && !filteredItems.length ? (
-        <div className="admin-empty">
-          <ShieldCheck size={30} />
-          <h3>Không có báo cáo vi phạm nào trong bộ lọc này</h3>
-          <p>
-            {searchTerm.trim()
-              ? 'Không tìm thấy báo cáo khớp từ khóa. Hãy thử xóa bộ lọc tìm kiếm.'
-              : 'Cộng đồng đang hoạt động an toàn. Bạn có thể chuyển tab trạng thái để tra cứu lịch sử xử lý trước đó.'}
-          </p>
-        </div>
-      ) : (
-        <div className="admin-report-list">
-          {filteredItems.map((row) => (
-            <article className="admin-report" key={row.id}>
-              <div>
-                <div className="admin-report-top">
-                  <small>
-                    <span
-                      className={`admin-report-type-badge type-${row.targetType}`}
-                    >
-                      {types[row.targetType] ?? row.targetType}
-                    </span>{' '}
-                    · {new Date(row.createdAt).toLocaleString('vi-VN')}
-                  </small>
-                  <div className="admin-report-badges">
-                    {row.aiTriage && (
-                      <span
-                        className={`report-ai-priority-pill priority-${row.aiTriage.priority}`}
-                        title={`AI chấm điểm ưu tiên: ${row.aiTriage.score}/100 (${row.aiTriage.categoryLabel})`}
-                      >
-                        <Sparkles size={11} aria-hidden="true" />
-                        AI: {row.aiTriage.priorityLabel}
-                      </span>
-                    )}
-                    <span className={`admin-status ${row.status}`}>
-                      <i />
-                      {statuses[row.status]}
-                    </span>
-                  </div>
-                </div>
-                <h3>{row.reason}</h3>
-
-                <ReportSubjectCard row={row} onInspectUser={onInspectUser} />
-
-                <div className="admin-report-meta">
-                  <span>
-                    <strong>Người báo cáo:</strong>{' '}
-                    {row.reporterProfile ? (
-                      <>
-                        {onInspectUser ? (
-                          <button
-                            type="button"
-                            className="report-meta-user-link"
-                            onClick={() => onInspectUser(row.reporterId)}
-                            title={`Xem hồ sơ ${row.reporterProfile.email}`}
-                          >
-                            {row.reporterProfile.displayName}
-                          </button>
-                        ) : (
-                          <strong>{row.reporterProfile.displayName}</strong>
-                        )}{' '}
-                        <span className="report-meta-sub">
-                          ({row.reporterProfile.email})
-                        </span>
-                      </>
-                    ) : (
-                      <code className="admin-uuid">{row.reporterId}</code>
-                    )}
-                  </span>
-                  <span>
-                    <strong>Mã báo cáo:</strong>{' '}
-                    <code className="admin-uuid">{row.id}</code>
-                  </span>
-                  {row.targetType !== 'user' && (
-                    <span>
-                      <strong>Mã nội dung:</strong>{' '}
-                      <code className="admin-uuid">{row.targetId}</code>
-                    </span>
-                  )}
-                  {row.reviewerId && row.status === 'reviewing' && (
-                    <span>
-                      <strong>Đang xem xét:</strong>{' '}
-                      {row.reviewerProfile
-                        ? row.reviewerProfile.displayName
-                        : row.reviewerId}
-                    </span>
-                  )}
-                </div>
-
-                <ReportEvidence row={row} />
-                <ReportReview
-                  row={row}
-                  userId={user.id}
-                  onNotice={setNotice}
-                  onAuditChanged={onAuditChanged}
-                  onTriageUpdated={(reportId, triage) => {
-                    setItems((prev) =>
-                      prev.map((it) =>
-                        it.id === reportId ? { ...it, aiTriage: triage } : it,
-                      ),
-                    );
-                  }}
-                  onDone={() => load(undefined, statusFilter, targetFilter)}
-                />
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
-
-      {user && (items.length > 0 || cursor) && (
-        <div className="admin-table-footer">
-          <span>
-            Đang hiển thị {filteredItems.length}
-            {filteredItems.length !== items.length
-              ? ` / ${items.length}`
-              : ''}{' '}
-            báo cáo · {pending} báo cáo đang chờ xử lý
-          </span>
-          {cursor && (
+          <div className="admin-heading-actions">
             <button
               type="button"
               className="admin-button"
-              disabled={loading}
-              onClick={() => void load(cursor, statusFilter, targetFilter)}
+              disabled={!user || loading}
+              onClick={() => void load(undefined, statusFilter, targetFilter)}
             >
-              Xem thêm báo cáo
+              <RotateCw size={15} />
+              Làm mới
             </button>
-          )}
+            <button
+              type="button"
+              className="admin-button"
+              disabled={!filteredItems.length}
+              onClick={() => exportReportsCsv(filteredItems)}
+            >
+              <ArrowDownToLine size={15} />
+              Xuất báo cáo CSV
+            </button>
+            <button
+              type="button"
+              className="admin-button primary"
+              disabled={!filteredItems.length}
+              onClick={() => {
+                const scopeParts: string[] = [];
+                if (statusFilter) {
+                  scopeParts.push(
+                    `Trạng thái: ${statusTabs.find((t) => t.value === statusFilter)?.label ?? statusFilter}`,
+                  );
+                }
+                if (targetFilter) {
+                  scopeParts.push(
+                    `Loại: ${types[targetFilter] ?? targetFilter}`,
+                  );
+                }
+                if (searchTerm.trim()) {
+                  scopeParts.push(`Tìm kiếm: "${searchTerm.trim()}"`);
+                }
+                const opened = printReportsListReport(filteredItems, {
+                  exportedBy: {
+                    displayName: user?.displayName,
+                    email: user?.email,
+                  },
+                  scopeDescription: scopeParts.length
+                    ? scopeParts.join(' · ')
+                    : 'Tất cả báo cáo vi phạm',
+                });
+                if (!opened) {
+                  setError(
+                    'Trình duyệt đang chặn cửa sổ bật lên (popup). Hãy cho phép popup để mở trang In / Lưu PDF.',
+                  );
+                }
+              }}
+            >
+              <Printer size={15} />
+              Xuất báo cáo PDF / In
+            </button>
+          </div>
         </div>
-      )}
-    </section>
+
+        {user && (
+          <div className="admin-report-toolbar">
+            <div
+              className="admin-pill-tabs"
+              role="tablist"
+              aria-label="Lọc theo trạng thái báo cáo"
+            >
+              {statusTabs.map((tab) => (
+                <button
+                  key={tab.value || 'all'}
+                  type="button"
+                  role="tab"
+                  aria-selected={statusFilter === tab.value}
+                  className={statusFilter === tab.value ? 'is-active' : ''}
+                  onClick={() => setStatusFilter(tab.value)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <div className="admin-report-filter-controls">
+              <label className="admin-search admin-report-search">
+                <Search size={16} />
+                <span className="admin-sr">Tìm trong danh sách báo cáo</span>
+                <input
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Tìm tên, email, lý do hoặc UUID…"
+                />
+              </label>
+              <select
+                aria-label="Lọc theo loại đối tượng báo cáo"
+                value={targetFilter}
+                onChange={(e) => setTargetFilter(e.target.value)}
+              >
+                <option value="">Tất cả loại đối tượng</option>
+                <option value="user">Người dùng</option>
+                <option value="message">Tin nhắn</option>
+                <option value="attachment">Ảnh đính kèm</option>
+                <option value="call">Cuộc gọi</option>
+              </select>
+              <select
+                aria-label="Thứ tự ưu tiên hiển thị"
+                value={sortMode}
+                onChange={(e) =>
+                  setSortMode(e.target.value as 'ai_priority' | 'newest')
+                }
+              >
+                <option value="ai_priority">
+                  Sắp xếp: Ưu tiên AI cao nhất
+                </option>
+                <option value="newest">Sắp xếp: Mới gửi gần nhất</option>
+              </select>
+            </div>
+          </div>
+        )}
+
+        {notice && (
+          <div className="admin-inline-alert success" role="status">
+            <Check size={16} />
+            <span>{notice}</span>
+          </div>
+        )}
+
+        {error && (
+          <div className="admin-inline-alert danger" role="alert">
+            {error}
+          </div>
+        )}
+
+        {!user ? (
+          <div className="admin-empty">
+            <ShieldCheck size={30} />
+            <h3>Yêu cầu quyền Quản trị viên</h3>
+            <p>
+              Vui lòng đăng nhập tài khoản Admin để truy cập hàng đợi báo cáo.
+            </p>
+          </div>
+        ) : loading && !items.length ? (
+          <div className="admin-empty" role="status">
+            <Flag size={28} />
+            <h3>Đang tải danh sách báo cáo…</h3>
+            <p>Đang tải dữ liệu kiểm duyệt mới nhất.</p>
+          </div>
+        ) : !loading && !error && !filteredItems.length ? (
+          <div className="admin-empty">
+            <ShieldCheck size={30} />
+            <h3>Không có báo cáo vi phạm nào trong bộ lọc này</h3>
+            <p>
+              {searchTerm.trim()
+                ? 'Không tìm thấy báo cáo khớp từ khóa. Hãy thử xóa bộ lọc tìm kiếm.'
+                : 'Cộng đồng đang hoạt động an toàn. Bạn có thể chuyển tab trạng thái để tra cứu lịch sử xử lý trước đó.'}
+            </p>
+          </div>
+        ) : (
+          <div className="admin-report-list">
+            {filteredItems.map((row) => (
+              <article className="admin-report" key={row.id}>
+                <div>
+                  <div className="admin-report-top">
+                    <small>
+                      <span
+                        className={`admin-report-type-badge type-${row.targetType}`}
+                      >
+                        {types[row.targetType] ?? row.targetType}
+                      </span>{' '}
+                      · {new Date(row.createdAt).toLocaleString('vi-VN')}
+                    </small>
+                    <div className="admin-report-badges">
+                      {row.aiTriage && (
+                        <span
+                          className={`report-ai-priority-pill priority-${row.aiTriage.priority}`}
+                          title={`AI chấm điểm ưu tiên: ${row.aiTriage.score}/100 (${row.aiTriage.categoryLabel})`}
+                        >
+                          <Sparkles size={11} aria-hidden="true" />
+                          AI: {row.aiTriage.priorityLabel}
+                        </span>
+                      )}
+                      <span className={`admin-status ${row.status}`}>
+                        <i />
+                        {statuses[row.status]}
+                      </span>
+                    </div>
+                  </div>
+                  <h3>{row.reason}</h3>
+
+                  <ReportSubjectCard row={row} onInspectUser={onInspectUser} />
+
+                  <div className="admin-report-meta">
+                    <span>
+                      <strong>Người báo cáo:</strong>{' '}
+                      {row.reporterProfile ? (
+                        <>
+                          {onInspectUser ? (
+                            <button
+                              type="button"
+                              className="report-meta-user-link"
+                              onClick={() => onInspectUser(row.reporterId)}
+                              title={`Xem hồ sơ ${row.reporterProfile.email}`}
+                            >
+                              {row.reporterProfile.displayName}
+                            </button>
+                          ) : (
+                            <strong>{row.reporterProfile.displayName}</strong>
+                          )}{' '}
+                          <span className="report-meta-sub">
+                            ({row.reporterProfile.email})
+                          </span>
+                        </>
+                      ) : (
+                        <code className="admin-uuid">{row.reporterId}</code>
+                      )}
+                    </span>
+                    <span>
+                      <strong>Mã báo cáo:</strong>{' '}
+                      <code className="admin-uuid">{row.id}</code>
+                    </span>
+                    {row.targetType !== 'user' && (
+                      <span>
+                        <strong>Mã nội dung:</strong>{' '}
+                        <code className="admin-uuid">{row.targetId}</code>
+                      </span>
+                    )}
+                    {row.reviewerId && row.status === 'reviewing' && (
+                      <span>
+                        <strong>Đang xem xét:</strong>{' '}
+                        {row.reviewerProfile
+                          ? row.reviewerProfile.displayName
+                          : row.reviewerId}
+                      </span>
+                    )}
+                  </div>
+
+                  <ReportEvidence row={row} />
+                  <ReportReview
+                    row={row}
+                    userId={user.id}
+                    onNotice={setNotice}
+                    onAuditChanged={onAuditChanged}
+                    onTriageUpdated={(reportId, triage) => {
+                      setItems((prev) =>
+                        prev.map((it) =>
+                          it.id === reportId ? { ...it, aiTriage: triage } : it,
+                        ),
+                      );
+                    }}
+                    onDone={() => load(undefined, statusFilter, targetFilter)}
+                  />
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+
+        {user && (items.length > 0 || cursor) && (
+          <div className="admin-table-footer">
+            <span>
+              Đang hiển thị {filteredItems.length}
+              {filteredItems.length !== items.length
+                ? ` / ${items.length}`
+                : ''}{' '}
+              báo cáo · {pending} báo cáo đang chờ xử lý
+            </span>
+            {cursor && (
+              <button
+                type="button"
+                className="admin-button"
+                disabled={loading}
+                onClick={() => void load(cursor, statusFilter, targetFilter)}
+              >
+                Xem thêm báo cáo
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+    </>
   );
 }

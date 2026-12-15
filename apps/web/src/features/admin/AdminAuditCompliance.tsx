@@ -228,8 +228,82 @@ export function AdminAuditCompliance({
     to,
   );
 
+  const uniqueActors = new Set(
+    items.map((item) => item.actorId).filter(Boolean),
+  ).size;
+  const accountAndReportLogs = items.filter(
+    (item) => item.targetType === 'user' || item.targetType === 'report',
+  ).length;
+  const contentLogs = items.filter(
+    (item) =>
+      item.targetType === 'message' ||
+      item.targetType === 'attachment' ||
+      item.targetType === 'call' ||
+      item.targetType === 'conversation',
+  ).length;
+  const activeAuditScope =
+    from || to
+      ? `${from || '…'} → ${to || 'hôm nay'}`
+      : targetType
+        ? (targetLabels[targetType] ?? targetType)
+        : 'Tất cả nhật ký gần nhất';
+
   return (
     <div className="admin-compliance-stack">
+      <div className="admin-metrics" aria-label="Thống kê nhật ký và tuân thủ">
+        <article className="admin-metric">
+          <div>
+            <span>Nhật ký đang hiển thị</span>
+            <span className="admin-metric-icon peach">
+              <ClipboardList size={19} aria-hidden="true" />
+            </span>
+          </div>
+          <strong>{items.length.toLocaleString('vi-VN')}</strong>
+          <p>
+            <span className="admin-neutral">{activeAuditScope}</span>{' '}
+            <span>{cursor ? '· Còn thêm trang sau' : '· Đã tải hết'}</span>
+          </p>
+        </article>
+        <article className="admin-metric">
+          <div>
+            <span>Quản trị viên thao tác</span>
+            <span className="admin-metric-icon sage">
+              <UserCheck size={19} aria-hidden="true" />
+            </span>
+          </div>
+          <strong>{uniqueActors.toLocaleString('vi-VN')}</strong>
+          <p>
+            <span className="admin-positive">Truy vết đầy đủ</span>{' '}
+            <span>tài khoản thực hiện trong danh sách</span>
+          </p>
+        </article>
+        <article className="admin-metric">
+          <div>
+            <span>Tác động Tài khoản &amp; Báo cáo</span>
+            <span className="admin-metric-icon lilac">
+              <ShieldAlert size={19} aria-hidden="true" />
+            </span>
+          </div>
+          <strong>{accountAndReportLogs.toLocaleString('vi-VN')}</strong>
+          <p>
+            <span className="admin-neutral">Khóa, phân quyền, duyệt</span>{' '}
+            <span>tài khoản &amp; báo cáo vi phạm</span>
+          </p>
+        </article>
+        <article className="admin-metric">
+          <div>
+            <span>Tác động Nội dung &amp; Lưu trữ</span>
+            <span className="admin-metric-icon sand">
+              <Database size={19} aria-hidden="true" />
+            </span>
+          </div>
+          <strong>{contentLogs.toLocaleString('vi-VN')}</strong>
+          <p>
+            <span className="admin-neutral">Retention &amp; kiểm duyệt</span>{' '}
+            <span>tin nhắn, tệp, cuộc gọi, hội thoại</span>
+          </p>
+        </article>
+      </div>
       <div className="admin-compliance-grid">
         <section
           className="admin-panel"

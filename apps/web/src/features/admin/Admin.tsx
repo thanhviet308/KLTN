@@ -1197,6 +1197,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                 displayName: user?.displayName,
                 email: user?.email,
               }}
+              userStats={dashboard?.users}
               focusUserId={focusUserId}
               onFocusHandled={handleClearFocusUser}
               onAuditChanged={() => void loadDashboard(period)}
@@ -1460,6 +1461,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
             <ReportQueue
               user={user}
               refreshSeq={reportsRefreshSeq}
+              reportStats={dashboard?.breakdown?.reports}
               onCount={setPending}
               onInspectUser={(targetUserId) => navigate('users', targetUserId)}
               onAuditChanged={() => void loadDashboard(period, true)}
