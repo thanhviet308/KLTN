@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Bot,
+  Calendar,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -82,6 +83,21 @@ function formatSeriesValue(
   return metric === 'revenue' ? `${formatted}đ` : formatted;
 }
 
+function isoDateVn(offsetDays = 0) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+  }).format(new Date(Date.now() + offsetDays * 86_400_000));
+}
+
+const OVERVIEW_PERIOD_PRESETS = [
+  { id: '1', label: 'Hôm nay', adminOnly: false },
+  { id: '7', label: '7 ngày', adminOnly: false },
+  { id: '14', label: '14 ngày', adminOnly: false },
+  { id: '30', label: '30 ngày', adminOnly: false },
+  { id: '90', label: 'Quý (90 ngày)', adminOnly: true },
+  { id: '365', label: 'Năm (12 tháng)', adminOnly: true },
+] as const;
+
 const avatarTones = ['peach', 'sage', 'lilac', 'sand'] as const;
 function avatarTone(seed: string) {
   let hash = 0;
@@ -102,17 +118,14 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
   const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [period, setPeriod] = useState('14');
-  const [customFrom, setCustomFrom] = useState(() => {
-    const d = new Date(Date.now() - 6 * 86_400_000);
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-    }).format(d);
-  });
-  const [customTo, setCustomTo] = useState(() =>
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-    }).format(new Date()),
-  );
+  const [customFrom, setCustomFrom] = useState(() => isoDateVn(-13));
+  const [customTo, setCustomTo] = useState(() => isoDateVn(0));
+  const selectPresetPeriod = (next: string) => {
+    const n = Number(next) || 14;
+    setPeriod(next);
+    setCustomFrom(isoDateVn(-(n - 1)));
+    setCustomTo(isoDateVn(0));
+  };
   const [seriesMetric, setSeriesMetric] = useState<SeriesMetric>('messages');
   const [logs, setLogs] = useState<{ text: string; time: string }[]>([]);
   const [notice, setNotice] = useState('');
@@ -641,38 +654,6 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
             </div>
             {section === 'overview' && (
               <div className="admin-heading-actions">
-                <select
-                  aria-label="Kỳ thống kê báo cáo"
-                  value={period}
-                  onChange={(e) => setPeriod(e.target.value)}
-                >
-                  <option value="1">Hôm nay (1 ngày)</option>
-                  <option value="7">Theo tuần (7 ngày)</option>
-                  <option value="14">Kỳ 14 ngày</option>
-                  <option value="30">Theo tháng (30 ngày)</option>
-                  {isAdmin && <option value="90">Theo quý (90 ngày)</option>}
-                  {isAdmin && <option value="365">Theo năm (12 tháng)</option>}
-                  {isAdmin && <option value="custom">Tùy chọn ngày</option>}
-                </select>
-                {isAdmin && period === 'custom' && (
-                  <div className="admin-period-custom">
-                    <input
-                      type="date"
-                      aria-label="Từ ngày"
-                      value={customFrom}
-                      max={customTo || undefined}
-                      onChange={(e) => setCustomFrom(e.target.value)}
-                    />
-                    <span>đến</span>
-                    <input
-                      type="date"
-                      aria-label="Đến ngày"
-                      value={customTo}
-                      min={customFrom || undefined}
-                      onChange={(e) => setCustomTo(e.target.value)}
-                    />
-                  </div>
-                )}
                 {isAdmin && (
                   <button
                     type="button"
@@ -739,6 +720,61 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
 
           {section === 'overview' && (
             <>
+              <div
+                className="admin-overview-period-bar"
+                role="region"
+                aria-label="Bộ lọc kỳ thống kê tổng quan"
+              >
+                <div
+                  className="admin-overview-presets"
+                  role="group"
+                  aria-label="Chọn nhanh kỳ thống kê"
+                >
+                  <span className="admin-period-label">
+                    <Calendar size={15} aria-hidden="true" />
+                    Kỳ thống kê:
+                  </span>
+                  {OVERVIEW_PERIOD_PRESETS.filter(
+                    (preset) => isAdmin || !preset.adminOnly,
+                  ).map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className={`admin-plan-chip ${period === preset.id ? 'is-active' : ''}`}
+                      onClick={() => selectPresetPeriod(preset.id)}
+                    >
+                      <span>{preset.label}</span>
+                    </button>
+                  ))}
+                </div>
+                {isAdmin && (
+                  <div
+                    className={`admin-overview-range ${period === 'custom' ? 'is-active' : ''}`}
+                  >
+                    <input
+                      type="date"
+                      aria-label="Từ ngày"
+                      value={customFrom}
+                      max={customTo || undefined}
+                      onChange={(e) => {
+                        setCustomFrom(e.target.value);
+                        setPeriod('custom');
+                      }}
+                    />
+                    <span>→</span>
+                    <input
+                      type="date"
+                      aria-label="Đến ngày"
+                      value={customTo}
+                      min={customFrom || undefined}
+                      onChange={(e) => {
+                        setCustomTo(e.target.value);
+                        setPeriod('custom');
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
               {isAdmin && dashboardError && (
                 <div className="admin-inline-alert danger" role="alert">
                   {dashboardError}
