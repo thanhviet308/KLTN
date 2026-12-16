@@ -87,6 +87,7 @@ export function App() {
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv || !isWorkspaceShell) {
+      document.documentElement.classList.remove('workspace-mobile-lock');
       document.documentElement.style.removeProperty('--app-h');
       return;
     }
@@ -98,9 +99,11 @@ export function App() {
         offsetTop: vv.offsetTop,
       });
       if (action.mode === 'clear') {
+        document.documentElement.classList.remove('workspace-mobile-lock');
         document.documentElement.style.removeProperty('--app-h');
         return;
       }
+      document.documentElement.classList.add('workspace-mobile-lock');
       const nextHeight = `${action.heightPx}px`;
       if (
         document.documentElement.style.getPropertyValue('--app-h') !==
@@ -108,7 +111,9 @@ export function App() {
       ) {
         document.documentElement.style.setProperty('--app-h', nextHeight);
       }
-      if (action.resetWindowScroll) window.scrollTo(0, 0);
+      if (action.resetWindowScroll || window.scrollY !== 0) {
+        window.scrollTo(0, 0);
+      }
     };
     syncViewport();
     vv.addEventListener('resize', syncViewport);
@@ -118,6 +123,7 @@ export function App() {
       vv.removeEventListener('resize', syncViewport);
       vv.removeEventListener('scroll', syncViewport);
       window.removeEventListener('resize', syncViewport);
+      document.documentElement.classList.remove('workspace-mobile-lock');
       document.documentElement.style.removeProperty('--app-h');
     };
   }, [isWorkspaceShell]);

@@ -7,7 +7,11 @@ import { extractMediaErrorInfo, formatCallMediaError } from './call-media';
 import {
   computeCallElapsedSeconds,
   nextPipCorner,
+  resolveCallExitAction,
   resolveStageVideoState,
+  sameCallId,
+  shouldAutoHideCallChrome,
+  type CallExitAction,
   type PipCorner,
   type VideoFitMode,
 } from './call-view-model';
@@ -141,6 +145,7 @@ export function CallExperience({
   const [tracks, setTracks] = useState<MediaTrackItem[]>([]);
   const [remotePeers, setRemotePeers] = useState<RemoteParticipantTile[]>([]);
   const [busy, setBusy] = useState(false);
+  const [ending, setEnding] = useState(false);
   const [error, setError] = useState('');
   const [reconnecting, setReconnecting] = useState(false);
   const [microphone, setMicrophone] = useState(true);
@@ -161,6 +166,8 @@ export function CallExperience({
   const windowRef = useRef<HTMLElement | null>(null);
   const alive = useRef(true);
   const currentCall = useRef<Call | undefined>(undefined);
+  const endingCallIdRef = useRef<string | null>(null);
+  const connectSeqRef = useRef(0);
   const roomRef = useRef<WebRtcRoom | undefined>(undefined);
   const roomSocketReleaseRef = useRef<(() => void) | undefined>(undefined);
   const facingModeRef = useRef<'user' | 'environment'>('user');
@@ -227,6 +234,7 @@ export function CallExperience({
   }, []);
 
   const closeMedia = useCallback(async () => {
+    connectSeqRef.current++;
     if (
       typeof document !== 'undefined' &&
       document.fullscreenElement &&
@@ -281,19 +289,28 @@ export function CallExperience({
   const connectMedia = useCallback(
     async (next: Call, initialMedia?: WebRtcMediaConfig) => {
       await closeMedia();
+      const attemptSeq = ++connectSeqRef.current;
       const credentials =
         initialMedia ??
         (await api.authenticated<WebRtcMediaConfig>(
           `/calls/${next.id}/token`,
           {},
         ));
-      if (!alive.current || currentCall.current?.id !== next.id) return;
+      if (
+        !alive.current ||
+        connectSeqRef.current !== attemptSeq ||
+        !sameCallId(currentCall.current?.id, next.id)
+      )
+        return;
       const hub = acquireChatSocket(user.id);
 
       const resolvePeerName = (identity: string, participantName?: string) => {
         if (participantName?.trim()) return participantName.trim();
         const meta = conversationMetaRef.current[next.conversationId];
-        if (meta?.peer && (!meta.peer.id || meta.peer.id === identity)) {
+        if (
+          meta?.peer &&
+          (!meta.peer.id || sameCallId(meta.peer.id, identity))
+        ) {
           return meta.peer.displayName;
         }
         return meta?.title || 'Người tham gia';
@@ -445,7 +462,11 @@ export function CallExperience({
         }
       }
 
-      if (roomRef.current !== mediaRoom || !alive.current) {
+      if (
+        roomRef.current !== mediaRoom ||
+        connectSeqRef.current !== attemptSeq ||
+        !alive.current
+      ) {
         await mediaRoom.disconnect();
         if (roomSocketReleaseRef.current === hub.release) {
           roomSocketReleaseRef.current = undefined;
@@ -466,7 +487,11 @@ export function CallExperience({
         throw failure;
       }
 
-      if (roomRef.current !== mediaRoom || !alive.current) {
+      if (
+        roomRef.current !== mediaRoom ||
+        connectSeqRef.current !== attemptSeq ||
+        !alive.current
+      ) {
         await mediaRoom.disconnect();
         if (roomSocketReleaseRef.current === hub.release) {
           roomSocketReleaseRef.current = undefined;
@@ -499,15 +524,24 @@ export function CallExperience({
       }
       setBusy(true);
       setError('');
+      let startedCallId: string | null = null;
       try {
         const result = await api.authenticated<CallResponse>(
           `/conversations/${conversationId}/calls`,
           { clientRequestId: crypto.randomUUID(), type },
         );
+        startedCallId = result.call.id;
         currentCall.current = result.call;
         setCall(result.call);
         await connectMedia(result.call, result.media);
       } catch (failure) {
+        if (
+          startedCallId &&
+          (!alive.current ||
+            !sameCallId(currentCall.current?.id, startedCallId))
+        ) {
+          return;
+        }
         if (
           failure instanceof api.ApiError &&
           failure.code === 'CALL_ALREADY_OPEN'
@@ -519,7 +553,7 @@ export function CallExperience({
             }>('/calls?limit=20');
             const open = history.items.find(
               (item) =>
-                item.conversationId === conversationId &&
+                sameCallId(item.conversationId, conversationId) &&
                 ['ringing', 'active'].includes(item.status),
             );
             if (open) {
@@ -534,7 +568,7 @@ export function CallExperience({
         }
         setError(callErrorMessage(failure, type));
       } finally {
-        setBusy(false);
+        if (alive.current) setBusy(false);
       }
     },
     [connectMedia],
@@ -553,9 +587,15 @@ export function CallExperience({
     const receive = (event: CallResponse, incomingEvent: boolean) => {
       if (disposed) return;
       const next = event.call;
-      if (incomingEvent && next.initiatorId === user.id) return;
-      const me = next.participants.find(
-        (participant) => participant.userId === user.id,
+      if (
+        sameCallId(endingCallIdRef.current, next.id) &&
+        !terminal.has(next.status)
+      ) {
+        return;
+      }
+      if (incomingEvent && sameCallId(next.initiatorId, user.id)) return;
+      const me = next.participants.find((participant) =>
+        sameCallId(participant.userId, user.id),
       );
       if (!currentCall.current) {
         if (
@@ -568,7 +608,7 @@ export function CallExperience({
       }
       if (
         !currentCall.current ||
-        currentCall.current.id === next.id ||
+        sameCallId(currentCall.current.id, next.id) ||
         terminal.has(currentCall.current.status)
       ) {
         currentCall.current = next;
@@ -589,10 +629,11 @@ export function CallExperience({
         if (disposed) return;
         const pending = history.items.find(
           (item) =>
+            !sameCallId(endingCallIdRef.current, item.id) &&
             ['ringing', 'active'].includes(item.status) &&
             item.participants.some(
               (participant) =>
-                participant.userId === user.id &&
+                sameCallId(participant.userId, user.id) &&
                 ['invited', 'accepted', 'joined'].includes(participant.status),
             ),
         );
@@ -623,70 +664,108 @@ export function CallExperience({
     };
   }, [closeMedia, onExpired, user.id]);
 
-  async function transition(action: 'accept' | 'reject' | 'leave' | 'end') {
-    if (!call || busy) return;
-    setBusy(true);
-    setError('');
+  async function transition(action: 'accept' | CallExitAction) {
+    const targetCall = currentCall.current ?? call;
+    if (!targetCall) return;
     if (action !== 'accept') {
-      const ending = call;
+      const targetIdLower = targetCall.id.toLowerCase();
+      if (endingCallIdRef.current === targetIdLower) return;
+      endingCallIdRef.current = targetIdLower;
+      setEnding(true);
+      setError('');
+      const endingCall = targetCall;
       currentCall.current = undefined;
       setCall(undefined);
       await closeMedia();
       try {
         const result = await api.authenticated<CallResponse>(
-          `/calls/${ending.id}/${action}`,
+          `/calls/${endingCall.id}/${action}`,
           {},
         );
-        if (terminal.has(result.call.status)) {
+        if (alive.current && terminal.has(result.call.status)) {
           currentCall.current = result.call;
           setCall(result.call);
         }
       } catch (failure) {
         if (
           failure instanceof api.ApiError &&
-          failure.status === 409 &&
-          failure.code === 'CALL_STATE_CONFLICT'
+          (failure.status === 409 || failure.status === 403)
         ) {
           try {
             const latest = await api.authenticated<CallResponse>(
-              `/calls/${ending.id}`,
+              `/calls/${endingCall.id}`,
             );
             if (!alive.current) return;
-            currentCall.current = latest.call;
-            setCall(latest.call);
-            if (terminal.has(latest.call.status)) {
+            const fallbackAction = resolveCallExitAction(latest.call, user.id);
+            if (!fallbackAction) {
+              if (terminal.has(latest.call.status)) {
+                currentCall.current = latest.call;
+                setCall(latest.call);
+              }
               await closeMedia();
               return;
             }
+            if (fallbackAction !== action) {
+              const retried = await api.authenticated<CallResponse>(
+                `/calls/${endingCall.id}/${fallbackAction}`,
+                {},
+              );
+              if (alive.current && terminal.has(retried.call.status)) {
+                currentCall.current = retried.call;
+                setCall(retried.call);
+              }
+              return;
+            }
+            currentCall.current = latest.call;
+            setCall(latest.call);
             setError(callErrorMessage(failure, latest.call.type));
             return;
           } catch {
-            // Fall back to restoring error state if refresh fails.
+            // Fall back to restoring error state if refresh or retry fails.
           }
         }
         if (!alive.current) return;
-        currentCall.current = ending;
-        setCall(ending);
+        currentCall.current = endingCall;
+        setCall(endingCall);
         setError(
-          `${callErrorMessage(failure, ending.type)} Cuộc gọi chưa được kết thúc trên máy chủ, hãy thử lại.`,
+          `${callErrorMessage(failure, endingCall.type)} Cuộc gọi chưa được kết thúc trên máy chủ, hãy thử lại.`,
         );
       } finally {
-        setBusy(false);
+        if (endingCallIdRef.current === targetIdLower) {
+          endingCallIdRef.current = null;
+        }
+        if (alive.current) setEnding(false);
       }
       return;
     }
+    if (busy || ending) return;
+    setBusy(true);
+    setError('');
     try {
       const result = await api.authenticated<CallResponse>(
-        `/calls/${call.id}/${action}`,
+        `/calls/${targetCall.id}/${action}`,
         {},
       );
+      if (
+        !alive.current ||
+        sameCallId(endingCallIdRef.current, targetCall.id)
+      ) {
+        return;
+      }
       currentCall.current = result.call;
       setCall(result.call);
       await connectMedia(result.call, result.media);
     } catch (failure) {
-      setError(callErrorMessage(failure, call.type));
+      if (
+        !alive.current ||
+        sameCallId(endingCallIdRef.current, targetCall.id) ||
+        !sameCallId(currentCall.current?.id, targetCall.id)
+      ) {
+        return;
+      }
+      setError(callErrorMessage(failure, targetCall.type));
     } finally {
-      setBusy(false);
+      if (alive.current) setBusy(false);
     }
   }
 
@@ -769,28 +848,39 @@ export function CallExperience({
   }, [call?.type, camera, facingMode, room, videoDevices]);
 
   async function rejoin() {
-    if (!call || busy) return;
+    if (!call || busy || ending) return;
     setBusy(true);
     setError('');
+    const targetId = call.id;
     try {
       let target = call;
-      const me = call.participants.find(
-        (participant) => participant.userId === user.id,
+      const me = call.participants.find((participant) =>
+        sameCallId(participant.userId, user.id),
       );
       if (me && !['accepted', 'joined'].includes(me.status)) {
         const result = await api.authenticated<CallResponse>(
           `/calls/${call.id}/accept`,
           {},
         );
+        if (!alive.current || sameCallId(endingCallIdRef.current, targetId)) {
+          return;
+        }
         target = result.call;
         currentCall.current = target;
         setCall(target);
       }
       await connectMedia(target);
     } catch (failure) {
+      if (
+        !alive.current ||
+        sameCallId(endingCallIdRef.current, targetId) ||
+        !sameCallId(currentCall.current?.id, targetId)
+      ) {
+        return;
+      }
       setError(callErrorMessage(failure, call.type));
     } finally {
-      setBusy(false);
+      if (alive.current) setBusy(false);
     }
   }
 
@@ -833,6 +923,13 @@ export function CallExperience({
       void api
         .authenticated<CallResponse>(`/calls/${call.id}`)
         .then((result) => {
+          if (
+            !sameCallId(currentCall.current?.id, call.id) ||
+            (sameCallId(endingCallIdRef.current, result.call.id) &&
+              !terminal.has(result.call.status))
+          ) {
+            return;
+          }
           currentCall.current = result.call;
           setCall(result.call);
           if (terminal.has(result.call.status)) void closeMedia();
@@ -848,7 +945,13 @@ export function CallExperience({
       void api
         .authenticated<CallResponse>(`/calls/${call.id}`)
         .then((result) => {
-          if (currentCall.current?.id !== call.id) return;
+          if (
+            !sameCallId(currentCall.current?.id, call.id) ||
+            (sameCallId(endingCallIdRef.current, result.call.id) &&
+              !terminal.has(result.call.status))
+          ) {
+            return;
+          }
           currentCall.current = result.call;
           setCall(result.call);
         })
@@ -857,13 +960,13 @@ export function CallExperience({
     return () => window.clearInterval(timer);
   }, [call?.id, call?.status]);
 
-  const myParticipant = call?.participants.find(
-    (participant) => participant.userId === user.id,
+  const myParticipant = call?.participants.find((participant) =>
+    sameCallId(participant.userId, user.id),
   );
   const incoming =
     !!call &&
     ['ringing', 'active'].includes(call.status) &&
-    call.initiatorId !== user.id &&
+    !sameCallId(call.initiatorId, user.id) &&
     !room &&
     (myParticipant
       ? myParticipant.status === 'invited'
@@ -893,16 +996,21 @@ export function CallExperience({
     isMinimized,
   });
 
+  const isTouchDevice = isLikelyMobileDevice();
+  const autoHideEnabled = shouldAutoHideCallChrome({
+    canAutoHideChrome: stageState.canAutoHideChrome,
+    isTouchDevice,
+  });
+
   const scheduleChromeHide = useCallback(() => {
     if (chromeTimerRef.current) window.clearTimeout(chromeTimerRef.current);
-    if (!stageState.canAutoHideChrome) {
-      setChromeHidden(false);
+    if (!autoHideEnabled) {
       return;
     }
     chromeTimerRef.current = window.setTimeout(() => {
       setChromeHidden(true);
     }, CHROME_IDLE_HIDE_MS);
-  }, [stageState.canAutoHideChrome]);
+  }, [autoHideEnabled]);
 
   useEffect(() => {
     if (!stageState.canAutoHideChrome) {
@@ -910,11 +1018,15 @@ export function CallExperience({
       setChromeHidden(false);
       return;
     }
+    if (!autoHideEnabled) {
+      if (chromeTimerRef.current) window.clearTimeout(chromeTimerRef.current);
+      return;
+    }
     scheduleChromeHide();
     return () => {
       if (chromeTimerRef.current) window.clearTimeout(chromeTimerRef.current);
     };
-  }, [scheduleChromeHide, stageState.canAutoHideChrome]);
+  }, [autoHideEnabled, scheduleChromeHide, stageState.canAutoHideChrome]);
 
   const revealChrome = useCallback(() => {
     setChromeHidden(false);
@@ -1011,6 +1123,7 @@ export function CallExperience({
       hasRoom={Boolean(room)}
       incoming={incoming}
       busy={busy}
+      ending={ending}
       error={error}
       reconnecting={reconnecting}
       elapsedSeconds={elapsedSeconds}
@@ -1041,15 +1154,13 @@ export function CallExperience({
       onAccept={() => void transition('accept')}
       onReject={() => void transition('reject')}
       onHangup={() => {
-        const otherJoinedCount = call.participants.filter(
-          (participant) =>
-            participant.userId !== user.id && participant.status === 'joined',
-        ).length;
-        const action =
-          call.initiatorId === user.id &&
-          (call.status === 'ringing' || otherJoinedCount < 2)
-            ? 'end'
-            : 'leave';
+        const action = resolveCallExitAction(call, user.id);
+        if (!action) {
+          currentCall.current = undefined;
+          setCall(undefined);
+          void closeMedia();
+          return;
+        }
         void transition(action);
       }}
       onRejoin={() => void rejoin()}

@@ -139,7 +139,7 @@ function AttachedTrack({
             {canSwap && onSwap && (
               <button
                 type="button"
-                className="call-pip-btn"
+                className="call-pip-btn call-pip-btn-swap"
                 onClick={onSwap}
                 aria-label="Đổi khung hình chính và phụ"
                 title="Đổi khung hình chính/phụ"
@@ -150,7 +150,7 @@ function AttachedTrack({
             {onCycleCorner && (
               <button
                 type="button"
-                className="call-pip-btn"
+                className="call-pip-btn call-pip-btn-corner"
                 onClick={onCycleCorner}
                 aria-label="Đổi góc khung hình phụ"
                 title="Đổi góc hiển thị"
@@ -161,7 +161,7 @@ function AttachedTrack({
             {onCollapsePip && (
               <button
                 type="button"
-                className="call-pip-btn"
+                className="call-pip-btn call-pip-btn-collapse"
                 onClick={onCollapsePip}
                 aria-label="Ẩn khung hình phụ"
                 title="Ẩn khung hình phụ"
@@ -197,6 +197,7 @@ export interface CallStageViewProps {
   hasRoom: boolean;
   incoming: boolean;
   busy: boolean;
+  ending: boolean;
   error: string;
   reconnecting: boolean;
   elapsedSeconds: number;
@@ -247,6 +248,7 @@ export function CallStageView({
   hasRoom,
   incoming,
   busy,
+  ending,
   error,
   reconnecting,
   elapsedSeconds,
@@ -341,7 +343,13 @@ export function CallStageView({
     >
       <section
         ref={windowRef}
-        onMouseMove={!isMinimized ? onRevealChrome : undefined}
+        onPointerMove={
+          !isMinimized
+            ? (event) => {
+                if (event.pointerType === 'mouse') onRevealChrome();
+              }
+            : undefined
+        }
         onFocusCapture={!isMinimized ? onRevealChrome : undefined}
         className={[
           'call-window',
@@ -355,7 +363,10 @@ export function CallStageView({
           .filter(Boolean)
           .join(' ')}
       >
-        <header className="call-topbar">
+        <header
+          className="call-topbar"
+          onPointerDownCapture={!isMinimized ? onRevealChrome : undefined}
+        >
           <div className="call-peer-pill">
             <span className="call-peer-avatar" aria-hidden="true">
               <Avatar peer={avatarPeer} />
@@ -627,15 +638,21 @@ export function CallStageView({
           </div>
         )}
 
-        <footer className="call-controls">
-          <div className="call-controls-dock">
+        <footer
+          className="call-controls"
+          onPointerDownCapture={!isMinimized ? onRevealChrome : undefined}
+        >
+          <div
+            className="call-controls-dock"
+            onClick={(event) => event.stopPropagation()}
+          >
             {incoming ? (
               <>
                 <div className="call-dock-item">
                   <button
                     type="button"
                     className="call-control reject"
-                    disabled={busy}
+                    disabled={ending}
                     onClick={onReject}
                     aria-label="Từ chối cuộc gọi"
                     title="Từ chối"
@@ -648,7 +665,7 @@ export function CallStageView({
                   <button
                     type="button"
                     className="call-control accept"
-                    disabled={busy}
+                    disabled={busy || ending}
                     onClick={onAccept}
                     aria-label="Nhận cuộc gọi"
                     title="Nhận cuộc gọi"
@@ -668,7 +685,7 @@ export function CallStageView({
                   <button
                     type="button"
                     className="call-control accept rejoin"
-                    disabled={busy}
+                    disabled={busy || ending}
                     onClick={onRejoin}
                   >
                     Tham gia lại
@@ -679,7 +696,7 @@ export function CallStageView({
                   <button
                     type="button"
                     className={`call-control${microphone ? '' : ' is-muted'}`}
-                    disabled={!hasRoom || busy}
+                    disabled={!hasRoom || busy || ending}
                     onClick={onToggleMicrophone}
                     aria-label={microphone ? 'Tắt mic' : 'Bật mic'}
                     title={microphone ? 'Tắt mic (M)' : 'Bật mic (M)'}
@@ -702,7 +719,7 @@ export function CallStageView({
                     <button
                       type="button"
                       className={`call-control${camera ? '' : ' is-muted'}`}
-                      disabled={!hasRoom || busy}
+                      disabled={!hasRoom || busy || ending}
                       onClick={onToggleCamera}
                       aria-label={camera ? 'Tắt camera' : 'Bật camera'}
                       title={camera ? 'Tắt camera (V)' : 'Bật camera (V)'}
@@ -729,7 +746,7 @@ export function CallStageView({
                       <button
                         type="button"
                         className="call-control"
-                        disabled={!hasRoom || busy}
+                        disabled={!hasRoom || busy || ending}
                         onClick={onSwitchCamera}
                         aria-label="Đổi camera"
                         title="Đổi camera trước/sau"
@@ -758,7 +775,7 @@ export function CallStageView({
                   <button
                     type="button"
                     className="call-control reject"
-                    disabled={busy}
+                    disabled={ending}
                     onClick={onHangup}
                     aria-label="Kết thúc cuộc gọi"
                     title="Kết thúc"

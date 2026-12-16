@@ -8,7 +8,10 @@ import {
   computeCallElapsedSeconds,
   formatCallDuration,
   nextPipCorner,
+  resolveCallExitAction,
   resolveStageVideoState,
+  sameCallId,
+  shouldAutoHideCallChrome,
 } from '../src/features/calls/call-view-model.ts';
 import { isEmbeddedInAppBrowser } from '../src/features/chat/location-helper.ts';
 
@@ -130,4 +133,168 @@ test('resolveStageVideoState handles solo preview, 1-1 swap, grid, and PiP corne
   );
   assert.equal(nextPipCorner('top-right'), 'bottom-right');
   assert.equal(nextPipCorner('top-left'), 'top-right');
+});
+
+test('sameCallId matches SQL Server uppercase and lowercase UUIDs safely', () => {
+  assert.equal(
+    sameCallId(
+      'A1B2C3D4-E5F6-4789-ABCD-0123456789AB',
+      'a1b2c3d4-e5f6-4789-abcd-0123456789ab',
+    ),
+    true,
+  );
+  assert.equal(sameCallId('user-a', 'user-b'), false);
+  assert.equal(sameCallId(null, 'user-a'), false);
+});
+
+test('resolveCallExitAction chooses valid backend action across ringing, active, group, and case-mismatched UUIDs', () => {
+  const initiatorUpper = '11111111-1111-4111-8111-111111111111'.toUpperCase();
+  const initiatorLower = initiatorUpper.toLowerCase();
+  const peerA = '22222222-2222-4222-8222-222222222222';
+  const peerB = '33333333-3333-4333-8333-333333333333';
+
+  // Ringing: initiator cancels via end, callee rejects via reject (never invalid leave)
+  assert.equal(
+    resolveCallExitAction(
+      {
+        status: 'ringing',
+        initiatorId: initiatorUpper,
+        participants: [
+          { userId: initiatorUpper, status: 'accepted' },
+          { userId: peerA, status: 'invited' },
+        ],
+      },
+      initiatorLower,
+    ),
+    'end',
+  );
+  assert.equal(
+    resolveCallExitAction(
+      {
+        status: 'ringing',
+        initiatorId: initiatorUpper,
+        participants: [
+          { userId: initiatorUpper, status: 'accepted' },
+          { userId: peerA.toUpperCase(), status: 'invited' },
+        ],
+      },
+      peerA,
+    ),
+    'reject',
+  );
+
+  // Active 1-1: initiator ends, joined callee leaves
+  assert.equal(
+    resolveCallExitAction(
+      {
+        status: 'active',
+        initiatorId: initiatorUpper,
+        participants: [
+          { userId: initiatorUpper, status: 'joined' },
+          { userId: peerA, status: 'joined' },
+        ],
+      },
+      initiatorLower,
+    ),
+    'end',
+  );
+  assert.equal(
+    resolveCallExitAction(
+      {
+        status: 'active',
+        initiatorId: initiatorUpper,
+        participants: [
+          { userId: initiatorUpper, status: 'joined' },
+          { userId: peerA, status: 'joined' },
+        ],
+      },
+      peerA,
+    ),
+    'leave',
+  );
+
+  // Active 3+ group call: joined initiator leaves so remaining 2+ keep talking
+  assert.equal(
+    resolveCallExitAction(
+      {
+        status: 'active',
+        initiatorId: initiatorUpper,
+        participants: [
+          { userId: initiatorUpper, status: 'joined' },
+          { userId: peerA, status: 'joined' },
+          { userId: peerB, status: 'joined' },
+        ],
+      },
+      initiatorLower,
+    ),
+    'leave',
+  );
+
+  // Active group call where non-initiator is still invited -> reject (not leave)
+  assert.equal(
+    resolveCallExitAction(
+      {
+        status: 'active',
+        initiatorId: initiatorUpper,
+        participants: [
+          { userId: initiatorUpper, status: 'joined' },
+          { userId: peerA, status: 'joined' },
+          { userId: peerB, status: 'invited' },
+        ],
+      },
+      peerB,
+    ),
+    'reject',
+  );
+
+  // Terminal call or already-left participant -> null (already closed)
+  assert.equal(
+    resolveCallExitAction(
+      {
+        status: 'ended',
+        initiatorId: initiatorUpper,
+        participants: [{ userId: initiatorUpper, status: 'left' }],
+      },
+      initiatorLower,
+    ),
+    null,
+  );
+  assert.equal(
+    resolveCallExitAction(
+      {
+        status: 'active',
+        initiatorId: initiatorUpper,
+        participants: [
+          { userId: initiatorUpper, status: 'joined' },
+          { userId: peerA, status: 'left' },
+        ],
+      },
+      peerA,
+    ),
+    null,
+  );
+});
+
+test('shouldAutoHideCallChrome disables idle auto-hide on touch devices while preserving desktop auto-hide', () => {
+  assert.equal(
+    shouldAutoHideCallChrome({
+      canAutoHideChrome: true,
+      isTouchDevice: true,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoHideCallChrome({
+      canAutoHideChrome: true,
+      isTouchDevice: false,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoHideCallChrome({
+      canAutoHideChrome: false,
+      isTouchDevice: false,
+    }),
+    false,
+  );
 });

@@ -33,6 +33,15 @@ test('mobile workspace shell syncs fixed viewport height and resets positive vis
     }),
     { mode: 'fixed', heightPx: 468, resetWindowScroll: false },
   );
+  assert.deepEqual(
+    resolveWorkspaceViewportAction({
+      isWorkspaceShell: true,
+      innerWidth: 390,
+      visualHeight: 740,
+      offsetTop: -18,
+    }),
+    { mode: 'fixed', heightPx: 740, resetWindowScroll: true },
+  );
 });
 
 test('desktop viewports clear mobile --app-h override even inside workspace shell', () => {

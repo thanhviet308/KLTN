@@ -3334,6 +3334,35 @@
     -webkit-text-size-adjust: 100%;
   }
 
+  html.workspace-mobile-lock,
+  html.workspace-mobile-lock body,
+  html:has(.home-shell),
+  body:has(.home-shell) {
+    height: var(--app-h, 100dvh);
+    max-height: var(--app-h, 100dvh);
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .home-shell {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    height: var(--app-h, 100dvh);
+    max-height: var(--app-h, 100dvh);
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .home-shell .home-main,
+  .home-shell .thread-sidebar,
+  .home-shell .message-timeline {
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
   input:not([type='checkbox']):not([type='radio']):not([type='range']),
   textarea,
   select,

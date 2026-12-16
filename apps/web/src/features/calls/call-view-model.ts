@@ -8,6 +8,72 @@ export const PIP_CORNERS = [
 export type PipCorner = (typeof PIP_CORNERS)[number];
 export type VideoFitMode = 'contain' | 'cover';
 export type StageLayout = 'audio' | 'solo-preview' | 'one-to-one' | 'grid';
+export type CallExitAction = 'end' | 'leave' | 'reject';
+
+const TERMINAL_CALL_STATUSES = new Set([
+  'ended',
+  'rejected',
+  'missed',
+  'cancelled',
+]);
+
+const TERMINAL_PARTICIPANT_STATUSES = new Set([
+  'left',
+  'rejected',
+  'cancelled',
+  'missed',
+]);
+
+export function sameCallId(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  if (!a || !b) return false;
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+export function resolveCallExitAction(
+  call: {
+    status: string;
+    initiatorId: string;
+    participants: { userId: string; status: string }[];
+  },
+  userId: string,
+): CallExitAction | null {
+  if (TERMINAL_CALL_STATUSES.has(call.status)) return null;
+  const isInitiator = sameCallId(call.initiatorId, userId);
+  const me = call.participants.find((participant) =>
+    sameCallId(participant.userId, userId),
+  );
+  if (me && TERMINAL_PARTICIPANT_STATUSES.has(me.status)) {
+    return null;
+  }
+  if (call.status === 'ringing') {
+    return isInitiator ? 'end' : 'reject';
+  }
+  const otherJoinedCount = call.participants.filter(
+    (participant) =>
+      !sameCallId(participant.userId, userId) &&
+      participant.status === 'joined',
+  ).length;
+  if (isInitiator) {
+    if (me?.status === 'joined' && otherJoinedCount >= 2) {
+      return 'leave';
+    }
+    return 'end';
+  }
+  if (me && (me.status === 'invited' || me.status === 'accepted')) {
+    return 'reject';
+  }
+  return 'leave';
+}
+
+export function shouldAutoHideCallChrome(input: {
+  canAutoHideChrome: boolean;
+  isTouchDevice: boolean;
+}): boolean {
+  return input.canAutoHideChrome && !input.isTouchDevice;
+}
 
 export function nextPipCorner(current: PipCorner): PipCorner {
   const index = PIP_CORNERS.indexOf(current);

@@ -19,6 +19,6 @@ export function resolveWorkspaceViewportAction({
   return {
     mode: 'fixed',
     heightPx: Math.round(visualHeight),
-    resetWindowScroll: offsetTop > 1,
+    resetWindowScroll: Math.abs(offsetTop) > 1,
   };
 }
