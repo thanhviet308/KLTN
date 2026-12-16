@@ -129,7 +129,7 @@ export async function putR2Object(
     method: 'PUT',
     headers,
     body: new Uint8Array(body),
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(60000),
   });
   if (!response.ok) {
     throw new Error(`R2 PUT ${objectKey} failed with HTTP ${response.status}`);
@@ -145,7 +145,7 @@ export async function getR2Object(
   const response = await fetch(url, {
     method: 'GET',
     headers,
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(60000),
   });
   if (response.status === 404) return null;
   if (!response.ok) {

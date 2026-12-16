@@ -46,8 +46,14 @@ function toIso(value: Date | string | null | undefined): string | null {
 }
 
 export const PENDING_ORDER_TTL_MINUTES = 15;
+export const PENDING_ORDER_GRACE_MINUTES = 5;
+export const PENDING_ORDER_CLEANUP_MINUTES =
+  PENDING_ORDER_TTL_MINUTES + PENDING_ORDER_GRACE_MINUTES;
 export const ORDER_RATE_LIMIT_PER_MINUTE = 5;
+export const PREVIEW_RATE_LIMIT_PER_HOUR = 15;
 const ORDER_RATE_WINDOW_MS = 60_000;
+const PREVIEW_RATE_WINDOW_MS = 60 * 60_000;
+const MAX_RATE_LIMIT_ENTRIES = 10_000;
 const CLEANUP_INTERVAL_MS = 2 * 60_000;
 
 export async function cleanupExpiredPendingOrders(db: {
@@ -58,7 +64,7 @@ export async function cleanupExpiredPendingOrders(db: {
     `DELETE FROM business_orders
      WHERE transaction_id IS NULL
        AND created_at <= DATEADD(minute, -@0, SYSUTCDATETIME())`,
-    [PENDING_ORDER_TTL_MINUTES],
+    [PENDING_ORDER_CLEANUP_MINUTES],
   );
 }
 
@@ -66,6 +72,7 @@ export async function cleanupExpiredPendingOrders(db: {
 export class BusinessService implements OnModuleInit, OnModuleDestroy {
   private cleanupTimer?: ReturnType<typeof setInterval>;
   private readonly orderAttempts = new Map<string, number[]>();
+  private readonly previewAttempts = new Map<string, number[]>();
 
   constructor(
     @Inject(DataSource) private readonly db: DataSource,
@@ -90,8 +97,29 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
     if (this.cleanupTimer) clearInterval(this.cleanupTimer);
   }
 
+  private pruneRateLimitMap(
+    map: Map<string, number[]>,
+    windowMs: number,
+    now: number,
+  ) {
+    if (map.size < MAX_RATE_LIMIT_ENTRIES) return;
+    for (const [entryKey, list] of map) {
+      const active = list.filter((ts) => now - ts < windowMs);
+      if (active.length) map.set(entryKey, active);
+      else map.delete(entryKey);
+    }
+    while (map.size >= MAX_RATE_LIMIT_ENTRIES) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey === undefined) break;
+      map.delete(oldestKey);
+    }
+  }
+
   private checkOrderRateLimit(userId: string, now = Date.now()) {
     const key = userId.toLowerCase();
+    if (!this.orderAttempts.has(key)) {
+      this.pruneRateLimitMap(this.orderAttempts, ORDER_RATE_WINDOW_MS, now);
+    }
     const recent = (this.orderAttempts.get(key) ?? []).filter(
       (ts) => now - ts < ORDER_RATE_WINDOW_MS,
     );
@@ -108,6 +136,29 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
     }
     recent.push(now);
     this.orderAttempts.set(key, recent);
+  }
+
+  private checkPreviewRateLimit(userId: string, now = Date.now()) {
+    const key = userId.toLowerCase();
+    if (!this.previewAttempts.has(key)) {
+      this.pruneRateLimitMap(this.previewAttempts, PREVIEW_RATE_WINDOW_MS, now);
+    }
+    const recent = (this.previewAttempts.get(key) ?? []).filter(
+      (ts) => now - ts < PREVIEW_RATE_WINDOW_MS,
+    );
+    if (recent.length >= PREVIEW_RATE_LIMIT_PER_HOUR) {
+      this.previewAttempts.set(key, recent);
+      throw new HttpException(
+        {
+          code: 'AI_QUOTA_EXCEEDED',
+          message:
+            'Bạn đã thử nghiệm Lễ tân AI quá nhiều lần trong giờ qua. Vui lòng thử lại sau ít phút.',
+        },
+        429,
+      );
+    }
+    recent.push(now);
+    this.previewAttempts.set(key, recent);
   }
 
   async status(user: User, order?: string) {
@@ -203,6 +254,7 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
         'Vui lòng nhập câu hỏi giả định của khách hàng (1–500 ký tự).',
       );
     }
+    this.checkPreviewRateLimit(user.id);
     const knowledgeBase =
       typeof body.knowledgeBase === 'string'
         ? body.knowledgeBase.trim().slice(0, 3000)

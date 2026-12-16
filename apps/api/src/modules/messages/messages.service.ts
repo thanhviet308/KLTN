@@ -335,11 +335,60 @@ export class MessagesService {
     const spamPrediction =
       type === 'text' && body ? await this.spamDetection.predict(body) : null;
     const result = await this.db.transaction(async (manager) => {
+      // Acquire transaction-scoped application locks BEFORE any row locks so
+      // send(), forward(), and MessageRequestsService follow one consistent
+      // lock order and cannot AB-BA deadlock.
+      // Key scope is sender across conversations, matching messages_client_id.
+      await manager.query(
+        "EXEC sp_getapplock @Resource = @0, @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
+        [`message:${actorId}:${input.clientMessageId}`],
+      );
+      if (media)
+        await manager.query(
+          "EXEC sp_getapplock @Resource = @0, @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
+          [`media-quota:${actorId}`],
+        );
+      if (typeof manager.query === 'function') {
+        const pairRows: {
+          directUserLowId: string | null;
+          directUserHighId: string | null;
+        }[] = await manager.query(
+          `SELECT direct_user_low_id AS "directUserLowId", direct_user_high_id AS "directUserHighId"
+           FROM conversations
+           WHERE id = @0 AND type = 'direct' AND deleted_at IS NULL`,
+          [conversationId],
+        );
+        const pair = pairRows[0];
+        if (pair?.directUserLowId && pair?.directUserHighId) {
+          const [low, high] = [
+            pair.directUserLowId.toLowerCase(),
+            pair.directUserHighId.toLowerCase(),
+          ].sort();
+          await manager.query(
+            "EXEC sp_getapplock @Resource = @0, @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
+            [`conversation:direct:${low}:${high}`],
+          );
+          await manager.query(
+            "EXEC sp_getapplock @Resource = @0, @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
+            [`message-request:${low}:${high}`],
+          );
+        }
+      }
+      let conversation: Conversation | undefined;
       if (source) {
         for (const id of [
           ...new Set([source.conversationId, conversationId]),
-        ].sort())
-          await this.conversations.requireAccess(manager, id, actorId, true);
+        ].sort()) {
+          const access = await this.conversations.requireAccess(
+            manager,
+            id,
+            actorId,
+            true,
+          );
+          if (id.toLowerCase() === conversationId.toLowerCase()) {
+            conversation = access.conversation;
+          }
+        }
         const original = await this.findVisible(
           manager,
           actorId,
@@ -356,22 +405,14 @@ export class MessagesService {
             'Source changed; retry forwarding',
           );
       }
-      // Key scope is sender across conversations, matching messages_client_id.
-      await manager.query(
-        "EXEC sp_getapplock @Resource = @0, @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
-        [`message:${actorId}:${input.clientMessageId}`],
-      );
-      if (media)
-        await manager.query(
-          "EXEC sp_getapplock @Resource = @0, @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
-          [`media-quota:${actorId}`],
-        );
-      const { conversation } = await this.conversations.requireAccess(
-        manager,
-        conversationId,
-        actorId,
-        true,
-      );
+      conversation ??= (
+        await this.conversations.requireAccess(
+          manager,
+          conversationId,
+          actorId,
+          true,
+        )
+      ).conversation;
       const messages = manager.getRepository(Message);
       if (input.mentions?.length) {
         if (conversation.type !== 'group' || type !== 'text')
@@ -420,9 +461,9 @@ export class MessagesService {
           message: this.view(visible),
           created: false,
           directPeerId: undefined as string | undefined,
+          targetUserIds: undefined as string[] | undefined,
           requestSync: undefined as
-            | { peerId: string; kind: 'accepted' | 'request_updated' }
-            | undefined,
+            { peerId: string; kind: 'request_updated' } | undefined,
         };
       }
       const users = manager.getRepository(User).createQueryBuilder('user');
@@ -444,8 +485,7 @@ export class MessagesService {
           'MESSAGE_SEND_FORBIDDEN',
           'Account is unavailable for messaging',
         );
-      let requestSync:
-        { peerId: string; kind: 'accepted' | 'request_updated' } | undefined;
+      let requestSync: { peerId: string; kind: 'request_updated' } | undefined;
       let directPeerId: string | undefined;
       let directAutoReplyEligible = false;
       if (conversation.type === 'direct') {
@@ -507,7 +547,7 @@ export class MessagesService {
               existingReq.status = 'accepted';
               existingReq.respondedAt = new Date();
               await reqRepo.save(existingReq);
-              requestSync = { peerId, kind: 'accepted' };
+              requestSync = { peerId, kind: 'request_updated' };
               directAutoReplyEligible = true;
             } else {
               existingReq.body = previewText;
@@ -655,11 +695,18 @@ export class MessagesService {
       await manager
         .getRepository(Conversation)
         .update(conversationId, { lastMessageSequence: sequence.toString() });
+      const targetUserIds =
+        conversation.type === 'direct' &&
+        conversation.directUserLowId &&
+        conversation.directUserHighId
+          ? [conversation.directUserLowId, conversation.directUserHighId]
+          : undefined;
       return {
         message: this.view(message),
         created: true,
         directPeerId,
         directAutoReplyEligible,
+        targetUserIds,
         requestSync,
       };
     });
@@ -668,6 +715,9 @@ export class MessagesService {
         name: 'message:created',
         conversationId,
         messageId: result.message.id,
+        ...(result.targetUserIds
+          ? { targetUserIds: result.targetUserIds }
+          : {}),
         payload: result.message,
       });
       if (result.requestSync) {
@@ -682,12 +732,12 @@ export class MessagesService {
         result.directAutoReplyEligible &&
         !result.message.content?.autoReply
       ) {
-        await this.trySendBusinessAutoReply(
+        void this.trySendBusinessAutoReply(
           conversationId,
           actorId,
           result.directPeerId,
           type === 'text' ? (body ?? '') : '',
-        );
+        ).catch(() => undefined);
       }
     }
     return { message: result.message };
@@ -819,6 +869,7 @@ export class MessagesService {
           name: 'message:created',
           conversationId,
           messageId: autoMessage.id,
+          targetUserIds: [senderId, recipientId],
           payload: autoMessage,
         });
       }
@@ -872,12 +923,20 @@ export class MessagesService {
   ) {
     return this.db.transaction(async (manager) => {
       await this.conversations.requireAccess(manager, conversationId, actorId);
-      if (typingActorId)
-        await this.conversations.requireAccess(
-          manager,
-          conversationId,
-          typingActorId,
-        );
+      if (typingActorId) {
+        try {
+          await this.conversations.requireAccess(
+            manager,
+            conversationId,
+            typingActorId,
+          );
+        } catch (error) {
+          if (error instanceof HttpException && error.getStatus() === 404) {
+            return;
+          }
+          throw error;
+        }
+      }
       if (messageId)
         await this.findVisible(
           manager,
@@ -916,7 +975,7 @@ export class MessagesService {
     this.rateLimit.take(actorId, 'send');
     const spamPrediction = await this.spamDetection.predict(input.body);
     const result = await this.db.transaction(async (manager) => {
-      await this.conversations.requireAccess(
+      const { conversation } = await this.conversations.requireAccess(
         manager,
         conversationId,
         actorId,
@@ -961,10 +1020,68 @@ export class MessagesService {
           'MESSAGE_EDIT_CONFLICT',
           'Message changed; fetch its current state before editing',
         );
+      let effectiveSpam = spamPrediction;
+      if (
+        !effectiveSpam?.label &&
+        conversation.type === 'direct' &&
+        conversation.directUserLowId &&
+        conversation.directUserHighId
+      ) {
+        const friendship = await manager.getRepository(Friendship).findOne({
+          where: {
+            pairLowId: conversation.directUserLowId,
+            pairHighId: conversation.directUserHighId,
+            status: 'accepted',
+          },
+          lock: { mode: 'pessimistic_read' },
+        });
+        const acceptedRequest = friendship
+          ? null
+          : await manager.getRepository(MessageRequest).findOne({
+              where: {
+                pairLowId: conversation.directUserLowId,
+                pairHighId: conversation.directUserHighId,
+                status: 'accepted',
+              },
+              lock: { mode: 'pessimistic_read' },
+            });
+        if (!friendship && !acceptedRequest) {
+          const strangerCheck = analyzeMessageScamRisk(input.body, null, {
+            isStrangerRequest: true,
+          });
+          if (strangerCheck.suspicious) {
+            effectiveSpam = {
+              label: true,
+              score: strangerCheck.score,
+              model: strangerCheck.model,
+              severity: strangerCheck.severity,
+              category: strangerCheck.category,
+              categoryLabel: strangerCheck.categoryLabel,
+              reasons: strangerCheck.reasons,
+              safetyTip: strangerCheck.safetyTip,
+            };
+          }
+        }
+      }
+      const nextContent: NonNullable<Message['content']> = {
+        ...(message.content ?? {}),
+      };
+      delete nextContent.scamShield;
+      if (effectiveSpam?.label && effectiveSpam.reasons?.length) {
+        nextContent.scamShield = {
+          severity: effectiveSpam.severity,
+          category: effectiveSpam.category,
+          categoryLabel: effectiveSpam.categoryLabel,
+          reasons: effectiveSpam.reasons,
+          safetyTip: effectiveSpam.safetyTip,
+        };
+      }
       message.editedBody = input.body;
-      message.spamLabel = spamPrediction?.label ?? null;
-      message.spamScore = spamPrediction?.score ?? null;
-      message.spamModel = spamPrediction?.model ?? null;
+      message.content =
+        Object.keys(nextContent).length > 0 ? nextContent : null;
+      message.spamLabel = effectiveSpam?.label ?? null;
+      message.spamScore = effectiveSpam?.score ?? null;
+      message.spamModel = effectiveSpam?.model ?? null;
       message.editedAt = new Date(
         Math.max(
           Date.now(),

@@ -25,6 +25,11 @@ import {
   printReportsListReport,
   type AdminDashboardBreakdown,
 } from '../admin/admin-export';
+import {
+  AdminPeriodBar,
+  resolveCalendarPeriodRange,
+  type AdminCalendarPeriod,
+} from '../admin/AdminPeriodBar';
 import { reportError } from './ReportDialog';
 
 interface HydratedReportUser {
@@ -517,6 +522,8 @@ function ReportReview({
       const res = await api.authenticated<{ aiTriage: ReportAiTriage }>(
         `/admin/reports/${row.id}/ai-analyze`,
         {},
+        'POST',
+        45_000,
       );
       setLocalTriage(res.aiTriage);
       onTriageUpdated?.(row.id, res.aiTriage);
@@ -1057,6 +1064,21 @@ function ReportReview({
   );
 }
 
+interface ReportQueueSummary {
+  total: number;
+  open: number;
+  reviewing: number;
+  resolved: number;
+  dismissed: number;
+  byTarget?: {
+    user?: number;
+    message?: number;
+    attachment?: number;
+    call?: number;
+    conversation?: number;
+  };
+}
+
 export function ReportQueue({
   user,
   refreshSeq,
@@ -1073,6 +1095,9 @@ export function ReportQueue({
   onAuditChanged?: () => void;
 }) {
   const [items, setItems] = useState<Report[]>([]);
+  const [periodSummary, setPeriodSummary] = useState<ReportQueueSummary | null>(
+    null,
+  );
   const [cursor, setCursor] = useState<string | null>(null);
   const [pending, setPending] = useState(0);
   const [statusFilter, setStatusFilter] = useState<'' | Report['status']>('');
@@ -1081,6 +1106,9 @@ export function ReportQueue({
     'ai_priority',
   );
   const [searchTerm, setSearchTerm] = useState('');
+  const [periodPreset, setPeriodPreset] = useState<AdminCalendarPeriod>('all');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useTransientNotice();
@@ -1088,6 +1116,8 @@ export function ReportQueue({
   const requestSeq = useRef(0);
   const itemsCountRef = useRef(0);
   itemsCountRef.current = items.length;
+  const onCountRef = useRef(onCount);
+  onCountRef.current = onCount;
 
   const load = useCallback(
     async (
@@ -1095,8 +1125,15 @@ export function ReportQueue({
       status = statusFilter,
       targetType = targetFilter,
       silent = false,
+      nextPeriod = periodPreset,
+      nextFrom = customFrom,
+      nextTo = customTo,
     ) => {
       if (!user) return;
+      if (nextPeriod === 'custom' && nextFrom && nextTo && nextFrom > nextTo) {
+        setError('Ngày bắt đầu không được lớn hơn ngày kết thúc.');
+        return;
+      }
       const req = ++requestSeq.current;
       if (!silent) {
         setLoading(true);
@@ -1107,10 +1144,14 @@ export function ReportQueue({
         if (next) params.set('cursor', next);
         if (status) params.set('status', status);
         if (targetType) params.set('targetType', targetType);
+        const range = resolveCalendarPeriodRange(nextPeriod, nextFrom, nextTo);
+        if (range.from) params.set('from', range.from);
+        if (range.to) params.set('to', range.to);
         const page = await api.authenticated<{
           items: Report[];
           nextCursor: string | null;
           pendingCount: number;
+          summary?: ReportQueueSummary;
         }>(`/admin/reports?${params.toString()}`);
         if (!alive.current || req !== requestSeq.current) return;
         setItems((previous) => {
@@ -1133,11 +1174,14 @@ export function ReportQueue({
           }
           return page.items;
         });
+        if (!next || page.summary) {
+          setPeriodSummary(page.summary ?? null);
+        }
         if (!silent || next || itemsCountRef.current <= page.items.length) {
           setCursor(page.nextCursor);
         }
         setPending(page.pendingCount);
-        onCount(page.pendingCount);
+        onCountRef.current(page.pendingCount);
         if (silent) setError('');
       } catch (cause) {
         if (alive.current && req === requestSeq.current && !silent) {
@@ -1149,7 +1193,7 @@ export function ReportQueue({
         }
       }
     },
-    [user, onCount, statusFilter, targetFilter],
+    [user, statusFilter, targetFilter, periodPreset, customFrom, customTo],
   );
 
   const silentLoadRef = useRef<() => Promise<void>>(async () => {});
@@ -1158,11 +1202,11 @@ export function ReportQueue({
 
   useEffect(() => {
     alive.current = true;
-    void load(undefined, statusFilter, targetFilter);
+    void load();
     return () => {
       alive.current = false;
     };
-  }, [load, statusFilter, targetFilter]);
+  }, [load]);
 
   useEffect(() => {
     if (!refreshSeq) return;
@@ -1200,18 +1244,38 @@ export function ReportQueue({
     });
   }, [items, searchTerm, sortMode]);
 
-  const totalReports = reportStats?.total ?? items.length;
-  const openCount =
-    reportStats?.open ?? items.filter((r) => r.status === 'open').length;
-  const reviewingCount =
-    reportStats?.reviewing ??
-    items.filter((r) => r.status === 'reviewing').length;
-  const resolvedCount =
-    reportStats?.resolved ??
-    items.filter((r) => r.status === 'resolved').length;
-  const dismissedCount =
-    reportStats?.dismissed ??
-    items.filter((r) => r.status === 'dismissed').length;
+  const activePeriod = resolveCalendarPeriodRange(
+    periodPreset,
+    customFrom,
+    customTo,
+  );
+  const hasPeriodFilter = Boolean(activePeriod.from || activePeriod.to);
+  const totalReports = hasPeriodFilter
+    ? (periodSummary?.total ?? items.length)
+    : (reportStats?.total ?? periodSummary?.total ?? items.length);
+  const openCount = hasPeriodFilter
+    ? (periodSummary?.open ?? items.filter((r) => r.status === 'open').length)
+    : (reportStats?.open ??
+      periodSummary?.open ??
+      items.filter((r) => r.status === 'open').length);
+  const reviewingCount = hasPeriodFilter
+    ? (periodSummary?.reviewing ??
+      items.filter((r) => r.status === 'reviewing').length)
+    : (reportStats?.reviewing ??
+      periodSummary?.reviewing ??
+      items.filter((r) => r.status === 'reviewing').length);
+  const resolvedCount = hasPeriodFilter
+    ? (periodSummary?.resolved ??
+      items.filter((r) => r.status === 'resolved').length)
+    : (reportStats?.resolved ??
+      periodSummary?.resolved ??
+      items.filter((r) => r.status === 'resolved').length);
+  const dismissedCount = hasPeriodFilter
+    ? (periodSummary?.dismissed ??
+      items.filter((r) => r.status === 'dismissed').length)
+    : (reportStats?.dismissed ??
+      periodSummary?.dismissed ??
+      items.filter((r) => r.status === 'dismissed').length);
   const pendingTotal = openCount + reviewingCount;
   const handledTotal = resolvedCount + dismissedCount;
   const resolutionRate =
@@ -1224,21 +1288,56 @@ export function ReportQueue({
 
   return (
     <>
+      <AdminPeriodBar
+        ariaLabel="Lọc kỳ thống kê báo cáo vi phạm"
+        preset={periodPreset}
+        customFrom={customFrom}
+        customTo={customTo}
+        onChange={(nextPreset, nextFrom, nextTo) => {
+          setPeriodPreset(nextPreset);
+          setCustomFrom(nextFrom);
+          setCustomTo(nextTo);
+        }}
+      />
       <div className="admin-metrics" aria-label="Thống kê báo cáo vi phạm">
         <article className="admin-metric">
           <div>
-            <span>Tổng báo cáo</span>
+            <span>
+              {hasPeriodFilter
+                ? `Báo cáo · ${activePeriod.label}`
+                : 'Tổng báo cáo'}
+            </span>
             <span className="admin-metric-icon peach">
               <Flag size={19} aria-hidden="true" />
             </span>
           </div>
           <strong>{totalReports.toLocaleString('vi-VN')}</strong>
           <p>
-            <span className="admin-neutral">Toàn hệ thống</span>{' '}
+            <span className="admin-neutral">
+              {hasPeriodFilter ? activePeriod.label : 'Toàn hệ thống'}
+            </span>{' '}
             <span>
-              Tin: {reportStats?.byTarget.message ?? 0} · User:{' '}
-              {reportStats?.byTarget.user ?? 0} · Ảnh:{' '}
-              {reportStats?.byTarget.attachment ?? 0}
+              Tin:{' '}
+              {hasPeriodFilter
+                ? (periodSummary?.byTarget?.message ??
+                  items.filter((r) => r.targetType === 'message').length)
+                : (reportStats?.byTarget.message ??
+                  periodSummary?.byTarget?.message ??
+                  0)}{' '}
+              · User:{' '}
+              {hasPeriodFilter
+                ? (periodSummary?.byTarget?.user ??
+                  items.filter((r) => r.targetType === 'user').length)
+                : (reportStats?.byTarget.user ??
+                  periodSummary?.byTarget?.user ??
+                  0)}{' '}
+              · Ảnh:{' '}
+              {hasPeriodFilter
+                ? (periodSummary?.byTarget?.attachment ??
+                  items.filter((r) => r.targetType === 'attachment').length)
+                : (reportStats?.byTarget.attachment ??
+                  periodSummary?.byTarget?.attachment ??
+                  0)}
             </span>
           </p>
         </article>
@@ -1334,6 +1433,9 @@ export function ReportQueue({
               disabled={!filteredItems.length}
               onClick={() => {
                 const scopeParts: string[] = [];
+                if (hasPeriodFilter) {
+                  scopeParts.push(`Kỳ: ${activePeriod.label}`);
+                }
                 if (statusFilter) {
                   scopeParts.push(
                     `Trạng thái: ${statusTabs.find((t) => t.value === statusFilter)?.label ?? statusFilter}`,

@@ -15,6 +15,7 @@ import { User } from '../database/entities/user.entity';
 import { Friendship } from '../database/entities/friendship.entity';
 import { Call } from '../database/entities/call.entity';
 import { CallParticipant } from '../database/entities/call-participant.entity';
+import { parseWebOrigins } from '../../config/environment';
 import type { Environment } from '../../config/environment';
 import { Public } from '../auth/auth.decorators';
 import { AuthService } from '../auth/auth.service';
@@ -136,6 +137,7 @@ export class ChatGateway
         });
     });
     this.events.listen((event) => {
+      this.cleanupCallPeers(event);
       if (this.queue.length >= 1000) {
         this.logger.warn({ code: 'REALTIME_QUEUE_FULL' });
         // No private payload: clients must resync their authorized conversations.
@@ -156,11 +158,17 @@ export class ChatGateway
 
   private async connect(socket: Socket) {
     const { origin } = socket.handshake.headers;
+    const allowedWebOrigins = parseWebOrigins(
+      this.config.get('WEB_ORIGIN', { infer: true }) ?? '',
+    );
+    const nativeOrigin = this.config.get('REALTIME_NATIVE_ORIGIN', {
+      infer: true,
+    });
     // React Native defaults Origin to the HTTP(S) origin of the WebSocket URL.
     if (
       origin !== undefined &&
-      origin !== this.config.get('WEB_ORIGIN', { infer: true }) &&
-      origin !== this.config.get('REALTIME_NATIVE_ORIGIN', { infer: true })
+      !allowedWebOrigins.includes(origin) &&
+      origin !== nativeOrigin
     )
       reject(403, 'ORIGIN_FORBIDDEN', 'Origin is not allowed');
     if (Object.keys(socket.handshake.query).some((key) => /token/i.test(key)))
@@ -277,13 +285,15 @@ export class ChatGateway
     if (!peerSockets.size) return;
     const peerKeysJson = JSON.stringify([...peerSockets.keys()]);
     const rows: { friend_id: string }[] | undefined = await this.db.query(
-      `SELECT recipient_id AS friend_id
-       FROM friendships
-       WHERE requester_id = @0 AND status = 'accepted' AND recipient_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@1))
+      `SELECT f.recipient_id AS friend_id
+       FROM friendships f
+       JOIN users u ON u.id = f.recipient_id AND u.status = 'active'
+       WHERE f.requester_id = @0 AND f.status = 'accepted' AND f.recipient_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@1))
        UNION ALL
-       SELECT requester_id AS friend_id
-       FROM friendships
-       WHERE recipient_id = @0 AND status = 'accepted' AND requester_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@1))`,
+       SELECT f.requester_id AS friend_id
+       FROM friendships f
+       JOIN users u ON u.id = f.requester_id AND u.status = 'active'
+       WHERE f.recipient_id = @0 AND f.status = 'accepted' AND f.requester_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@1))`,
       [userId, peerKeysJson],
     );
     if (this.closing || this.isUserOnline(userId) !== online) return;
@@ -435,34 +445,53 @@ export class ChatGateway
               this.server.sockets.get(id)?.connected &&
               connection.expiresAt > Date.now(),
           )
-          .map(([, connection]) => connection.userId),
+          .map(([, connection]) => connection.userId.toLowerCase()),
       );
+      const userLower = userId.toLowerCase();
       const ids = friends.map((friend) =>
-        friend.requesterId === userId ? friend.recipientId : friend.requesterId,
+        friend.requesterId.toLowerCase() === userLower
+          ? friend.recipientId
+          : friend.requesterId,
       );
-      const users = ids.length
-        ? await this.db.getRepository(User).find({
-            where: { id: In(ids) },
-            select: { id: true, lastActiveAt: true },
-          })
-        : [];
-      const lastActive = new Map(
-        users.map((user) => [user.id, user.lastActiveAt]),
-      );
+      const users: Pick<User, 'id' | 'status' | 'lastActiveAt'>[] = [];
+      const userRepo = this.db.getRepository(User);
+      // Chunk IN(...) queries below SQL Server's 2,100 parameter limit (Error 8003).
+      for (let i = 0; i < ids.length; i += 500) {
+        const chunk = ids.slice(i, i + 500);
+        const batch = await userRepo.find({
+          where: { id: In(chunk) },
+          select: { id: true, status: true, lastActiveAt: true },
+        });
+        users.push(...batch);
+      }
+      const inactiveIds = new Set<string>();
+      const lastActive = new Map<string, Date | null>();
+      for (const user of users) {
+        const key = user.id.toLowerCase();
+        if (user.status !== undefined && user.status !== 'active') {
+          inactiveIds.add(key);
+          continue;
+        }
+        lastActive.set(key, user.lastActiveAt);
+      }
       return Object.fromEntries(
-        friends.map((friend) => {
-          const peerId =
-            friend.requesterId === userId
+        friends
+          .map((friend) =>
+            friend.requesterId.toLowerCase() === userLower
               ? friend.recipientId
-              : friend.requesterId;
-          return [
-            peerId,
-            {
-              online: online.has(peerId),
-              lastActiveAt: lastActive.get(peerId)?.toISOString() ?? null,
-            },
-          ];
-        }),
+              : friend.requesterId,
+          )
+          .filter((peerId) => !inactiveIds.has(peerId.toLowerCase()))
+          .map((peerId) => {
+            const peerKey = peerId.toLowerCase();
+            return [
+              peerId,
+              {
+                online: online.has(peerKey),
+                lastActiveAt: lastActive.get(peerKey)?.toISOString() ?? null,
+              },
+            ];
+          }),
       );
     });
   }
@@ -582,6 +611,7 @@ export class ChatGateway
         reject(429, 'RATE_LIMITED', 'Too many WebRTC signaling requests');
       connection.signalPending++;
       acquired = true;
+      const principal = await this.auth.authenticate(connection.token);
       if (!payload || typeof payload !== 'object' || Array.isArray(payload))
         reject(400, 'INVALID_PAYLOAD', 'Payload must be an object');
       const input = plainToInstance(dto, payload);
@@ -594,7 +624,7 @@ export class ChatGateway
         reject(400, 'INVALID_PAYLOAD', 'Payload validation failed');
       return {
         ok: true as const,
-        data: await action(connection.userId, input, connection),
+        data: await action(principal.user.id, input, connection),
       };
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 401)
@@ -643,6 +673,45 @@ export class ChatGateway
     }
   }
 
+  private cleanupCallPeers(event: ChatEvent) {
+    if (event.name !== 'call:updated') return;
+    const payload = event.payload as
+      | {
+          call?: {
+            id?: unknown;
+            status?: unknown;
+            participants?: Array<{ userId?: unknown; status?: unknown }>;
+          };
+        }
+      | null
+      | undefined;
+    const call = payload?.call;
+    if (
+      !call ||
+      typeof call.id !== 'string' ||
+      typeof call.status !== 'string'
+    ) {
+      return;
+    }
+    const callId = call.id.toLowerCase();
+    if (['ended', 'cancelled', 'rejected', 'missed'].includes(call.status)) {
+      this.callPeers.delete(callId);
+      return;
+    }
+    const room = this.callPeers.get(callId);
+    if (!room || !Array.isArray(call.participants)) return;
+    for (const participant of call.participants) {
+      if (
+        typeof participant?.userId === 'string' &&
+        typeof participant.status === 'string' &&
+        ['left', 'rejected', 'cancelled', 'missed'].includes(participant.status)
+      ) {
+        const peer = room.get(participant.userId.toLowerCase());
+        if (peer) this.leaveWebRtcCall(callId, peer.socketId);
+      }
+    }
+  }
+
   @SubscribeMessage('webrtc:join')
   webrtcJoin(socket: Socket, payload: unknown) {
     return this.runSignal(
@@ -650,7 +719,6 @@ export class ChatGateway
       payload,
       WebRtcJoinSocketDto,
       async (rawUserId, input, connection) => {
-        await this.auth.authenticate(connection.token);
         const userId = rawUserId.toLowerCase();
         const callId = input.callId.toLowerCase();
         const call = await this.db.getRepository(Call).findOne({
@@ -796,26 +864,55 @@ export class ChatGateway
       let event: ChatEvent | undefined;
       while (!this.closing && (event = this.queue.shift())) {
         const current = event;
+        this.cleanupCallPeers(current);
+        const normalizedConversationId = current.conversationId.toLowerCase();
         const targets = current.targetUserIds
           ? new Set(current.targetUserIds.map((item) => item.toLowerCase()))
           : undefined;
         // Inbox notifications must also reach members who have not loaded or
-        // subscribed to this conversation yet. authorizedEvent below still
-        // checks each recipient's membership and message visibility.
+        // subscribed to this conversation yet. Look up active members once so
+        // delivery scales with conversation size instead of all online sockets.
         const inboxEvent = current.name === 'message:created';
-        const ids = targets
-          ? [...this.connections]
-              .filter(([, connection]) =>
-                targets.has(connection.userId.toLowerCase()),
-              )
-              .map(([id]) => id)
-          : inboxEvent
-            ? [...this.connections.keys()]
-            : [
-                ...(this.server.adapter.rooms.get(
-                  `conversation:${current.conversationId.toLowerCase()}`,
-                ) ?? []),
-              ];
+        let ids: string[];
+        if (targets) {
+          ids = [...this.connections]
+            .filter(([, connection]) =>
+              targets.has(connection.userId.toLowerCase()),
+            )
+            .map(([id]) => id);
+        } else if (inboxEvent) {
+          if (!this.connections.size) {
+            ids = [];
+          } else if (typeof this.db?.query === 'function') {
+            try {
+              const memberRows = await this.db.query<{ userId: string }[]>(
+                `SELECT user_id AS "userId"
+                 FROM conversation_member_periods
+                 WHERE conversation_id = @0 AND left_at IS NULL`,
+                [normalizedConversationId],
+              );
+              const memberIds = new Set(
+                (memberRows ?? []).map((row) => row.userId.toLowerCase()),
+              );
+              ids = [...this.connections]
+                .filter(([, connection]) =>
+                  memberIds.has(connection.userId.toLowerCase()),
+                )
+                .map(([id]) => id);
+            } catch {
+              this.logger.error({ code: 'REALTIME_DELIVERY_FAILED' });
+              continue;
+            }
+          } else {
+            ids = [...this.connections.keys()];
+          }
+        } else {
+          ids = [
+            ...(this.server.adapter.rooms.get(
+              `conversation:${normalizedConversationId}`,
+            ) ?? []),
+          ];
+        }
         for (const id of ids) {
           const socket = this.server.sockets.get(id);
           const connection = this.connections.get(id);
@@ -829,9 +926,8 @@ export class ChatGateway
             await this.auth.authenticate(connection.token);
             if (current.name === 'conversation:dissolved') {
               if (socket.connected) socket.emit(current.name, current.payload);
-              const normalizedId = current.conversationId.toLowerCase();
-              connection.rooms.delete(normalizedId);
-              await socket.leave(`conversation:${normalizedId}`);
+              connection.rooms.delete(normalizedConversationId);
+              await socket.leave(`conversation:${normalizedConversationId}`);
               continue;
             }
             await this.messages.authorizedEvent(
@@ -843,7 +939,7 @@ export class ChatGateway
                   socket.connected &&
                   (targets ||
                     inboxEvent ||
-                    connection.rooms.has(current.conversationId))
+                    connection.rooms.has(normalizedConversationId))
                 )
                   socket.emit(current.name, current.payload);
               },
@@ -857,10 +953,17 @@ export class ChatGateway
               error instanceof HttpException &&
               error.getStatus() === 404
             ) {
-              // Rejoined users may lack access to just this historical message.
-              if (!current.messageId) {
-                connection.rooms.delete(current.conversationId);
-                await socket.leave(`conversation:${current.conversationId}`);
+              // Rejoined users may lack access to just a historical message
+              // (MESSAGE_NOT_FOUND), whereas CONVERSATION_NOT_FOUND means the
+              // user is no longer an active member and must leave the room.
+              const body = error.getResponse();
+              const code =
+                typeof body === 'object' && body !== null && 'code' in body
+                  ? String((body as { code: unknown }).code)
+                  : undefined;
+              if (!current.messageId || code === 'CONVERSATION_NOT_FOUND') {
+                connection.rooms.delete(normalizedConversationId);
+                await socket.leave(`conversation:${normalizedConversationId}`);
               }
             } else this.logger.error({ code: 'REALTIME_DELIVERY_FAILED' });
           }
@@ -872,8 +975,13 @@ export class ChatGateway
   }
 
   private checking = false;
+  private revalidatePending = false;
   private async revalidate() {
-    if (this.checking || this.closing) return;
+    if (this.closing) return;
+    if (this.checking) {
+      this.revalidatePending = true;
+      return;
+    }
     this.checking = true;
     try {
       for (const [id, connection] of this.connections) {
@@ -895,11 +1003,16 @@ export class ChatGateway
       }
     } finally {
       this.checking = false;
+      if (this.revalidatePending && !this.closing) {
+        this.revalidatePending = false;
+        void this.revalidate();
+      }
     }
   }
 
   async onModuleDestroy() {
     this.closing = true;
+    this.revalidatePending = false;
     if (this.sweep) clearInterval(this.sweep);
     this.events.close();
     this.queue.length = 0;

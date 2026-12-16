@@ -187,6 +187,7 @@ function formatLoginTimestamp(iso: string): string {
 
 export function SessionsPanel({
   onClose,
+  onExpired,
 }: {
   onClose: () => void;
   onExpired?: () => void;
@@ -198,6 +199,8 @@ export function SessionsPanel({
   const [revokingAll, setRevokingAll] = useState(false);
   const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
   const [loading, setLoading] = useState(true);
+  const onExpiredRef = useRef(onExpired);
+  onExpiredRef.current = onExpired;
 
   const load = useCallback(async (showSpinner = false) => {
     if (showSpinner) setLoading(true);
@@ -208,6 +211,10 @@ export function SessionsPanel({
       );
       setItems(res.items);
     } catch (e) {
+      if (e instanceof api.ApiError && e.status === 401) {
+        onExpiredRef.current?.();
+        return;
+      }
       setError(api.errorMessage(e));
     } finally {
       setLoading(false);
@@ -232,6 +239,10 @@ export function SessionsPanel({
       const { label } = formatSessionPresentation(session.deviceName);
       setNotice(`Đã đăng xuất từ xa khỏi ${label}.`);
     } catch (e) {
+      if (e instanceof api.ApiError && e.status === 401) {
+        onExpiredRef.current?.();
+        return;
+      }
       setError(api.errorMessage(e));
     } finally {
       setRevokingId(null);
@@ -255,6 +266,10 @@ export function SessionsPanel({
           : 'Không có thiết bị nào khác cần đăng xuất.',
       );
     } catch (e) {
+      if (e instanceof api.ApiError && e.status === 401) {
+        onExpiredRef.current?.();
+        return;
+      }
       setError(api.errorMessage(e));
     } finally {
       setRevokingAll(false);

@@ -154,7 +154,7 @@ export function computeInstantReportTriage(input: {
       isStrangerRequest: true,
     });
     const hasSevereAbuseInMsg =
-      /\b(giet|chem|tong tien| tung anh nong|clip nong|18\+|khieu dam|du ma|dit me|con cho|do ngu)\b/.test(
+      /(?:\b(?:giet|chem|tong tien|tung anh nong|clip nong|khieu dam|du ma|dit me|con cho|do ngu)\b|(?:^|[^a-z0-9])18\+(?:$|[^a-z0-9]))/.test(
         foldedMsgBody,
       );
 
@@ -197,7 +197,7 @@ export function computeInstantReportTriage(input: {
       );
     const allegationSevere =
       /\b(lua dao|gia mao|de doa|bao luc)\b/.test(foldedPreset) ||
-      /\b(lua dao|chiem doat|chuyen khoan|ma otp|gia mao|tong tien|de doa|khieu dam|18\+)\b/.test(
+      /(?:\b(?:lua dao|chiem doat|chuyen khoan|ma otp|gia mao|tong tien|de doa|khieu dam)\b|(?:^|[^a-z0-9])18\+(?:$|[^a-z0-9]))/.test(
         foldedDetail,
       );
     const allegationModerate =

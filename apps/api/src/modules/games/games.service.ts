@@ -1,4 +1,9 @@
-import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { DataSource, IsNull } from 'typeorm';
 import type { EntityManager } from 'typeorm';
 import { Conversation } from '../database/entities/conversation.entity';
@@ -31,7 +36,8 @@ import {
   isValidXiangqiMove,
 } from './game-board-rules';
 @Injectable()
-export class GamesService implements OnModuleInit {
+export class GamesService implements OnModuleInit, OnModuleDestroy {
+  private static readonly MAX_TIMED_OUT_GAMES = 2000;
   private constraintEnsured = false;
   private readonly turnTimers = new Map<
     string,
@@ -46,6 +52,23 @@ export class GamesService implements OnModuleInit {
 
   async onModuleInit() {
     await this.ensureConstraint().catch(() => {});
+  }
+
+  onModuleDestroy() {
+    for (const timer of this.turnTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.turnTimers.clear();
+  }
+
+  private markTimedOutGame(id: string) {
+    this.timedOutGames.delete(id);
+    while (this.timedOutGames.size >= GamesService.MAX_TIMED_OUT_GAMES) {
+      const oldest = this.timedOutGames.values().next().value;
+      if (oldest === undefined) break;
+      this.timedOutGames.delete(oldest);
+    }
+    this.timedOutGames.add(id);
   }
 
   private async ensureConstraint() {
@@ -112,7 +135,7 @@ export class GamesService implements OnModuleInit {
       row.status = 'forfeited';
       row.winnerId = row.turn === 'X' ? row.oUserId : row.xUserId;
       row.finishedAt = new Date();
-      this.timedOutGames.add(row.id);
+      this.markTimedOutGame(row.id);
       didExpire = true;
       return manager.getRepository(GameSession).save(row);
     });
@@ -287,7 +310,24 @@ export class GamesService implements OnModuleInit {
         .andWhere("game.status IN ('invited','active')")
         .setLock('pessimistic_write')
         .getOne();
-      if (open) fail(409, 'GAME_ALREADY_OPEN', 'An open game already exists');
+      let expiredOpen: GameSession | undefined;
+      if (open && open.status === 'active') {
+        const limitSec = TURN_LIMIT_SECONDS[open.gameType] ?? 30;
+        const refTime = (
+          open.updatedAt ??
+          open.createdAt ??
+          new Date()
+        ).getTime();
+        if (Date.now() - refTime >= limitSec * 1000) {
+          open.status = 'forfeited';
+          open.winnerId = open.turn === 'X' ? open.oUserId : open.xUserId;
+          open.finishedAt = new Date();
+          this.markTimedOutGame(open.id);
+          expiredOpen = await manager.getRepository(GameSession).save(open);
+        }
+      }
+      if (open && (open.status === 'invited' || open.status === 'active'))
+        fail(409, 'GAME_ALREADY_OPEN', 'An open game already exists');
       const savedGame = await manager.getRepository(GameSession).save({
         conversationId,
         gameType,
@@ -322,8 +362,12 @@ export class GamesService implements OnModuleInit {
         });
       }
 
-      return { savedGame, inviteMessage };
+      return { savedGame, inviteMessage, expiredOpen };
     });
+
+    if (game.expiredOpen) {
+      await this.publish('', game.expiredOpen);
+    }
 
     if (game.inviteMessage) {
       const msg = game.inviteMessage;
@@ -1079,7 +1123,7 @@ export class GamesService implements OnModuleInit {
           if (xCount === oCount) game.status = 'draw';
           else {
             game.status = 'won';
-            game.winnerId = xCount > oCount ? userId : opponentId;
+            game.winnerId = xCount > oCount ? game.xUserId : game.oUserId;
           }
         } else {
           game.turn = mark === 'X' ? 'O' : 'X';

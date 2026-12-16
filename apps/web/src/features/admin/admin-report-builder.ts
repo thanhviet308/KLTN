@@ -275,6 +275,7 @@ function sharePercent(part: number, total: number) {
 export function buildDashboardCsvContent(
   dashboard: AdminDashboardData,
   exportedBy?: { displayName?: string; email?: string },
+  periodLabel?: string,
 ) {
   const b = dashboard.breakdown;
   const msgTypes = b?.messageTypes ?? {
@@ -339,6 +340,13 @@ export function buildDashboardCsvContent(
     { newUsers: 0, messages: 0, calls: 0, revenue: 0 },
   );
   const dayCount = Math.max(1, dashboard.series.length || dashboard.days);
+  const monthCount =
+    dashboard.series.length || Math.max(1, Math.round(dashboard.days / 30));
+  const periodSummaryLabel =
+    periodLabel?.trim() ||
+    (dashboard.days > 90
+      ? `${monthCount} tháng gần nhất`
+      : `${dashboard.days} ngày gần nhất`);
 
   const rows: unknown[][] = [
     ['BÁO CÁO THỐNG KÊ VẬN HÀNH HỆ THỐNG PINGPONG'],
@@ -349,7 +357,7 @@ export function buildDashboardCsvContent(
         ? `${exportedBy.displayName} (${exportedBy.email ?? ''})`
         : 'Quản trị viên hệ thống',
     ],
-    ['Kỳ thống kê', `${dashboard.days} ngày gần nhất`],
+    ['Kỳ thống kê', periodSummaryLabel],
     [],
     ['I. TỔNG QUAN CHỈ SỐ HỆ THỐNG (KPI)', 'GIÁ TRỊ', 'SO SÁNH / GHI CHÚ'],
     ['Tổng tài khoản đăng ký', dashboard.users.total, 'Toàn hệ thống'],
@@ -472,7 +480,7 @@ export function buildDashboardCsvContent(
     [],
     [
       dashboard.days > 90
-        ? 'IV. BIẾN ĐỘNG CHI TIẾT THEO THÁNG (12 THÁNG)'
+        ? `IV. BIẾN ĐỘNG CHI TIẾT THEO THÁNG (${monthCount} THÁNG)`
         : `IV. BIẾN ĐỘNG CHI TIẾT THEO NGÀY (${dashboard.days} NGÀY)`,
       'ĐĂNG KÝ MỚI',
       'TIN NHẮN',
@@ -508,6 +516,7 @@ export function buildDashboardCsvContent(
 export function buildFormalReportHtml(
   dashboard: AdminDashboardData,
   exportedBy?: { displayName?: string; email?: string },
+  periodLabel?: string,
 ) {
   const nowText = formatDateTime(new Date().toISOString());
   const firstDate = dashboard.series[0]?.date ?? '—';
@@ -566,6 +575,13 @@ export function buildFormalReportHtml(
     { newUsers: 0, messages: 0, calls: 0, revenue: 0 },
   );
   const dayCount = Math.max(1, dashboard.series.length || dashboard.days);
+  const monthCount =
+    dashboard.series.length || Math.max(1, Math.round(dashboard.days / 30));
+  const periodSummaryLabel =
+    periodLabel?.trim() ||
+    (dashboard.days > 90
+      ? `${monthCount} tháng gần nhất`
+      : `${dashboard.days} ngày gần nhất`);
 
   const userDelta = computeGrowthBadge(
     dashboard.users.newPeriod,
@@ -739,7 +755,7 @@ export function buildFormalReportHtml(
 
     <div class="doc-title">
       <h1>Báo Cáo Thống Kê Vận Hành &amp; Kiểm Duyệt Hệ Thống</h1>
-      <p>Kỳ thống kê: <strong>${escapeHtml(dashboard.days)} ngày gần nhất</strong> (từ ${escapeHtml(firstDate)} đến ${escapeHtml(lastDate)})</p>
+      <p>Kỳ thống kê: <strong>${escapeHtml(periodSummaryLabel)}</strong> (từ ${escapeHtml(firstDate)} đến ${escapeHtml(lastDate)})</p>
       <p>Người trích xuất: <strong>${escapeHtml(adminLabel)}</strong></p>
     </div>
 
@@ -843,7 +859,7 @@ export function buildFormalReportHtml(
     </div>
 
     <h2>4. ${dashboard.days > 90 ? 'Thống kê chi tiết biến động theo tháng' : 'Thống kê chi tiết biến động theo ngày'}</h2>
-    ${buildDailyMessagesSvgChart(dashboard.series)}
+    ${buildDailyMessagesSvgChart(dashboard.series, dashboard.days > 90)}
     <table>
       <thead>
         <tr>
@@ -867,7 +883,7 @@ export function buildFormalReportHtml(
           )
           .join('')}
         <tr class="summary-row">
-          <td>TỔNG CỘNG (${dashboard.days > 90 ? '12 THÁNG' : `${escapeHtml(dashboard.days)} NGÀY`})</td>
+          <td>TỔNG CỘNG (${dashboard.days > 90 ? `${escapeHtml(monthCount)} THÁNG` : `${escapeHtml(dashboard.days)} NGÀY`})</td>
           <td class="num">${escapeHtml(seriesTotals.newUsers.toLocaleString('vi-VN'))}</td>
           <td class="num">${escapeHtml(seriesTotals.messages.toLocaleString('vi-VN'))}</td>
           <td class="num">${escapeHtml(seriesTotals.calls.toLocaleString('vi-VN'))}</td>
@@ -902,6 +918,7 @@ export function buildFormalReportHtml(
 
 function buildDailyMessagesSvgChart(
   series: AdminDashboardData['series'],
+  isMonthly = false,
 ): string {
   if (!series.length) return '';
   const width = 760;
@@ -943,9 +960,12 @@ function buildDailyMessagesSvgChart(
     return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${fill}" />${label}`;
   });
 
+  const chartTitle = isMonthly
+    ? 'Biểu đồ lưu lượng tin nhắn theo tháng'
+    : 'Biểu đồ lưu lượng tin nhắn theo ngày';
   return `<div style="margin: 8px 0 14px; border: 1px solid #d6d3d1; padding: 10px 12px; background: #fafaf9;">
-    <div style="font-size: 11.5px; color: #57534e; margin-bottom: 6px; font-weight: 700;">Biểu đồ lưu lượng tin nhắn theo ngày</div>
-    <svg viewBox="0 0 ${width} ${height}" width="100%" height="150" role="img" aria-label="Biểu đồ lưu lượng tin nhắn theo ngày" style="display:block;">
+    <div style="font-size: 11.5px; color: #57534e; margin-bottom: 6px; font-weight: 700;">${chartTitle}</div>
+    <svg viewBox="0 0 ${width} ${height}" width="100%" height="150" role="img" aria-label="${chartTitle}" style="display:block;">
       ${gridLines.join('')}
       ${bars.join('')}
     </svg>

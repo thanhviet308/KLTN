@@ -153,6 +153,9 @@ export class WebRtcRoom {
     this.onPeerJoinedBound = (event) => {
       if (this.disposed || event.callId !== this.callId) return;
       if (event.userId === this.localUserId) return;
+      if (this.peers.has(event.userId)) {
+        this.removePeer(event.userId);
+      }
       const entry = this.ensurePeer(
         event.userId,
         event.displayName,
@@ -191,14 +194,21 @@ export class WebRtcRoom {
 
     this.onSocketDisconnectBound = () => {
       if (this.disposed || !this.joined) return;
+      this.clearPeers();
       this.callbacks.onReconnectingChange(true);
+      this.callbacks.onStateChange();
     };
 
     this.onSocketConnectBound = () => {
       if (this.disposed || !this.joined) return;
+      this.clearPeers();
+      this.callbacks.onStateChange();
       void this.joinSignalingRoom()
         .then(() => {
-          if (!this.disposed) this.callbacks.onReconnectingChange(false);
+          if (!this.disposed) {
+            this.callbacks.onReconnectingChange(false);
+            this.callbacks.onStateChange();
+          }
         })
         .catch(() => {});
     };
@@ -276,6 +286,7 @@ export class WebRtcRoom {
         response?.message || 'Không thể tham gia phòng tín hiệu WebRTC.',
       );
     }
+    if (this.disposed) return;
     for (const peer of response.data.peers) {
       if (peer.userId === this.localUserId) continue;
       const entry = this.ensurePeer(
@@ -300,6 +311,7 @@ export class WebRtcRoom {
   }
 
   async enableCameraAndMicrophone() {
+    if (this.disposed) return;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -327,14 +339,26 @@ export class WebRtcRoom {
         },
       });
     }
+    if (this.disposed) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
     const audioTrack = stream.getAudioTracks()[0];
     const videoTrack = stream.getVideoTracks()[0];
     if (audioTrack) {
       await this.attachLocalAudioTrack(audioTrack);
+      if (this.disposed) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       this.localAudioEnabled = true;
     }
     if (videoTrack) {
       await this.attachLocalVideoTrack(videoTrack);
+      if (this.disposed) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       this.localVideoEnabled = true;
     }
     this.emitMediaState();
@@ -342,6 +366,7 @@ export class WebRtcRoom {
   }
 
   async setMicrophoneEnabled(enabled: boolean) {
+    if (this.disposed) return;
     if (!enabled) {
       if (this.localAudioTrack) {
         this.localAudioTrack.enabled = false;
@@ -366,9 +391,17 @@ export class WebRtcRoom {
       },
       video: false,
     });
+    if (this.disposed) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
     const track = stream.getAudioTracks()[0];
     if (!track) throw new Error('Không tìm thấy micro.');
     await this.attachLocalAudioTrack(track);
+    if (this.disposed) {
+      track.stop();
+      return;
+    }
     this.localAudioEnabled = true;
     this.emitMediaState();
     this.callbacks.onStateChange();
@@ -378,6 +411,7 @@ export class WebRtcRoom {
     enabled: boolean,
     constraints?: MediaTrackConstraints,
   ) {
+    if (this.disposed) return;
     if (!enabled) {
       if (this.localVideoTrack) {
         this.localVideoTrack.stop();
@@ -388,6 +422,7 @@ export class WebRtcRoom {
           await entry.videoSender.replaceTrack(null).catch(() => {});
         }
       }
+      if (this.disposed) return;
       this.localVideoEnabled = false;
       this.emitMediaState();
       this.callbacks.onStateChange();
@@ -418,29 +453,47 @@ export class WebRtcRoom {
         },
       });
     }
+    if (this.disposed) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
     const track = stream.getVideoTracks()[0];
     if (!track) throw new Error('Không tìm thấy camera.');
     await this.attachLocalVideoTrack(track);
+    if (this.disposed) {
+      track.stop();
+      return;
+    }
     this.localVideoEnabled = true;
     this.emitMediaState();
     this.callbacks.onStateChange();
   }
 
   async switchCameraDevice(deviceId: string) {
+    if (this.disposed) return;
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: { deviceId: { exact: deviceId } },
     });
+    if (this.disposed) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
     const track = stream.getVideoTracks()[0];
     if (!track) throw new Error('Không thể chuyển camera.');
     this.activeVideoDeviceId = deviceId;
     await this.attachLocalVideoTrack(track);
+    if (this.disposed) {
+      track.stop();
+      return;
+    }
     this.localVideoEnabled = true;
     this.emitMediaState();
     this.callbacks.onStateChange();
   }
 
   async switchCameraFacing(facingMode: 'user' | 'environment') {
+    if (this.disposed) return;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -453,15 +506,27 @@ export class WebRtcRoom {
         video: { facingMode },
       });
     }
+    if (this.disposed) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
     const track = stream.getVideoTracks()[0];
     if (!track) throw new Error('Không thể đổi camera.');
     await this.attachLocalVideoTrack(track);
+    if (this.disposed) {
+      track.stop();
+      return;
+    }
     this.localVideoEnabled = true;
     this.emitMediaState();
     this.callbacks.onStateChange();
   }
 
   private async attachLocalAudioTrack(track: MediaStreamTrack) {
+    if (this.disposed) {
+      track.stop();
+      return;
+    }
     const previous = this.localAudioTrack;
     this.localAudioTrack = track;
     if (previous && previous !== track) previous.stop();
@@ -476,6 +541,10 @@ export class WebRtcRoom {
   }
 
   private async attachLocalVideoTrack(track: MediaStreamTrack) {
+    if (this.disposed) {
+      track.stop();
+      return;
+    }
     const previous = this.localVideoTrack;
     this.localVideoTrack = track;
     this.activeVideoDeviceId = track.getSettings?.().deviceId;
@@ -713,6 +782,12 @@ export class WebRtcRoom {
     }
   }
 
+  private clearPeers() {
+    for (const userId of [...this.peers.keys()]) {
+      this.removePeer(userId);
+    }
+  }
+
   private removePeer(userId: string) {
     const entry = this.peers.get(userId);
     if (!entry) return;
@@ -746,9 +821,7 @@ export class WebRtcRoom {
     }
     this.joined = false;
 
-    for (const userId of [...this.peers.keys()]) {
-      this.removePeer(userId);
-    }
+    this.clearPeers();
 
     this.localAudioTrack?.stop();
     this.localAudioTrack = undefined;

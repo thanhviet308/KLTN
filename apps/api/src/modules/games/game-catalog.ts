@@ -327,7 +327,11 @@ export function sanitizePublicBoard(game: GameSession): number[] {
   if (game.gameType === 'pirate_roulette') {
     const pub = b.slice(0, 22);
     // Only reveal trap index when finished
-    pub.push(game.status === 'active' ? -1 : (b[22] ?? -1));
+    pub.push(
+      game.status === 'active' || game.status === 'invited'
+        ? -1
+        : (b[22] ?? -1),
+    );
     return pub;
   }
   if (game.gameType === 'sudoku_duel') {
@@ -335,7 +339,11 @@ export function sanitizePublicBoard(game: GameSession): number[] {
   }
   if (game.gameType === 'group_bomb_pass') {
     const pub = b.slice(0, 18);
-    pub.push(game.status === 'active' ? -1 : (b[18] ?? -1));
+    pub.push(
+      game.status === 'active' || game.status === 'invited'
+        ? -1
+        : (b[18] ?? -1),
+    );
     return pub;
   }
   if (game.gameType === 'group_truth_dare') {

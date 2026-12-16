@@ -41,10 +41,14 @@ export class NotificationsService {
     if (input.cursor) {
       const cursor = await repository.findOneBy({ id: input.cursor, userId });
       if (!cursor) throw new HttpException({ code: 'INVALID_CURSOR' }, 400);
+      const cursorCreatedAt =
+        cursor.createdAt instanceof Date
+          ? cursor.createdAt.toISOString()
+          : String(cursor.createdAt);
       query.andWhere(
-        '(notification.createdAt < :cursorCreatedAt OR (notification.createdAt = :cursorCreatedAt AND notification.id < :id))',
+        '(notification.createdAt < CAST(:cursorCreatedAt AS DATETIMEOFFSET) OR (notification.createdAt = CAST(:cursorCreatedAt AS DATETIMEOFFSET) AND notification.id < :id))',
         {
-          cursorCreatedAt: cursor.createdAt,
+          cursorCreatedAt,
           id: cursor.id,
         },
       );
@@ -66,7 +70,9 @@ export class NotificationsService {
       const users = await this.db
         .getRepository(User)
         .createQueryBuilder('user')
-        .where('user.id IN (:...ids)', { ids: actorIds })
+        .where("user.id IN (:...ids) AND user.status = 'active'", {
+          ids: actorIds,
+        })
         .getMany();
       actorById = new Map(
         users.map((user) => [user.id.toLowerCase(), publicUserView(user)]),

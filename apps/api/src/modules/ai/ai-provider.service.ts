@@ -372,22 +372,36 @@ export class AiProviderService {
     return Boolean(this.config.get<string>('GEMINI_VERTEX_PROJECT')?.trim());
   }
 
-  available() {
-    const hasDeveloperApi = Boolean(
-      this.config.get<string>('GEMINI_API_KEY') &&
-      this.config.get<string>('GEMINI_MODEL'),
+  hasDeveloperApi(): boolean {
+    return Boolean(
+      this.config.get<string>('GEMINI_API_KEY')?.trim() &&
+      this.config.get<string>('GEMINI_MODEL')?.trim(),
     );
+  }
+
+  availableForStandard(): boolean {
+    return this.hasDeveloperApi();
+  }
+
+  availableForChat(): boolean {
     const hasVertexTuned = Boolean(
       this.isVertexConfigured() && this.tunedChatModelName(),
     );
-    return hasDeveloperApi || hasVertexTuned;
+    return this.hasDeveloperApi() || hasVertexTuned;
+  }
+
+  available(options?: { mode?: 'standard' | 'chat' }): boolean {
+    if (options?.mode === 'chat') {
+      return this.availableForChat();
+    }
+    return this.hasDeveloperApi();
   }
 
   chatRuntimeInfo() {
     const tuned = this.tunedChatModelName();
     const baseModel = this.config.get<string>('GEMINI_MODEL')?.trim();
     return {
-      enabled: this.available(),
+      enabled: this.available({ mode: 'chat' }),
       ragEnabled: true,
       knowledgeChunks: this.getRag().chunkCount(),
       usingTunedModel: Boolean(tuned),
@@ -411,7 +425,16 @@ export class AiProviderService {
     timeoutMs = 25000,
     override?: { model: string; useVertex?: boolean },
   ): Promise<unknown> {
-    if (!this.available()) aiError(503, 'AI_NOT_CONFIGURED');
+    if (override?.useVertex) {
+      if (!this.isVertexConfigured() || !override.model) {
+        aiError(503, 'AI_NOT_CONFIGURED');
+      }
+    } else if (!(
+      this.config.get<string>('GEMINI_API_KEY')?.trim() &&
+      (override?.model || this.config.get<string>('GEMINI_MODEL')?.trim())
+    )) {
+      aiError(503, 'AI_NOT_CONFIGURED');
+    }
     try {
       const model = override?.model ?? this.config.get<string>('GEMINI_MODEL')!;
       const client = override?.useVertex
@@ -487,6 +510,7 @@ export class AiProviderService {
   async chat(
     messages: { role: 'user' | 'model'; text: string }[],
   ): Promise<AiChatResult> {
+    if (!this.available({ mode: 'chat' })) aiError(503, 'AI_NOT_CONFIGURED');
     const configuredTopK = Number(
       this.config.get<string>('GEMINI_CHAT_RAG_TOP_K') ?? 4,
     );
@@ -521,10 +545,7 @@ export class AiProviderService {
         );
         return validateAiChatResult(parsed);
       } catch (error) {
-        const hasBaseFallback = Boolean(
-          this.config.get<string>('GEMINI_API_KEY') &&
-          this.config.get<string>('GEMINI_MODEL'),
-        );
+        const hasBaseFallback = this.hasDeveloperApi();
         if (
           !hasBaseFallback ||
           (error instanceof HttpException && error.getStatus() === 422)

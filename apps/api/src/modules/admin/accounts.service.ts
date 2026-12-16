@@ -16,6 +16,21 @@ import { RealtimeEvents } from '../realtime/realtime-events.module';
 import { ChatFilesService } from '../messages/chat-files.service';
 import { cleanupExpiredPendingOrders } from '../business/business.service';
 
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+function parseBoundDate(
+  value: string | undefined,
+  endOfDay: boolean,
+): Date | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  const parsed =
+    endOfDay && /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+      ? new Date(`${trimmed}T23:59:59.999Z`)
+      : new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 @Injectable()
 export class AccountsService {
   constructor(
@@ -32,25 +47,39 @@ export class AccountsService {
   async dashboard(actor: User, input: AdminDashboardDto) {
     this.admin(actor);
     const isoDay = (date: Date) => date.toISOString().slice(0, 10);
-    const parseIsoDay = (value?: string) => {
-      if (!value) return null;
-      const d = new Date(value);
-      if (Number.isNaN(d.getTime())) return null;
+    const vnDayFromInstant = (instant: Date) => {
+      const shifted = new Date(instant.getTime() + VN_OFFSET_MS);
       return new Date(
-        Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+        Date.UTC(
+          shifted.getUTCFullYear(),
+          shifted.getUTCMonth(),
+          shifted.getUTCDate(),
+        ),
       );
     };
-    const todayUtc = (() => {
-      const now = new Date();
-      return new Date(
-        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-      );
-    })();
+    const parseIsoDay = (value?: string) => {
+      if (!value) return null;
+      const trimmed = value.trim();
+      const plainDate = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (plainDate) {
+        return new Date(
+          Date.UTC(
+            Number(plainDate[1]),
+            Number(plainDate[2]) - 1,
+            Number(plainDate[3]),
+          ),
+        );
+      }
+      const d = new Date(trimmed);
+      if (Number.isNaN(d.getTime())) return null;
+      return vnDayFromInstant(d);
+    };
+    const todayVn = vnDayFromInstant(new Date());
     const parsedFrom = parseIsoDay(input.from);
     const parsedTo = parseIsoDay(input.to);
     const requestedDays = Math.min(Math.max(Number(input.days || 14), 1), 365);
 
-    let endDay = parsedTo ?? todayUtc;
+    let endDay = parsedTo ?? todayVn;
     let startDay =
       parsedFrom ??
       new Date(
@@ -96,7 +125,26 @@ export class AccountsService {
     const endStr = isoDay(endDay);
     const endNextStr = isoDay(endNextDay);
     const prevStartStr = isoDay(prevStartDay);
-    const rangeParams = [startStr, endNextStr, prevStartStr];
+    const vnMidnightDto = (dayStr: string) => `${dayStr}T00:00:00+07:00`;
+    const vnMidnightUtcStr = (dayStr: string) =>
+      new Date(`${dayStr}T00:00:00+07:00`).toISOString().slice(0, 19);
+    const startDto = vnMidnightDto(startStr);
+    const endNextDto = vnMidnightDto(endNextStr);
+    const prevStartDto = vnMidnightDto(prevStartStr);
+    const startUtc = vnMidnightUtcStr(startStr);
+    const endNextUtc = vnMidnightUtcStr(endNextStr);
+    const prevStartUtc = vnMidnightUtcStr(prevStartStr);
+    const todayStartDto = vnMidnightDto(isoDay(todayVn));
+    const userRangeParams = [startDto, endNextDto, prevStartDto];
+    const totalRangeParams = [
+      startDto,
+      endNextDto,
+      prevStartDto,
+      startUtc,
+      endNextUtc,
+      prevStartUtc,
+      todayStartDto,
+    ];
 
     const seriesQuery =
       days > 90
@@ -119,15 +167,27 @@ export class AccountsService {
             )
             SELECT
               CONVERT(NVARCHAR(7), m.m_start, 23) AS date,
-              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM users u WHERE u.created_at >= CAST(m.m_start AS DATETIMEOFFSET) AND u.created_at < CAST(DATEADD(month, 1, m.m_start) AS DATETIMEOFFSET)), 0) AS "newUsers",
-              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM messages msg WHERE msg.deleted_at IS NULL AND msg.created_at >= CAST(m.m_start AS DATETIMEOFFSET) AND msg.created_at < CAST(DATEADD(month, 1, m.m_start) AS DATETIMEOFFSET)), 0) AS messages,
-              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM calls c WHERE c.created_at >= CAST(m.m_start AS DATETIMEOFFSET) AND c.created_at < CAST(DATEADD(month, 1, m.m_start) AS DATETIMEOFFSET)), 0) AS calls,
-              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM game_sessions g WHERE g.created_at >= CAST(m.m_start AS DATETIMEOFFSET) AND g.created_at < CAST(DATEADD(month, 1, m.m_start) AS DATETIMEOFFSET)), 0) AS games,
-              COALESCE((SELECT SUM(CAST(o.amount AS BIGINT)) FROM business_orders o WHERE o.transaction_id IS NOT NULL AND o.created_at >= CAST(m.m_start AS DATETIME2) AND o.created_at < CAST(DATEADD(month, 1, m.m_start) AS DATETIME2)), 0) AS revenue
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM users u WHERE u.created_at >= b.s_dto AND u.created_at < b.e_dto), 0) AS "newUsers",
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM messages msg WHERE msg.deleted_at IS NULL AND msg.created_at >= b.s_dto AND msg.created_at < b.e_dto), 0) AS messages,
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM calls c WHERE c.created_at >= b.s_dto AND c.created_at < b.e_dto), 0) AS calls,
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM game_sessions g WHERE g.created_at >= b.s_dto AND g.created_at < b.e_dto), 0) AS games,
+              COALESCE((SELECT SUM(CAST(o.amount AS BIGINT)) FROM business_orders o WHERE o.transaction_id IS NOT NULL AND o.created_at >= b.s_utc AND o.created_at < b.e_utc), 0) AS revenue
             FROM months m
+            CROSS APPLY (
+              SELECT
+                CASE WHEN m.m_start > CAST(@0 AS DATE) THEN m.m_start ELSE CAST(@0 AS DATE) END AS c_start,
+                CASE WHEN DATEADD(month, 1, m.m_start) < CAST(@2 AS DATE) THEN DATEADD(month, 1, m.m_start) ELSE CAST(@2 AS DATE) END AS c_end
+            ) c
+            CROSS APPLY (
+              SELECT
+                TODATETIMEOFFSET(CAST(c.c_start AS DATETIME2), '+07:00') AS s_dto,
+                TODATETIMEOFFSET(CAST(c.c_end AS DATETIME2), '+07:00') AS e_dto,
+                DATEADD(hour, -7, CAST(c.c_start AS DATETIME2)) AS s_utc,
+                DATEADD(hour, -7, CAST(c.c_end AS DATETIME2)) AS e_utc
+            ) b
             ORDER BY m.m_start ASC
             OPTION (MAXRECURSION 24)`,
-            [startStr, endStr],
+            [startStr, endStr, endNextStr],
           )
         : this.db.query<
             {
@@ -148,12 +208,19 @@ export class AccountsService {
             )
             SELECT
               CONVERT(NVARCHAR(10), d.day, 23) AS date,
-              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM users u WHERE u.created_at >= CAST(d.day AS DATETIMEOFFSET) AND u.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS "newUsers",
-              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM messages m WHERE m.deleted_at IS NULL AND m.created_at >= CAST(d.day AS DATETIMEOFFSET) AND m.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS messages,
-              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM calls c WHERE c.created_at >= CAST(d.day AS DATETIMEOFFSET) AND c.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS calls,
-              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM game_sessions g WHERE g.created_at >= CAST(d.day AS DATETIMEOFFSET) AND g.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIMEOFFSET)), 0) AS games,
-              COALESCE((SELECT SUM(CAST(o.amount AS BIGINT)) FROM business_orders o WHERE o.transaction_id IS NOT NULL AND o.created_at >= CAST(d.day AS DATETIME2) AND o.created_at < CAST(DATEADD(day, 1, d.day) AS DATETIME2)), 0) AS revenue
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM users u WHERE u.created_at >= b.s_dto AND u.created_at < b.e_dto), 0) AS "newUsers",
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM messages m WHERE m.deleted_at IS NULL AND m.created_at >= b.s_dto AND m.created_at < b.e_dto), 0) AS messages,
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM calls c WHERE c.created_at >= b.s_dto AND c.created_at < b.e_dto), 0) AS calls,
+              COALESCE((SELECT CAST(COUNT(*) AS INT) FROM game_sessions g WHERE g.created_at >= b.s_dto AND g.created_at < b.e_dto), 0) AS games,
+              COALESCE((SELECT SUM(CAST(o.amount AS BIGINT)) FROM business_orders o WHERE o.transaction_id IS NOT NULL AND o.created_at >= b.s_utc AND o.created_at < b.e_utc), 0) AS revenue
             FROM days d
+            CROSS APPLY (
+              SELECT
+                TODATETIMEOFFSET(CAST(d.day AS DATETIME2), '+07:00') AS s_dto,
+                TODATETIMEOFFSET(CAST(DATEADD(day, 1, d.day) AS DATETIME2), '+07:00') AS e_dto,
+                DATEADD(hour, -7, CAST(d.day AS DATETIME2)) AS s_utc,
+                DATEADD(hour, -7, CAST(DATEADD(day, 1, d.day) AS DATETIME2)) AS e_utc
+            ) b
             ORDER BY d.day ASC
             OPTION (MAXRECURSION 100)`,
             [startStr, endStr],
@@ -183,7 +250,7 @@ export class AccountsService {
           CAST(SUM(CASE WHEN created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET) THEN 1 ELSE 0 END) AS INT) AS "newPeriod",
           CAST(SUM(CASE WHEN created_at >= CAST(@2 AS DATETIMEOFFSET) AND created_at < CAST(@0 AS DATETIMEOFFSET) THEN 1 ELSE 0 END) AS INT) AS "newPreviousPeriod"
         FROM users`,
-        rangeParams,
+        userRangeParams,
       ),
       this.db.query<
         {
@@ -209,7 +276,7 @@ export class AccountsService {
         }[]
       >(
         `SELECT
-          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND created_at >= CAST(CAST(SYSDATETIMEOFFSET() AS DATE) AS DATETIMEOFFSET)) AS "messagesToday",
+          (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND created_at >= CAST(@6 AS DATETIMEOFFSET)) AS "messagesToday",
           (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "messagesPeriod",
           (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NULL AND created_at >= CAST(@2 AS DATETIMEOFFSET) AND created_at < CAST(@0 AS DATETIMEOFFSET)) AS "messagesPreviousPeriod",
           (SELECT CAST(COUNT(*) AS INT) FROM calls WHERE created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "callsPeriod",
@@ -223,12 +290,12 @@ export class AccountsService {
           (SELECT CAST(COUNT(*) AS INT) FROM messages WHERE deleted_at IS NOT NULL AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "recalledMessagesPeriod",
           (SELECT CAST(COUNT(*) AS INT) FROM attachments a LEFT JOIN messages m ON m.id = a.message_id WHERE a.status IN ('uploaded', 'attached') AND (a.message_id IS NULL OR m.deleted_at IS NULL)) AS "uploadFilesTotal",
           (SELECT CAST(COALESCE(SUM(a.size), 0) AS NVARCHAR(30)) FROM attachments a LEFT JOIN messages m ON m.id = a.message_id WHERE a.status IN ('uploaded', 'attached') AND (a.message_id IS NULL OR m.deleted_at IS NULL)) AS "uploadBytesTotal",
-          (SELECT COALESCE(SUM(CAST(amount AS BIGINT)), 0) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(@0 AS DATETIME2) AND created_at < CAST(@1 AS DATETIME2)) AS "revenuePeriod",
-          (SELECT COALESCE(SUM(CAST(amount AS BIGINT)), 0) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(@2 AS DATETIME2) AND created_at < CAST(@0 AS DATETIME2)) AS "revenuePreviousPeriod",
+          (SELECT COALESCE(SUM(CAST(amount AS BIGINT)), 0) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(@3 AS DATETIME2) AND created_at < CAST(@4 AS DATETIME2)) AS "revenuePeriod",
+          (SELECT COALESCE(SUM(CAST(amount AS BIGINT)), 0) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(@5 AS DATETIME2) AND created_at < CAST(@3 AS DATETIME2)) AS "revenuePreviousPeriod",
           (SELECT COALESCE(SUM(CAST(amount AS BIGINT)), 0) FROM business_orders WHERE transaction_id IS NOT NULL) AS "revenueTotal",
-          (SELECT CAST(COUNT(*) AS INT) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(@0 AS DATETIME2) AND created_at < CAST(@1 AS DATETIME2)) AS "paidOrdersPeriod",
+          (SELECT CAST(COUNT(*) AS INT) FROM business_orders WHERE transaction_id IS NOT NULL AND created_at >= CAST(@3 AS DATETIME2) AND created_at < CAST(@4 AS DATETIME2)) AS "paidOrdersPeriod",
           (SELECT CAST(COUNT(DISTINCT user_id) AS INT) FROM business_orders WHERE active_until > SYSUTCDATETIME()) AS "activeBusinessSubscribers"`,
-        rangeParams,
+        totalRangeParams,
       ),
       seriesQuery,
       this.db.query<
@@ -280,17 +347,17 @@ export class AccountsService {
           (SELECT CAST(COUNT(*) AS INT) FROM ai_jobs WHERE kind = 'chat' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "aiChat",
           (SELECT CAST(COUNT(*) AS INT) FROM ai_jobs WHERE kind = 'summary' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "aiSummary",
           (SELECT CAST(COUNT(*) AS INT) FROM ai_jobs WHERE kind = 'reply_suggestions' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "aiReplySuggestions",
-          (SELECT CAST(COUNT(*) AS INT) FROM reports) AS "reportsTotal",
-          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE status = 'open') AS "reportsOpen",
-          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE status = 'reviewing') AS "reportsReviewing",
-          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE status = 'resolved') AS "reportsResolved",
-          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE status = 'dismissed') AS "reportsDismissed",
-          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE target_type = 'user') AS "reportsUser",
-          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE target_type = 'message') AS "reportsMessage",
-          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE target_type = 'attachment') AS "reportsAttachment",
-          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE target_type = 'call') AS "reportsCall",
-          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE target_type = 'conversation') AS "reportsConversation"`,
-        [startStr, endNextStr],
+          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "reportsTotal",
+          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE status = 'open' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "reportsOpen",
+          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE status = 'reviewing' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "reportsReviewing",
+          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE status = 'resolved' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "reportsResolved",
+          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE status = 'dismissed' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "reportsDismissed",
+          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE target_type = 'user' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "reportsUser",
+          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE target_type = 'message' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "reportsMessage",
+          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE target_type = 'attachment' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "reportsAttachment",
+          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE target_type = 'call' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "reportsCall",
+          (SELECT CAST(COUNT(*) AS INT) FROM reports WHERE target_type = 'conversation' AND created_at >= CAST(@0 AS DATETIMEOFFSET) AND created_at < CAST(@1 AS DATETIMEOFFSET)) AS "reportsConversation"`,
+        [startDto, endNextDto],
       ),
     ]);
     const u = userRows[0];
@@ -394,10 +461,55 @@ export class AccountsService {
     if (input.status)
       query.andWhere('user.status = :status', { status: input.status });
     if (input.role) query.andWhere('user.role = :role', { role: input.role });
+    const fromDate = parseBoundDate(input.from, false);
+    if (fromDate) {
+      query.andWhere('user.createdAt >= :from', { from: fromDate });
+    }
+    const toDate = parseBoundDate(input.to, true);
+    if (toDate) {
+      query.andWhere('user.createdAt <= :to', { to: toDate });
+    }
     if (input.cursor)
       query.andWhere('user.id > :cursor', { cursor: input.cursor });
-    return pageResult(
-      (await query.getMany()).map((u) => ({
+
+    const sumWhere: string[] = [];
+    const sumParams: unknown[] = [];
+    if (fromDate) {
+      sumWhere.push(`created_at >= @${sumParams.length}`);
+      sumParams.push(fromDate);
+    }
+    if (toDate) {
+      sumWhere.push(`created_at <= @${sumParams.length}`);
+      sumParams.push(toDate);
+    }
+    const sumClause = sumWhere.length ? `WHERE ${sumWhere.join(' AND ')}` : '';
+
+    const [rows, summaryRows] = await Promise.all([
+      query.getMany(),
+      typeof this.db.query === 'function'
+        ? this.db.query<
+            {
+              total?: number;
+              active?: number;
+              blocked?: number;
+              deleted?: number;
+              admins?: number;
+            }[]
+          >(
+            `SELECT
+               CAST(COUNT(*) AS INT) AS total,
+               CAST(COALESCE(SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END), 0) AS INT) AS active,
+               CAST(COALESCE(SUM(CASE WHEN status = 'blocked' THEN 1 ELSE 0 END), 0) AS INT) AS blocked,
+               CAST(COALESCE(SUM(CASE WHEN status = 'deleted' THEN 1 ELSE 0 END), 0) AS INT) AS deleted,
+               CAST(COALESCE(SUM(CASE WHEN role = 'admin' THEN 1 ELSE 0 END), 0) AS INT) AS admins
+             FROM users
+             ${sumClause}`,
+            sumParams,
+          )
+        : Promise.resolve(undefined),
+    ]);
+    const paged = pageResult(
+      rows.map((u) => ({
         id: u.id,
         displayName: u.displayName,
         email: u.email,
@@ -408,6 +520,18 @@ export class AccountsService {
       })),
       input.limit,
     );
+    const s = Array.isArray(summaryRows) ? summaryRows[0] : undefined;
+    const summary =
+      s && typeof s.total === 'number'
+        ? {
+            total: Number(s.total ?? 0),
+            active: Number(s.active ?? 0),
+            blocked: Number(s.blocked ?? 0),
+            deleted: Number(s.deleted ?? 0),
+            admins: Number(s.admins ?? 0),
+          }
+        : undefined;
+    return summary ? { ...paged, summary } : paged;
   }
   async userOverview(actor: User, userId: string) {
     this.admin(actor);
@@ -551,6 +675,26 @@ export class AccountsService {
         throw new HttpException({ code: 'ADMIN_ACCOUNT_PROTECTED' }, 403);
       if (user.status === 'deleted' && status === 'blocked')
         throw new HttpException({ code: 'USER_UNAVAILABLE' }, 409);
+      const updatedCalls: {
+        id: string;
+        conversationId: string;
+        initiatorId: string;
+        type: 'audio' | 'video';
+        status:
+          'ringing' | 'active' | 'ended' | 'rejected' | 'missed' | 'cancelled';
+        ringExpiresAt: Date;
+        startedAt: Date | null;
+        endedAt: Date | null;
+        createdAt: Date;
+        updatedAt: Date;
+        participants: {
+          userId: string;
+          status: string;
+          invitedAt: Date;
+          joinedAt: Date | null;
+          leftAt: Date | null;
+        }[];
+      }[] = [];
       if (status !== 'active') {
         await manager
           .getRepository(Session)
@@ -563,42 +707,187 @@ export class AccountsService {
           .where({ userId, revokedAt: IsNull() })
           .execute();
         if (typeof manager.query === 'function') {
-          await manager.query(
-            `UPDATE call_participants
-             SET status = CASE WHEN status = 'joined' THEN 'left' ELSE 'rejected' END,
-                 left_at = CASE
-                   WHEN status = 'joined' THEN CASE
-                     WHEN SYSDATETIMEOFFSET() >= joined_at THEN SYSDATETIMEOFFSET()
-                     ELSE joined_at
-                   END
-                   ELSE NULL
-                 END,
-                 updated_at = SYSDATETIMEOFFSET()
-             WHERE user_id = @0 AND status IN ('invited', 'accepted', 'joined')`,
-            [userId],
-          );
-          await manager.query(
-            `UPDATE calls
-             SET status = CASE WHEN status = 'ringing' THEN 'cancelled' ELSE 'ended' END,
-                 ended_at = COALESCE(
-                   ended_at,
+          const affectedParticipantCalls: { callId: string }[] =
+            await manager.query(
+              `UPDATE cp
+               SET cp.status = CASE WHEN cp.status = 'joined' THEN 'left' ELSE 'rejected' END,
+                   cp.left_at = CASE
+                     WHEN cp.status = 'joined' THEN CASE
+                       WHEN SYSDATETIMEOFFSET() >= cp.joined_at THEN SYSDATETIMEOFFSET()
+                       ELSE cp.joined_at
+                     END
+                     ELSE NULL
+                   END,
+                   cp.updated_at = SYSDATETIMEOFFSET()
+               OUTPUT INSERTED.call_id AS "callId"
+               FROM call_participants cp
+               JOIN calls c ON c.id = cp.call_id
+               WHERE cp.user_id = @0
+                 AND c.status IN ('ringing', 'active')
+                 AND cp.status IN ('invited', 'accepted', 'joined')`,
+              [userId],
+            );
+          const closedCalls: { id: string }[] = await manager.query(
+            `UPDATE c
+             SET c.status = CASE WHEN c.status = 'ringing' THEN 'cancelled' ELSE 'ended' END,
+                 c.ended_at = COALESCE(
+                   c.ended_at,
                    CASE
-                     WHEN started_at IS NOT NULL AND SYSDATETIMEOFFSET() < started_at THEN started_at
-                     WHEN SYSDATETIMEOFFSET() < created_at THEN created_at
+                     WHEN c.started_at IS NOT NULL AND SYSDATETIMEOFFSET() < c.started_at THEN c.started_at
+                     WHEN SYSDATETIMEOFFSET() < c.created_at THEN c.created_at
                      ELSE SYSDATETIMEOFFSET()
                    END
                  ),
-                 updated_at = SYSDATETIMEOFFSET()
-             WHERE status IN ('ringing', 'active')
+                 c.updated_at = SYSDATETIMEOFFSET()
+             OUTPUT INSERTED.id AS "id"
+             FROM calls c
+             JOIN conversations conv ON conv.id = c.conversation_id
+             WHERE c.status IN ('ringing', 'active')
+               AND EXISTS (
+                 SELECT 1 FROM call_participants cp_self
+                 WHERE cp_self.call_id = c.id AND cp_self.user_id = @0
+               )
                AND (
-                 initiator_id = @0
+                 c.initiator_id = @0
+                 OR conv.type = 'direct'
                  OR NOT EXISTS (
                    SELECT 1 FROM call_participants cp
-                   WHERE cp.call_id = calls.id AND cp.status IN ('accepted', 'joined')
+                   WHERE cp.call_id = c.id AND cp.status IN ('accepted', 'joined')
+                 )
+                 OR (
+                   c.status = 'ringing'
+                   AND NOT EXISTS (
+                     SELECT 1 FROM call_participants cp
+                     WHERE cp.call_id = c.id AND cp.status = 'invited'
+                   )
                  )
                )`,
             [userId],
           );
+          const closedCallIds = Array.isArray(closedCalls)
+            ? [...new Set(closedCalls.map((row) => row.id).filter(Boolean))]
+            : [];
+          if (closedCallIds.length > 0) {
+            await manager.query(
+              `UPDATE call_participants
+               SET status = CASE
+                     WHEN status = 'joined' THEN 'left'
+                     WHEN status = 'accepted' THEN 'cancelled'
+                     ELSE 'missed'
+                   END,
+                   left_at = CASE
+                     WHEN status = 'joined' THEN CASE
+                       WHEN SYSDATETIMEOFFSET() >= joined_at THEN SYSDATETIMEOFFSET()
+                       ELSE joined_at
+                     END
+                     ELSE NULL
+                   END,
+                   updated_at = SYSDATETIMEOFFSET()
+               WHERE call_id IN (${closedCallIds.map((_, i) => `@${i}`).join(', ')})
+                 AND status IN ('invited', 'accepted', 'joined')`,
+              closedCallIds,
+            );
+          }
+          const publishCallIds = [
+            ...new Set([
+              ...(Array.isArray(affectedParticipantCalls)
+                ? affectedParticipantCalls.map((r) => r.callId).filter(Boolean)
+                : []),
+              ...closedCallIds,
+            ]),
+          ];
+          if (publishCallIds.length > 0) {
+            const placeholders = publishCallIds
+              .map((_, i) => `@${i}`)
+              .join(', ');
+            const [callRows, participantRows] = await Promise.all([
+              manager.query<
+                {
+                  id: string;
+                  conversationId: string;
+                  initiatorId: string;
+                  type: 'audio' | 'video';
+                  status:
+                    | 'ringing'
+                    | 'active'
+                    | 'ended'
+                    | 'rejected'
+                    | 'missed'
+                    | 'cancelled';
+                  ringExpiresAt: Date;
+                  startedAt: Date | null;
+                  endedAt: Date | null;
+                  createdAt: Date;
+                  updatedAt: Date;
+                }[]
+              >(
+                `SELECT
+                   id,
+                   conversation_id AS "conversationId",
+                   initiator_id AS "initiatorId",
+                   type,
+                   status,
+                   ring_expires_at AS "ringExpiresAt",
+                   started_at AS "startedAt",
+                   ended_at AS "endedAt",
+                   created_at AS "createdAt",
+                   updated_at AS "updatedAt"
+                 FROM calls
+                 WHERE id IN (${placeholders})`,
+                publishCallIds,
+              ),
+              manager.query<
+                {
+                  callId: string;
+                  userId: string;
+                  status: string;
+                  invitedAt: Date;
+                  joinedAt: Date | null;
+                  leftAt: Date | null;
+                }[]
+              >(
+                `SELECT
+                   call_id AS "callId",
+                   user_id AS "userId",
+                   status,
+                   invited_at AS "invitedAt",
+                   joined_at AS "joinedAt",
+                   left_at AS "leftAt"
+                 FROM call_participants
+                 WHERE call_id IN (${placeholders})
+                 ORDER BY user_id ASC`,
+                publishCallIds,
+              ),
+            ]);
+            const byCall = new Map<
+              string,
+              {
+                userId: string;
+                status: string;
+                invitedAt: Date;
+                joinedAt: Date | null;
+                leftAt: Date | null;
+              }[]
+            >();
+            for (const p of participantRows ?? []) {
+              const key = p.callId.toLowerCase();
+              const list = byCall.get(key) ?? [];
+              list.push({
+                userId: p.userId,
+                status: p.status,
+                invitedAt: p.invitedAt,
+                joinedAt: p.joinedAt,
+                leftAt: p.leftAt,
+              });
+              byCall.set(key, list);
+            }
+            for (const c of callRows ?? []) {
+              updatedCalls.push({
+                ...c,
+                participants: byCall.get(c.id.toLowerCase()) ?? [],
+              });
+            }
+          }
         }
       }
       await manager.getRepository(User).update(userId, { status });
@@ -609,19 +898,27 @@ export class AccountsService {
         targetId: userId,
         metadata: { previousStatus: user.status },
       });
-      return { id: userId, status };
+      return { id: userId, status, updatedCalls };
     });
+    for (const call of result.updatedCalls) {
+      this.events.publish?.({
+        name: 'call:updated',
+        conversationId: call.conversationId,
+        targetUserIds: call.participants.map((p) => p.userId),
+        payload: { call },
+      });
+    }
     this.events.accessChanged(
       userId,
       status === 'active' ? 'active' : 'blocked',
     );
-    return result;
+    return { id: result.id, status: result.status };
   }
   async role(actor: User, userId: string, role: 'user' | 'admin') {
     this.admin(actor);
     if (actor.id === userId && role !== 'admin')
       throw new HttpException({ code: 'CANNOT_CHANGE_SELF_ROLE' }, 403);
-    return this.db.transaction(async (manager) => {
+    const updated = await this.db.transaction(async (manager) => {
       const user = await manager.getRepository(User).findOne({
         where: { id: userId },
         lock: { mode: 'pessimistic_write' },
@@ -646,6 +943,8 @@ export class AccountsService {
         status: user.status,
       };
     });
+    this.events.accessChanged(userId);
+    return updated;
   }
   async deleteContent(
     actor: User,
@@ -857,14 +1156,10 @@ export class AccountsService {
       query.andWhere("log.action LIKE :action ESCAPE '\\'", {
         action: `%${input.action.replace(/[\\%_]/g, '\\$&')}%`,
       });
-    if (input.from)
-      query.andWhere('log.createdAt >= :from', { from: new Date(input.from) });
-    if (input.to) {
-      const toDate = /^\d{4}-\d{2}-\d{2}$/.test(input.to)
-        ? new Date(`${input.to}T23:59:59.999Z`)
-        : new Date(input.to);
-      query.andWhere('log.createdAt <= :to', { to: toDate });
-    }
+    const fromDate = parseBoundDate(input.from, false);
+    if (fromDate) query.andWhere('log.createdAt >= :from', { from: fromDate });
+    const toDate = parseBoundDate(input.to, true);
+    if (toDate) query.andWhere('log.createdAt <= :to', { to: toDate });
     if (input.cursor) {
       const cursorRow = await repo.findOneBy({ id: input.cursor });
       if (!cursorRow) throw new HttpException({ code: 'INVALID_CURSOR' }, 400);
@@ -1125,44 +1420,72 @@ export class AccountsService {
             [JSON.stringify(deletedRows.map((r) => r.id))],
           );
         }
-        if (input.scope === 'both' && deletedRows.length) {
-          const mediaIds = deletedRows
-            .filter((r) => ['image', 'file', 'voice'].includes(r.type))
-            .map((r) => r.id);
-          if (mediaIds.length) {
-            const attached = await manager.query<{ objectKey: string }[]>(
-              `UPDATE attachments
-               SET status = 'expired', message_id = NULL, updated_at = SYSDATETIMEOFFSET()
-               OUTPUT DELETED.object_key AS "objectKey"
-               WHERE status = 'attached' AND message_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@0))`,
-              [JSON.stringify(mediaIds)],
-            );
-            for (const row of attached) objectKeysToRemove.push(row.objectKey);
-            expiredAttachments += attached.length;
+        if (input.scope === 'both') {
+          if (deletedRows.length) {
+            const mediaIds = deletedRows
+              .filter((r) => ['image', 'file', 'voice'].includes(r.type))
+              .map((r) => r.id);
+            if (mediaIds.length) {
+              const attached = await manager.query<{ objectKey: string }[]>(
+                `UPDATE attachments
+                 SET status = 'expired', message_id = NULL, updated_at = SYSDATETIMEOFFSET()
+                 OUTPUT DELETED.object_key AS "objectKey"
+                 WHERE status = 'attached' AND message_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@0))`,
+                [JSON.stringify(mediaIds)],
+              );
+              for (const row of attached)
+                objectKeysToRemove.push(row.objectKey);
+              expiredAttachments += attached.length;
+            }
           }
+          const softDeletedAttached = await manager.query<
+            { objectKey: string }[]
+          >(
+            `UPDATE a
+             SET a.status = 'expired', a.message_id = NULL, a.updated_at = SYSDATETIMEOFFSET()
+             OUTPUT DELETED.object_key AS "objectKey"
+             FROM attachments a
+             INNER JOIN messages m ON m.id = a.message_id
+             WHERE a.status = 'attached'
+               AND m.deleted_at IS NOT NULL
+               AND a.created_at < DATEADD(day, -@0, SYSDATETIMEOFFSET())`,
+            [input.days],
+          );
+          for (const row of softDeletedAttached)
+            objectKeysToRemove.push(row.objectKey);
+          expiredAttachments += softDeletedAttached.length;
         }
       } else {
         const mediaRows = await manager.query<
           {
             messageId: string;
+            deletedAt: Date | null;
+            attachmentId: string;
             objectKey: string;
           }[]
         >(
-          `SELECT m.id AS "messageId", a.object_key AS "objectKey"
+          `SELECT
+             m.id AS "messageId",
+             m.deleted_at AS "deletedAt",
+             a.id AS "attachmentId",
+             a.object_key AS "objectKey"
            FROM messages m
            JOIN attachments a ON a.message_id = m.id
            WHERE a.status = 'attached'
-             AND m.deleted_at IS NULL
              AND m.type IN ('image', 'file', 'voice')
              AND a.created_at < DATEADD(day, -@0, SYSDATETIMEOFFSET())`,
           [input.days],
         );
-        const deletedMediaMessageIds = [
-          ...new Set(mediaRows.map((row) => row.messageId)),
+        const liveMediaMessageIds = [
+          ...new Set(
+            mediaRows
+              .filter((row) => !row.deletedAt)
+              .map((row) => row.messageId),
+          ),
         ];
-        deletedMessages = deletedMediaMessageIds.length;
-        if (deletedMediaMessageIds.length) {
-          const idsJson = JSON.stringify(deletedMediaMessageIds);
+        deletedMessages = liveMediaMessageIds.length;
+        if (liveMediaMessageIds.length) {
+          const idsJson = JSON.stringify(liveMediaMessageIds);
           await manager.query(
             `UPDATE messages
              SET deleted_at = CASE WHEN SYSDATETIMEOFFSET() > created_at THEN SYSDATETIMEOFFSET() ELSE created_at END
@@ -1173,11 +1496,16 @@ export class AccountsService {
             `DELETE FROM message_pins WHERE message_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@0))`,
             [idsJson],
           );
+        }
+        const attachmentIds = [
+          ...new Set(mediaRows.map((row) => row.attachmentId)),
+        ];
+        if (attachmentIds.length) {
           await manager.query(
             `UPDATE attachments
              SET status = 'expired', message_id = NULL, updated_at = SYSDATETIMEOFFSET()
-             WHERE status = 'attached' AND message_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@0))`,
-            [idsJson],
+             WHERE status = 'attached' AND id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(@0))`,
+            [JSON.stringify(attachmentIds)],
           );
         }
         for (const row of mediaRows) objectKeysToRemove.push(row.objectKey);
@@ -1319,20 +1647,17 @@ export class AccountsService {
     this.admin(actor);
     await cleanupExpiredPendingOrders(this.db);
     const limit = Math.min(Math.max(Number(input.limit || 100), 1), 200);
-    const where: string[] = [];
+    const baseWhere: string[] = [];
     const params: unknown[] = [];
 
-    if (input.status === 'paid') where.push('o.transaction_id IS NOT NULL');
-    else if (input.status === 'pending') where.push('o.transaction_id IS NULL');
-
     if (input.plan === 'lite') {
-      where.push("LEFT(o.plan_id, 4) <> 'pro_'");
+      baseWhere.push("LEFT(o.plan_id, 4) <> 'pro_'");
     } else if (input.plan === 'pro') {
-      where.push("LEFT(o.plan_id, 4) = 'pro_'");
+      baseWhere.push("LEFT(o.plan_id, 4) = 'pro_'");
     } else if (input.plan === 'monthly') {
-      where.push("o.plan_id IN ('monthly', 'lite_monthly', 'pro_monthly')");
+      baseWhere.push("o.plan_id IN ('monthly', 'lite_monthly', 'pro_monthly')");
     } else if (input.plan === 'yearly') {
-      where.push("o.plan_id IN ('yearly', 'lite_yearly', 'pro_yearly')");
+      baseWhere.push("o.plan_id IN ('yearly', 'lite_yearly', 'pro_yearly')");
     } else if (
       input.plan === 'lite_monthly' ||
       input.plan === 'lite_yearly' ||
@@ -1340,11 +1665,11 @@ export class AccountsService {
       input.plan === 'pro_yearly'
     ) {
       if (input.plan === 'lite_monthly') {
-        where.push("o.plan_id IN ('lite_monthly', 'monthly')");
+        baseWhere.push("o.plan_id IN ('lite_monthly', 'monthly')");
       } else if (input.plan === 'lite_yearly') {
-        where.push("o.plan_id IN ('lite_yearly', 'yearly')");
+        baseWhere.push("o.plan_id IN ('lite_yearly', 'yearly')");
       } else {
-        where.push(`o.plan_id = @${params.length}`);
+        baseWhere.push(`o.plan_id = @${params.length}`);
         params.push(input.plan);
       }
     }
@@ -1352,29 +1677,34 @@ export class AccountsService {
     if (input.query) {
       const escaped = input.query.replace(/[\\%_]/g, '\\$&');
       const idx = params.length;
-      where.push(
+      baseWhere.push(
         `(o.code LIKE @${idx} ESCAPE '\\' OR u.display_name LIKE @${idx} ESCAPE '\\' OR u.email LIKE @${idx} ESCAPE '\\' OR ISNULL(o.transaction_id, '') LIKE @${idx} ESCAPE '\\')`,
       );
       params.push(`%${escaped}%`);
     }
 
-    if (input.from) {
-      const fromDate = new Date(input.from);
-      if (!Number.isNaN(fromDate.getTime())) {
-        where.push(`o.created_at >= @${params.length}`);
-        params.push(fromDate);
-      }
+    const fromDate = parseBoundDate(input.from, false);
+    if (fromDate) {
+      baseWhere.push(`o.created_at >= @${params.length}`);
+      params.push(fromDate);
     }
 
-    if (input.to) {
-      const toDate = new Date(input.to);
-      if (!Number.isNaN(toDate.getTime())) {
-        where.push(`o.created_at <= @${params.length}`);
-        params.push(toDate);
-      }
+    const toDate = parseBoundDate(input.to, true);
+    if (toDate) {
+      baseWhere.push(`o.created_at <= @${params.length}`);
+      params.push(toDate);
     }
 
-    const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const summaryWhereClause = baseWhere.length
+      ? `WHERE ${baseWhere.join(' AND ')}`
+      : '';
+    const itemWhere = [...baseWhere];
+    if (input.status === 'paid') itemWhere.push('o.transaction_id IS NOT NULL');
+    else if (input.status === 'pending')
+      itemWhere.push('o.transaction_id IS NULL');
+    const itemWhereClause = itemWhere.length
+      ? `WHERE ${itemWhere.join(' AND ')}`
+      : '';
     const filterParams = [...params];
     const limitIdx = params.length;
     const orderParams = [...params, limit];
@@ -1457,7 +1787,7 @@ export class AccountsService {
             COUNT(DISTINCT CASE WHEN o.active_until > SYSUTCDATETIME() THEN o.user_id END) AS activeSubscribers
           FROM business_orders o
           INNER JOIN users u ON u.id = o.user_id
-          ${whereClause}`,
+          ${summaryWhereClause}`,
           filterParams,
         ),
         this.db.query<
@@ -1493,7 +1823,7 @@ export class AccountsService {
             o.active_until AS activeUntil
           FROM business_orders o
           INNER JOIN users u ON u.id = o.user_id
-          ${whereClause}
+          ${itemWhereClause}
           ORDER BY o.created_at DESC`,
           orderParams,
         ),

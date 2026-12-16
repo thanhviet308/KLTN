@@ -374,7 +374,7 @@ export class FriendshipsService {
       await manager
         .getRepository(MessageRequest)
         .update(
-          { pairLowId: low, pairHighId: high },
+          { pairLowId: low, pairHighId: high, status: 'pending' },
           { status: 'cancelled', respondedAt: new Date() },
         );
       removed = true;

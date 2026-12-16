@@ -127,13 +127,20 @@ export function AutoReplyDialog({
 
   const outsideNow = checkOutsideNow(startTime, endTime);
 
-  async function save(nextEnabled = enabled, closeAfterSave = false) {
-    if (aiEnabled && knowledgeBase.trim().length < 10) {
+  async function save(
+    nextEnabled = enabled,
+    closeAfterSave = false,
+    previousEnabled = enabled,
+  ) {
+    const trimmedKnowledgeBase = knowledgeBase.trim();
+    if (nextEnabled && aiEnabled && trimmedKnowledgeBase.length < 10) {
+      setEnabled(previousEnabled);
       setError(
         'Vui lòng nhập thông tin dịch vụ, bảng giá hoặc câu hỏi thường gặp (tối thiểu 10 ký tự) khi bật Lễ tân AI.',
       );
       return;
     }
+    const effectiveAiEnabled = aiEnabled && trimmedKnowledgeBase.length >= 10;
     setSaving(true);
     setError('');
     setSavedNotice('');
@@ -149,9 +156,9 @@ export function AutoReplyDialog({
           timezoneOffset: tzOffset,
           cooldownHours,
           body: body.trim(),
-          aiEnabled,
+          aiEnabled: effectiveAiEnabled,
           businessName: businessName.trim(),
-          knowledgeBase: knowledgeBase.trim(),
+          knowledgeBase: trimmedKnowledgeBase,
         },
         'PUT',
       );
@@ -177,6 +184,7 @@ export function AutoReplyDialog({
           : 'Đã lưu (trạng thái đang tắt).',
       );
     } catch (e) {
+      setEnabled(previousEnabled);
       setError(api.errorMessage(e));
     } finally {
       setSaving(false);
@@ -263,9 +271,10 @@ export function AutoReplyDialog({
           disabled={loading || saving}
           className={`business-autoreply-switch ${enabled ? 'is-on' : ''}`}
           onClick={() => {
-            const next = !enabled;
+            const previous = enabled;
+            const next = !previous;
             setEnabled(next);
-            void save(next);
+            void save(next, false, previous);
           }}
         >
           <Power size={14} aria-hidden="true" />

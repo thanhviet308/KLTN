@@ -36,6 +36,9 @@ import { User } from './user.entity';
 @Index('conversations_direct_high_idx', ['directUserHighId'], {
   where: "type = 'direct'",
 })
+@Index('business_community', ['businessSponsor'], {
+  where: 'business_sponsor IS NOT NULL AND deleted_at IS NULL',
+})
 export class Conversation {
   @Column({
     name: 'business_sponsor',

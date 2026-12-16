@@ -556,10 +556,14 @@ export class ConversationsService {
       .take(input.limit + 1);
     if (input.cursor) {
       const cursorResult = await this.get(actorId, input.cursor);
+      const cursorUpdatedAt =
+        cursorResult.conversation.updatedAt instanceof Date
+          ? cursorResult.conversation.updatedAt.toISOString()
+          : String(cursorResult.conversation.updatedAt);
       query.andWhere(
-        '(conversation.updatedAt < :cursorUpdatedAt OR (conversation.updatedAt = :cursorUpdatedAt AND member.conversationId < :cursor))',
+        '(conversation.updatedAt < CAST(:cursorUpdatedAt AS DATETIMEOFFSET) OR (conversation.updatedAt = CAST(:cursorUpdatedAt AS DATETIMEOFFSET) AND member.conversationId < :cursor))',
         {
-          cursorUpdatedAt: cursorResult.conversation.updatedAt,
+          cursorUpdatedAt,
           cursor: input.cursor,
         },
       );
@@ -908,7 +912,7 @@ export class ConversationsService {
       const query = manager
         .getRepository(ConversationMember)
         .createQueryBuilder('member')
-        .innerJoinAndSelect('member.user', 'user')
+        .innerJoinAndSelect('member.user', 'user', "user.status = 'active'")
         .innerJoin(
           ConversationMemberPeriod,
           'period',
@@ -1214,6 +1218,19 @@ export class ConversationsService {
         userId,
         true,
       );
+      if (
+        actorId !== userId &&
+        conversation.businessSponsor &&
+        conversation.businessSponsor.toLowerCase() === actorId.toLowerCase() &&
+        typeof manager.query === 'function'
+      ) {
+        // Match upgradeCommunity's lock on the target user so concurrent
+        // transfers/upgrades cannot bypass Lite/Pro community quotas.
+        await manager.query(
+          'SELECT id FROM users WITH (UPDLOCK,HOLDLOCK) WHERE id=@0',
+          [target.userId],
+        );
+      }
       await this.activeUsers(manager, [actorId, userId]);
       if (actorId !== userId) {
         const members = manager.getRepository(ConversationMember);

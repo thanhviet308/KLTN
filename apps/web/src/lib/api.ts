@@ -2,6 +2,42 @@ import type { SharedUserProfile } from '@chat/contracts/business-rules';
 import { BACKEND_ORIGIN } from './config';
 import { clearHistoryCache } from './chat-history-cache';
 
+function sanitizeUploadFileName(
+  originalName: string | null | undefined,
+  fallback = 'file',
+): string {
+  let cleaned = '';
+  for (const ch of originalName ?? '') {
+    const code = ch.charCodeAt(0);
+    cleaned +=
+      code <= 0x1f || code === 0x7f || ch === '/' || ch === '\\' ? '_' : ch;
+  }
+  cleaned = cleaned.trim();
+  if (!cleaned) return fallback;
+  if (cleaned.length <= 255) return cleaned;
+  const extMatch = /(\.[a-z0-9]{1,16})$/i.exec(cleaned);
+  const ext = extMatch?.[1] ?? '';
+  const baseLimit = Math.max(1, 255 - ext.length);
+  const base = cleaned
+    .slice(0, ext ? cleaned.length - ext.length : cleaned.length)
+    .slice(0, baseLimit)
+    .trim();
+  return `${base || fallback}${ext}`.slice(0, 255);
+}
+
+function normalizeUploadMimeType(rawMime?: string | null): string {
+  const base = (rawMime ?? '').trim().toLowerCase().split(';')[0]?.trim() ?? '';
+  if (
+    base.length >= 1 &&
+    base.length <= 127 &&
+    base.indexOf('/') > 0 &&
+    base.indexOf('/') < base.length - 1
+  ) {
+    return base;
+  }
+  return 'application/octet-stream';
+}
+
 // Local development uses Vite's proxy so HttpOnly session cookies stay same-site.
 export const API_ORIGIN = import.meta.env.DEV ? '' : BACKEND_ORIGIN;
 
@@ -181,6 +217,17 @@ const missingFileUntil = new Map<string, number>();
 let fileCacheBytes = 0;
 const FILE_CACHE_LIMIT = 50 * 1024 * 1024;
 
+function isTimeoutError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const name = (error as { name?: unknown }).name;
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
+function isUnreadableFileError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  return (error as { name?: unknown }).name === 'NotReadableError';
+}
+
 async function request<T>(
   path: string,
   body?: unknown,
@@ -211,6 +258,7 @@ async function request<T>(
   } catch (error) {
     if (error instanceof ApiError && error.code === 'SESSION_CHANGED')
       throw error;
+    if (isTimeoutError(error)) throw new ApiError(408, 'REQUEST_TIMEOUT');
     if (
       !canRetryTransient ||
       (typeof navigator !== 'undefined' && navigator.onLine === false)
@@ -229,6 +277,8 @@ async function request<T>(
         retryError.code === 'SESSION_CHANGED'
       )
         throw retryError;
+      if (isTimeoutError(retryError))
+        throw new ApiError(408, 'REQUEST_TIMEOUT');
       throw new ApiError(0, 'NETWORK_ERROR');
     }
   }
@@ -246,6 +296,8 @@ async function request<T>(
         retryError.code === 'SESSION_CHANGED'
       )
         throw retryError;
+      if (isTimeoutError(retryError))
+        throw new ApiError(408, 'REQUEST_TIMEOUT');
       throw new ApiError(0, 'NETWORK_ERROR');
     }
   }
@@ -348,32 +400,53 @@ async function binaryRequest(path: string, file?: Blob): Promise<Response> {
           ...(file ? { 'Content-Type': 'application/octet-stream' } : {}),
         },
         body: file,
-        signal: AbortSignal.timeout(60000),
+        signal: AbortSignal.timeout(file ? 120_000 : 60_000),
       }),
     );
   try {
-    const attemptedToken = await accessToken();
+    let currentToken = await accessToken();
     let response: Response;
     let transientRetryUsed = false;
     try {
-      response = await attempt(attemptedToken);
-    } catch {
+      response = await attempt(currentToken);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'SESSION_CHANGED') {
+        throw error;
+      }
+      if (isTimeoutError(error)) {
+        throw new ApiError(408, file ? 'UPLOAD_TIMEOUT' : 'REQUEST_TIMEOUT');
+      }
+      if (isUnreadableFileError(error)) {
+        throw new ApiError(0, 'FILE_UNREADABLE');
+      }
       // Uploads are idempotent by clientMessageId. A local development proxy
       // can briefly retain a stale upstream socket after a reload/restart.
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await new Promise((resolve) => setTimeout(resolve, 400));
       transientRetryUsed = true;
-      response = await attempt(await accessToken());
+      currentToken = await accessToken();
+      response = await attempt(currentToken);
     }
     if (response.status === 401) {
-      if (token === attemptedToken) await refresh();
-      response = await attempt(await accessToken());
+      if (token === currentToken) await refresh();
+      currentToken = await accessToken();
+      response = await attempt(currentToken);
     }
-    if (response.status >= 500 && !transientRetryUsed) {
+    if (file && response.status === 503) {
+      // Retry UPLOAD_BUSY / transient upstream 503 with progressive backoff
+      // so concurrent uploads can finish rather than failing immediately.
+      for (const delayMs of [1200, 2500]) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        currentToken = await accessToken();
+        response = await attempt(currentToken);
+        if (response.status !== 503) break;
+      }
+    } else if (response.status >= 500 && !transientRetryUsed) {
       // Retry one transient server/proxy failure automatically. The upload URL
       // retains the same clientMessageId, preventing a duplicate message when
       // the first request reached the API but its response was interrupted.
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      response = await attempt(await accessToken());
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      currentToken = await accessToken();
+      response = await attempt(currentToken);
     }
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
@@ -385,6 +458,12 @@ async function binaryRequest(path: string, file?: Blob): Promise<Response> {
     return response;
   } catch (error) {
     if (error instanceof ApiError) throw error;
+    if (isTimeoutError(error)) {
+      throw new ApiError(408, file ? 'UPLOAD_TIMEOUT' : 'REQUEST_TIMEOUT');
+    }
+    if (isUnreadableFileError(error)) {
+      throw new ApiError(0, 'FILE_UNREADABLE');
+    }
     throw new ApiError(0, 'NETWORK_ERROR');
   }
 }
@@ -396,11 +475,13 @@ export async function uploadChatFile<T>(
   type: 'image' | 'file' | 'voice',
   durationSeconds?: number,
 ) {
+  const fallbackName =
+    type === 'image' ? 'image' : type === 'voice' ? 'voice' : 'file';
   const query = new URLSearchParams({
     clientMessageId,
-    fileName: file.name,
+    fileName: sanitizeUploadFileName(file.name, fallbackName),
     type,
-    mimeType: file.type || 'application/octet-stream',
+    mimeType: normalizeUploadMimeType(file.type),
   });
   if (
     type === 'voice' &&
@@ -536,7 +617,9 @@ export async function reportImage(
 }
 
 export async function uploadReportEvidence(reportId: string, file: File) {
-  const query = new URLSearchParams({ fileName: file.name });
+  const query = new URLSearchParams({
+    fileName: sanitizeUploadFileName(file.name, 'evidence.webp'),
+  });
   return (
     await binaryRequest(`/reports/${reportId}/evidence?${query}`, file)
   ).json() as Promise<{ attached: boolean }>;
@@ -663,20 +746,27 @@ export function errorMessage(error: unknown) {
       FILE_TOO_LARGE:
         'Tệp vượt quá giới hạn dung lượng của gói hiện tại (nâng cấp Business để gửi tới 50 MB).',
       EMPTY_FILE: 'Không thể gửi tệp rỗng.',
+      INVALID_CONTENT_TYPE: 'Định dạng tải lên không hợp lệ. Vui lòng thử lại.',
       INVALID_IMAGE:
-        'Ảnh không hợp lệ. Chọn ảnh PNG, JPEG hoặc WebP tĩnh, tối đa 16 triệu pixel.',
+        'Ảnh không hợp lệ hoặc định dạng chưa được hỗ trợ. Hãy thử ảnh PNG, JPEG hoặc WebP.',
       INVALID_AUDIO: 'Bản ghi âm không hợp lệ hoặc định dạng chưa được hỗ trợ.',
       INVALID_LOCATION: 'Vị trí chưa hợp lệ. Hãy lấy lại vị trí và gửi lại.',
       UPLOAD_BUSY: 'Máy chủ đang xử lý tệp khác. Hãy thử gửi lại sau vài giây.',
       UPLOAD_TIMEOUT: 'Tải tệp quá lâu. Kiểm tra kết nối và gửi lại.',
+      REQUEST_TIMEOUT: 'Yêu cầu xử lý quá lâu. Vui lòng thử lại.',
+      FILE_UNREADABLE:
+        'Không thể đọc tệp từ thiết bị (tệp có thể đang bị mở bởi ứng dụng khác hoặc đã di chuyển). Hãy đóng ứng dụng đang dùng tệp và thử lại.',
       STORAGE_QUOTA_EXCEEDED: 'Tài khoản đã đạt giới hạn lưu trữ tệp 512 MB.',
       ATTACHMENT_NOT_FOUND:
         'Tệp không còn khả dụng hoặc bạn không có quyền tải.',
       AVATAR_INVALID:
         'Ảnh đại diện không hợp lệ. Vui lòng chọn ảnh tĩnh PNG, JPEG hoặc WebP (tối đa 15 MB).',
+      INVALID_CREDENTIALS: 'Email hoặc mật khẩu không đúng.',
       CURRENT_PASSWORD_INVALID: 'Mật khẩu hiện tại chưa đúng.',
       EMAIL_ALREADY_REGISTERED:
         'Email này đã có tài khoản. Hãy đăng nhập hoặc dùng Quên mật khẩu.',
+      EMAIL_ALREADY_EXISTS:
+        'Email này đã được sử dụng. Hãy đăng nhập hoặc dùng email khác.',
       AI_NOT_CONFIGURED: 'Trợ lý AI hiện chưa sẵn sàng. Vui lòng thử lại sau.',
       AI_SOURCE_UNAVAILABLE:
         'Một số tin đã bị thu hồi hoặc không còn quyền truy cập. Hãy chọn lại nội dung.',
@@ -782,6 +872,18 @@ export function errorMessage(error: unknown) {
       ADMIN_ACCOUNT_PROTECTED:
         'Tài khoản quản trị viên được bảo vệ. Hãy gỡ quyền Admin trước khi khóa hoặc xóa.',
       USER_NOT_FOUND: 'Không tìm thấy tài khoản người dùng.',
+      USER_BUSY: 'Người nhận đang trong một cuộc gọi khác.',
+      HIGHER_TIER_ACTIVE:
+        'Tài khoản đang có gói Business Pro còn hạn nên không thể hạ xuống gói Lite.',
+      PIN_LIMIT: 'Cuộc trò chuyện đã đạt giới hạn 50 tin nhắn được ghim.',
+      POLL_CLOSED: 'Bình chọn này đã đóng.',
+      POLL_IDEMPOTENCY_CONFLICT:
+        'Yêu cầu tạo bình chọn đã thay đổi. Vui lòng thử lại.',
+      MESSAGE_DELETED: 'Tin nhắn này đã bị thu hồi.',
+      MESSAGE_EDIT_UNSUPPORTED: 'Không thể chỉnh sửa loại tin nhắn này.',
+      FORWARD_SOURCE_CHANGED:
+        'Tin nhắn gốc vừa thay đổi. Hãy thử chuyển tiếp lại.',
+      CONVERSATION_UNAVAILABLE: 'Cuộc trò chuyện này hiện không khả dụng.',
       INVALID_CONTENT_TARGET: 'Loại nội dung cần xóa không hợp lệ.',
       INVALID_CURSOR: 'Phân trang không hợp lệ. Hãy tải lại danh sách.',
     };
@@ -809,8 +911,9 @@ export function errorMessage(error: unknown) {
   if (error.status >= 500)
     return 'Máy chủ đang gặp sự cố. Vui lòng thử lại sau.';
   if (error.status === 409)
-    return 'Email này đã được sử dụng. Hãy đăng nhập hoặc dùng email khác.';
-  if (error.status === 401) return 'Email hoặc mật khẩu không đúng.';
+    return 'Thao tác bị xung đột trạng thái. Vui lòng tải lại và thử lại.';
+  if (error.status === 401)
+    return 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.';
   if (error.status === 403)
     return 'Không thể truy cập tài khoản. Vui lòng liên hệ người quản trị.';
   return 'Thông tin chưa hợp lệ. Vui lòng kiểm tra và thử lại.';

@@ -24,21 +24,144 @@ import { SearchPeopleScreen } from './SearchPeopleScreen';
 
 type MainTab = 'chats' | 'people' | 'search' | 'account';
 
-interface NoticeItem {
-  id: string;
-  type: string;
+export interface NoticePayload {
   title?: string;
   body?: string;
+  actorId?: string;
+  actorName?: string;
+  actorAvatarUrl?: string | null;
+  requesterId?: string;
+  userId?: string;
+  requestId?: string;
+  callerId?: string;
+  senderId?: string;
+  conversationId?: string;
+  callId?: string;
+  messageId?: string;
+  reportId?: string;
+  kind?: string;
+}
+
+export interface NoticeItem {
+  id: string;
+  userId?: string;
+  type: string;
+  payload?: NoticePayload | null;
+  deduplicationKey?: string | null;
   readAt?: string | null;
   createdAt: string;
   actor?: Peer | null;
+  // Legacy top-level fallbacks.
+  title?: string;
+  body?: string;
   data?: {
     actorId?: string;
     actorName?: string;
     actorAvatarUrl?: string | null;
     conversationId?: string;
     senderId?: string;
+    messageId?: string;
   } | null;
+}
+
+export interface ResolvedNoticeView {
+  actorId: string;
+  actorName: string;
+  actorAvatarUrl?: string | null;
+  text: string;
+  conversationId?: string;
+  messageId?: string;
+}
+
+export function resolveNoticeView(item: NoticeItem): ResolvedNoticeView {
+  const payload = item.payload ?? undefined;
+  const legacyData = item.data ?? undefined;
+  const actorId =
+    item.actor?.id ||
+    payload?.actorId ||
+    payload?.requesterId ||
+    payload?.userId ||
+    payload?.callerId ||
+    payload?.senderId ||
+    legacyData?.actorId ||
+    legacyData?.senderId ||
+    item.id;
+  const actorName =
+    item.actor?.displayName?.trim() ||
+    payload?.actorName?.trim() ||
+    legacyData?.actorName?.trim() ||
+    '';
+  const actorAvatarUrl =
+    item.actor?.avatarUrl ??
+    payload?.actorAvatarUrl ??
+    legacyData?.actorAvatarUrl;
+  const conversationId = payload?.conversationId ?? legacyData?.conversationId;
+  const messageId = payload?.messageId ?? legacyData?.messageId;
+  const rawTitle = (
+    payload?.body ??
+    payload?.title ??
+    item.body ??
+    item.title ??
+    ''
+  ).trim();
+  const explicitBody = (payload?.body ?? item.body ?? '').trim();
+
+  const stripLeadingActor = (value: string) => {
+    for (const candidate of [
+      actorName,
+      payload?.actorName?.trim(),
+      legacyData?.actorName?.trim(),
+    ]) {
+      if (candidate && value.startsWith(`${candidate} `)) {
+        return value.slice(candidate.length + 1);
+      }
+    }
+    return value;
+  };
+
+  let text: string;
+  switch (item.type) {
+    case 'friend_request':
+      text = actorName
+        ? 'đã gửi cho bạn lời mời kết bạn'
+        : rawTitle || 'Bạn có lời mời kết bạn mới';
+      break;
+    case 'friend_accepted':
+      text = actorName
+        ? 'đã chấp nhận lời mời kết bạn của bạn'
+        : rawTitle || 'Lời mời kết bạn đã được chấp nhận';
+      break;
+    case 'call':
+      text = actorName
+        ? rawTitle.toLowerCase().includes('video')
+          ? 'đã gọi video nhỡ cho bạn'
+          : 'đã gọi thoại nhỡ cho bạn'
+        : rawTitle || 'Bạn có cuộc gọi nhỡ';
+      break;
+    case 'message':
+      text = explicitBody
+        ? stripLeadingActor(explicitBody)
+        : actorName
+          ? 'đã nhắc đến bạn trong một cuộc trò chuyện'
+          : rawTitle || 'Bạn được nhắc đến trong một nhóm';
+      break;
+    case 'ai_completed':
+    case 'ai_failed':
+      text = stripLeadingActor(rawTitle) || 'Trợ lý AI đã cập nhật tiến trình.';
+      break;
+    default:
+      text = stripLeadingActor(rawTitle) || 'Thông báo mới';
+      break;
+  }
+
+  return {
+    actorId,
+    actorName,
+    actorAvatarUrl,
+    text,
+    conversationId,
+    messageId,
+  };
 }
 
 interface NoticePage {
@@ -139,6 +262,13 @@ export function Home({
   userRef.current = user;
   const onUserRef = useRef(onUser);
   onUserRef.current = onUser;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -735,16 +865,7 @@ export function Home({
                 </View>
               ) : (
                 visibleNotices.map(item => {
-                  const actorName =
-                    item.actor?.displayName ?? item.data?.actorName ?? '';
-                  const text =
-                    item.body ??
-                    item.title ??
-                    (item.type === 'friend_request'
-                      ? 'đã gửi lời mời kết bạn'
-                      : item.type === 'friend_accepted'
-                        ? 'đã chấp nhận lời mời kết bạn'
-                        : 'Thông báo mới');
+                  const view = resolveNoticeView(item);
                   return (
                     <Pressable
                       key={item.id}
@@ -756,6 +877,26 @@ export function Home({
                           item.type === 'friend_accepted'
                         ) {
                           setTab('people');
+                        } else if (view.conversationId) {
+                          setTab('chats');
+                          void api
+                            .authenticated<{ conversation: api.Conversation }>(
+                              `/conversations/${view.conversationId}`,
+                            )
+                            .then(res => {
+                              if (mountedRef.current && res.conversation) {
+                                onOpen(res.conversation, view.messageId);
+                              }
+                            })
+                            .catch(next => {
+                              if (
+                                mountedRef.current &&
+                                next instanceof api.ApiError &&
+                                next.status === 401
+                              ) {
+                                onExpired();
+                              }
+                            });
                         } else {
                           setTab('chats');
                         }
@@ -767,21 +908,20 @@ export function Home({
                     >
                       <Avatar
                         peer={{
-                          id: item.actor?.id ?? item.data?.actorId ?? item.id,
-                          displayName: actorName || 'PingPong',
-                          avatarUrl:
-                            item.actor?.avatarUrl ?? item.data?.actorAvatarUrl,
+                          id: view.actorId,
+                          displayName: view.actorName || 'PingPong',
+                          avatarUrl: view.actorAvatarUrl,
                         }}
                         size={40}
                       />
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={styles.notificationBodyText}>
-                          {actorName ? (
+                          {view.actorName ? (
                             <Text style={{ fontWeight: '700' }}>
-                              {actorName}{' '}
+                              {view.actorName}{' '}
                             </Text>
                           ) : null}
-                          {text}
+                          {view.text}
                         </Text>
                         <Text style={styles.notificationTimeText}>
                           {relativeNoticeTime(item.createdAt)}

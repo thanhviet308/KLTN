@@ -174,6 +174,57 @@ const STARTERS = [
   'Gợi ý lời chúc sinh nhật ngắn gọn',
 ];
 
+export function selectAiSources(
+  kind: 'summary' | 'replies' | 'translate',
+  messages: api.Message[],
+  targetMessage?: api.Message,
+): { sources: api.Message[]; targetMessageId?: string } {
+  const textMsgs = messages.filter(
+    m => m.type === 'text' && !m.deletedAt && !!m.body?.trim(),
+  );
+  const validTarget =
+    targetMessage &&
+    targetMessage.type === 'text' &&
+    !targetMessage.deletedAt &&
+    !!targetMessage.body?.trim()
+      ? targetMessage
+      : undefined;
+
+  if (kind === 'translate') {
+    if (validTarget) {
+      const latestTarget =
+        textMsgs.find(
+          m => m.id.toLowerCase() === validTarget.id.toLowerCase(),
+        ) ?? validTarget;
+      return { sources: [latestTarget] };
+    }
+    return { sources: textMsgs.slice(-1) };
+  }
+
+  if (kind === 'replies') {
+    if (validTarget) {
+      const idx = textMsgs.findIndex(
+        m => m.id.toLowerCase() === validTarget.id.toLowerCase(),
+      );
+      const sources =
+        idx >= 0
+          ? textMsgs.slice(Math.max(0, idx - 24), idx + 1)
+          : [validTarget];
+      return {
+        sources,
+        targetMessageId: sources[sources.length - 1]?.id,
+      };
+    }
+    const sources = textMsgs.slice(-25);
+    return {
+      sources,
+      targetMessageId: sources[sources.length - 1]?.id,
+    };
+  }
+
+  return { sources: textMsgs.slice(-25) };
+}
+
 export function AiHelperModal({
   visible,
   initialMode,
@@ -207,13 +258,11 @@ export function AiHelperModal({
   }, [visible, initialMode, targetMessage]);
 
   async function runConversationAi(kind: 'summary' | 'replies' | 'translate') {
-    const textMsgs = messages.filter(
-      m => m.type === 'text' && !m.deletedAt && !!m.body?.trim(),
+    const { sources, targetMessageId } = selectAiSources(
+      kind,
+      messages,
+      targetMessage,
     );
-    const sources =
-      kind === 'translate' && targetMessage
-        ? [targetMessage]
-        : textMsgs.slice(-25);
     if (!sources.length) {
       setError('Chưa có tin nhắn văn bản nào để AI xử lý.');
       return;
@@ -231,8 +280,6 @@ export function AiHelperModal({
           ]),
         ),
       );
-      const targetId =
-        targetMessage?.id ?? sources[sources.length - 1]?.id ?? undefined;
       const res = await api.authenticated<{ result: AiResult }>(
         `/conversations/${conversationId}/ai`,
         {
@@ -241,9 +288,7 @@ export function AiHelperModal({
           sourceRevisions,
           tone: 'friendly',
           language,
-          ...(kind === 'replies' && targetId
-            ? { targetMessageId: targetId }
-            : {}),
+          ...(kind === 'replies' && targetMessageId ? { targetMessageId } : {}),
         },
         'POST',
         35000,
@@ -462,7 +507,9 @@ export function AiHelperModal({
                       : mode === 'summary'
                         ? 'Tóm tắt 25 tin nhắn gần nhất'
                         : mode === 'replies'
-                          ? 'Tạo gợi ý câu trả lời'
+                          ? targetMessage
+                            ? 'Gợi ý trả lời tin nhắn đã chọn'
+                            : 'Tạo gợi ý câu trả lời'
                           : targetMessage
                             ? 'Dịch tin nhắn đã chọn'
                             : 'Dịch tin nhắn gần nhất'}

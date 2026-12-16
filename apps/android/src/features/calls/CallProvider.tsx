@@ -67,6 +67,10 @@ function failureMessage(error: unknown) {
   if (error instanceof api.ApiError) {
     if (error.code === 'CALL_ALREADY_OPEN')
       return 'Cuộc trò chuyện đang có cuộc gọi. Hãy thử lại sau.';
+    if (error.code === 'USER_BUSY')
+      return 'Người nhận hoặc bạn hiện đang bận trong một cuộc gọi khác.';
+    if (error.code === 'REQUEST_TIMEOUT')
+      return 'Yêu cầu xử lý quá lâu. Vui lòng thử lại sau.';
     if (error.status === 0) return 'Mất kết nối mạng. Vui lòng thử lại.';
     if (error.status === 409)
       return 'Trạng thái cuộc gọi đã thay đổi. Hãy thử lại.';
@@ -358,7 +362,10 @@ export function CallProvider({
       if (!alive.current) {
         void audioPrep.catch(() => {});
         if (canJoin(result.call, user.id)) {
-          await api.authenticated(`/calls/${next.id}/leave`, {});
+          await api.authenticated(
+            `/calls/${next.id}/${hangupAction(result.call, user.id)}`,
+            {},
+          );
         }
         return;
       }
@@ -461,7 +468,9 @@ export function CallProvider({
       socket.release();
       const next = current.current;
       if (next && canJoin(next, user.id)) {
-        void api.authenticated(`/calls/${next.id}/leave`, {}).catch(() => {});
+        void api
+          .authenticated(`/calls/${next.id}/${hangupAction(next, user.id)}`, {})
+          .catch(() => {});
       }
       void closeMedia(false);
     };

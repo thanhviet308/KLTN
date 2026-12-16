@@ -137,6 +137,9 @@ export function ReportDialog({
 
       if (evidenceFile && result.report?.id) {
         const prepared = await prepareChatUploadFile(evidenceFile);
+        if (prepared.type !== 'image') {
+          throw new api.ApiError(400, 'INVALID_IMAGE');
+        }
         if (prepared.file.size > MAX_CHAT_FILE_BYTES) {
           throw new api.ApiError(413, 'FILE_TOO_LARGE');
         }

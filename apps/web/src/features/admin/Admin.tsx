@@ -89,6 +89,11 @@ function isoDateVn(offsetDays = 0) {
   }).format(new Date(Date.now() + offsetDays * 86_400_000));
 }
 
+function formatIsoDayVn(isoDay: string) {
+  const m = isoDay.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : isoDay;
+}
+
 const OVERVIEW_PERIOD_PRESETS = [
   { id: '1', label: 'Hôm nay', adminOnly: false },
   { id: '7', label: '7 ngày', adminOnly: false },
@@ -153,6 +158,12 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
       toDate = customTo,
     ) => {
       if (!isAdmin) return;
+      if (days === 'custom' && fromDate && toDate && fromDate > toDate) {
+        if (!silent) {
+          setDashboardError('Ngày bắt đầu không được lớn hơn ngày kết thúc.');
+        }
+        return;
+      }
       const request = ++dashboardRequest.current;
       if (!silent) {
         setDashboardLoading(true);
@@ -328,14 +339,37 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
     return buildDemoDashboard(Number(period) || 14, pending);
   }
 
+  const isCustomPeriod = period === 'custom' && Boolean(customFrom || customTo);
+  const customRangeLabel = isCustomPeriod
+    ? customFrom && customTo
+      ? `${formatIsoDayVn(customFrom)} – ${formatIsoDayVn(customTo)}`
+      : customFrom
+        ? `Từ ${formatIsoDayVn(customFrom)}`
+        : `Đến ${formatIsoDayVn(customTo)}`
+    : undefined;
+
+  function activeDashboardPeriodLabel(snap: AdminDashboardData) {
+    if (isCustomPeriod && customRangeLabel) {
+      return `${customRangeLabel} (${snap.days} ngày)`;
+    }
+    return undefined;
+  }
+
   function handleExportReportCsv() {
     if (isAdmin && !dashboard) return;
     const snap = activeDashboardSnapshot();
-    exportDashboardCsv(snap, {
-      displayName: user?.displayName,
-      email: user?.email,
-    });
-    setNotice(`Đã xuất báo cáo thống kê (${snap.days} ngày) ra tệp CSV.`);
+    const label = activeDashboardPeriodLabel(snap);
+    exportDashboardCsv(
+      snap,
+      {
+        displayName: user?.displayName,
+        email: user?.email,
+      },
+      label,
+    );
+    setNotice(
+      `Đã xuất báo cáo thống kê (${label ?? `${snap.days} ngày`}) ra tệp CSV.`,
+    );
   }
 
   function handleExportReportJson() {
@@ -351,10 +385,14 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
   function handlePrintFormalReport() {
     if (isAdmin && !dashboard) return;
     const snap = activeDashboardSnapshot();
-    const opened = printDashboardFormalReport(snap, {
-      displayName: user?.displayName,
-      email: user?.email,
-    });
+    const opened = printDashboardFormalReport(
+      snap,
+      {
+        displayName: user?.displayName,
+        email: user?.email,
+      },
+      activeDashboardPeriodLabel(snap),
+    );
     if (!opened) {
       setDashboardError(
         'Trình duyệt đang chặn cửa sổ bật lên (popup). Hãy cho phép popup để mở trang In / Lưu PDF.',
@@ -396,6 +434,16 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
 
   const activeData = activeDashboardSnapshot();
   const realSeries = isAdmin ? (dashboard?.series ?? []) : activeData.series;
+  const monthBucketCount =
+    realSeries.length || Math.max(1, Math.round(activeData.days / 30));
+  const chartPeriodDescription =
+    isCustomPeriod && customRangeLabel
+      ? `kỳ ${customRangeLabel} (${activeData.days > 90 ? `${monthBucketCount} tháng` : `${activeData.days} ngày`})`
+      : activeData.days > 90
+        ? `${monthBucketCount} tháng gần nhất`
+        : activeData.days === 1
+          ? 'hôm nay'
+          : `${activeData.days} ngày gần nhất`;
   const realValues = realSeries.map((point) =>
     Number(point[seriesMetric] ?? 0),
   );
@@ -635,12 +683,14 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
             <ChevronRight size={14} />
             <strong>{current.label}</strong>
           </div>
-          <div className="admin-topbar-actions">
-            <span className={`admin-preview-pill ${isAdmin ? 'is-live' : ''}`}>
-              <i className="admin-live-dot" aria-hidden="true" />
-              {isAdmin ? 'Dữ liệu thời gian thực' : 'Chế độ xem thử'}
-            </span>
-          </div>
+          {!isAdmin && (
+            <div className="admin-topbar-actions">
+              <span className="admin-preview-pill">
+                <i className="admin-live-dot" aria-hidden="true" />
+                Chế độ xem thử
+              </span>
+            </div>
+          )}
         </header>
         <main id="admin-content" className="admin-main">
           <div className="admin-page-heading">
@@ -757,7 +807,11 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                       value={customFrom}
                       max={customTo || undefined}
                       onChange={(e) => {
-                        setCustomFrom(e.target.value);
+                        const nextFrom = e.target.value;
+                        setCustomFrom(nextFrom);
+                        if (nextFrom && customTo && nextFrom > customTo) {
+                          setCustomTo(nextFrom);
+                        }
                         setPeriod('custom');
                       }}
                     />
@@ -768,7 +822,11 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                       value={customTo}
                       min={customFrom || undefined}
                       onChange={(e) => {
-                        setCustomTo(e.target.value);
+                        const nextTo = e.target.value;
+                        setCustomTo(nextTo);
+                        if (customFrom && nextTo && customFrom > nextTo) {
+                          setCustomFrom(nextTo);
+                        }
                         setPeriod('custom');
                       }}
                     />
@@ -821,12 +879,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                         <strong>
                           {metricLabels[seriesMetric].toLowerCase()}
                         </strong>{' '}
-                        trong{' '}
-                        {activeData.days > 90
-                          ? '12 tháng gần nhất'
-                          : activeData.days === 1
-                            ? 'hôm nay'
-                            : `${activeData.days} ngày gần nhất`}
+                        trong {chartPeriodDescription}
                       </p>
                     </div>
                     <div
@@ -856,7 +909,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                       <span>
                         Tổng trong kỳ (
                         {activeData.days > 90
-                          ? '12 tháng'
+                          ? `${monthBucketCount} tháng`
                           : `${activeData.days}d`}
                         )
                       </span>
@@ -945,9 +998,11 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                         Σ {formatSeriesValue(seriesMetric, periodSum)}
                       </span>{' '}
                       {metricLabels[seriesMetric].toLowerCase()} ghi nhận trong{' '}
-                      {activeData.days > 90
-                        ? '12 tháng gần nhất'
-                        : `${activeData.days} ngày`}
+                      {isCustomPeriod && customRangeLabel
+                        ? `${customRangeLabel} (${activeData.days > 90 ? `${monthBucketCount} tháng` : `${activeData.days} ngày`})`
+                        : activeData.days > 90
+                          ? `${monthBucketCount} tháng gần nhất`
+                          : `${activeData.days} ngày`}
                     </span>
                     {!isAdmin && <span>Dữ liệu mô phỏng</span>}
                   </div>
@@ -1042,7 +1097,10 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
                       </h2>
                       <p>
                         Phân bố tỷ trọng các định dạng nội dung gửi đi trong{' '}
-                        {activeData.days} ngày qua.
+                        {isCustomPeriod && customRangeLabel
+                          ? `kỳ ${customRangeLabel}`
+                          : `${activeData.days} ngày qua`}
+                        .
                       </p>
                     </div>
                   </div>

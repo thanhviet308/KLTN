@@ -34,6 +34,13 @@ import { BusinessPanel } from './BusinessPanel';
 export type ProfileSection =
   'avatar' | 'name' | 'password' | 'details' | 'business' | null;
 
+export class UserFacingError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'UserFacingError';
+  }
+}
+
 export function ProfileSettingsPanel({
   user,
   busy,
@@ -474,19 +481,25 @@ export function ProfileSettingsPanel({
                         image = await prepareAvatarDataUrl(file);
                       } catch (err) {
                         const code = err instanceof Error ? err.message : '';
+                        if (code === 'AVATAR_EMPTY') {
+                          throw new UserFacingError(
+                            'Không thể tải lên tệp ảnh rỗng.',
+                            { cause: err },
+                          );
+                        }
                         if (code === 'AVATAR_SOURCE_TOO_LARGE') {
-                          throw new Error(
+                          throw new UserFacingError(
                             'Ảnh quá lớn (hỗ trợ tối đa 15 MB).',
                             { cause: err },
                           );
                         }
                         if (code === 'AVATAR_UNSUPPORTED_FORMAT') {
-                          throw new Error(
+                          throw new UserFacingError(
                             'Vui lòng chọn tệp ảnh hợp lệ (PNG, JPEG, WebP hoặc BMP).',
                             { cause: err },
                           );
                         }
-                        throw new Error(
+                        throw new UserFacingError(
                           'Không thể xử lý ảnh này. Hãy thử một ảnh PNG, JPEG hoặc WebP khác.',
                           { cause: err },
                         );

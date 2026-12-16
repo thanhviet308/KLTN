@@ -32,9 +32,9 @@ export const sections: {
   },
   {
     id: 'activity',
-    label: 'Audit & Tuân thủ',
+    label: 'Nhật ký & Tuân thủ',
     description:
-      'Tra cứu nhật ký kiểm toán hệ thống, trích xuất hồ sơ khiếu nại và chính sách lưu trữ.',
+      'Xem lịch sử thao tác của quản trị viên, xuất hồ sơ người dùng hoặc dọn dữ liệu cũ.',
   },
 ];
 

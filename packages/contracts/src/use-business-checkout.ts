@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   formatOrderCountdown,
   formatVnd,
@@ -159,6 +159,7 @@ export function useBusinessCheckout(
   }, [history, order, paid, request, describeError]);
   const [revision, setRevision] = useState(0);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const preserveErrorRef = useRef(false);
 
   useEffect(() => {
     if (!signal || signal.seq <= 0) return;
@@ -167,6 +168,8 @@ export function useBusinessCheckout(
       signal.orderCode &&
       signal.orderCode.toUpperCase() === order.code.toUpperCase()
     ) {
+      preserveErrorRef.current = false;
+      setError('');
       setOrder(undefined);
       setPaid(true);
     }
@@ -216,6 +219,7 @@ export function useBusinessCheckout(
     const updateRemaining = () => {
       const left = Math.ceil((expiryMs - Date.now()) / 1000);
       if (left <= 0) {
+        preserveErrorRef.current = true;
         setRemainingSeconds(0);
         setOrder(undefined);
         setError(
@@ -236,7 +240,9 @@ export function useBusinessCheckout(
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
-    async function refresh() {
+    const initialPreserveError = preserveErrorRef.current;
+    preserveErrorRef.current = false;
+    async function refresh(options?: { preserveError?: boolean }) {
       try {
         const next = await request<BusinessStatus>(
           order
@@ -245,7 +251,7 @@ export function useBusinessCheckout(
         );
         if (!live) return;
         setStatus(next);
-        setError('');
+        if (!options?.preserveError) setError('');
         if (order && next.orderPaid) {
           setOrder(undefined);
           setPaid(true);
@@ -254,9 +260,10 @@ export function useBusinessCheckout(
       } catch (e) {
         if (live) setError(describeError(e));
       }
-      if (live && order) timer = setTimeout(refresh, ORDER_POLL_INTERVAL_MS);
+      if (live && order)
+        timer = setTimeout(() => void refresh(), ORDER_POLL_INTERVAL_MS);
     }
-    void refresh();
+    void refresh({ preserveError: initialPreserveError });
     return () => {
       live = false;
       clearTimeout(timer);
@@ -280,6 +287,7 @@ export function useBusinessCheckout(
       );
       return;
     }
+    preserveErrorRef.current = false;
     setHistory(false);
     setBusy(true);
     setPaid(false);
@@ -315,7 +323,15 @@ export function useBusinessCheckout(
       invoiceError,
     },
     select,
-    back: () => setOrder(undefined),
-    retry: () => setRevision((v) => v + 1),
+    back: () => {
+      preserveErrorRef.current = false;
+      setError('');
+      setOrder(undefined);
+    },
+    retry: () => {
+      preserveErrorRef.current = false;
+      setError('');
+      setRevision((v) => v + 1);
+    },
   };
 }

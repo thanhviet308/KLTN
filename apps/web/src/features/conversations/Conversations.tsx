@@ -55,6 +55,7 @@ export function Conversations({
   onExpired,
   active = true,
   recipient,
+  openConversationId,
   presence = {},
   onUnreadCount,
   aiChatOpen = false,
@@ -67,6 +68,7 @@ export function Conversations({
   onExpired: () => void;
   active?: boolean;
   recipient?: { id: string; key: number };
+  openConversationId?: { id: string; key: number };
   presence?: Record<string, Presence>;
   onUnreadCount?: (count: number) => void;
   aiChatOpen?: boolean;
@@ -371,10 +373,17 @@ export function Conversations({
   const listRequests = useRef(0);
   const transientListError = useRef(false);
   const handledRecipient = useRef<number | undefined>(undefined);
+  const handledOpenConversation = useRef<number | undefined>(undefined);
   const callStart = useRef<StartCall | undefined>(undefined);
+  const itemsRef = useRef<Conversation[]>(items);
+  const membersRef = useRef<Member[]>(members);
+  const friendsRef = useRef<Peer[]>(friends);
   const conversationIds = useRef<string[]>([]);
   const selectedId = useRef<string | undefined>(undefined);
   const viewActive = useRef(active);
+  itemsRef.current = items;
+  membersRef.current = members;
+  friendsRef.current = friends;
   conversationIds.current = items.slice(0, 50).map((item) => item.id);
   selectedId.current = selected?.id;
   viewActive.current = active;
@@ -624,14 +633,42 @@ export function Conversations({
         selectedId.current === message.conversationId &&
         document.visibilityState === 'visible' &&
         document.hasFocus();
-      let isIncomingRequest = false;
+      const existingTarget = itemsRef.current.find(
+        (item) => item.id === message.conversationId,
+      );
+      const isIncomingRequest =
+        !mine && existingTarget?.messageRequest?.direction === 'incoming';
+      const resolveGroupSenderName = (
+        item: Conversation,
+      ): string | undefined => {
+        if (mine) return user.displayName;
+        const fromPayload = (message as Message & { senderName?: string })
+          .senderName;
+        if (fromPayload) return fromPayload;
+        if (selectedId.current === item.id) {
+          const matchedMember = membersRef.current.find(
+            (member) => member.user.id === message.senderId,
+          );
+          if (matchedMember) return matchedMember.user.displayName;
+        }
+        const matchedFriend = friendsRef.current.find(
+          (peer) => peer.id === message.senderId,
+        );
+        if (matchedFriend) return matchedFriend.displayName;
+        const matchedDirectPeer = itemsRef.current.find(
+          (thread) => thread.peer?.id === message.senderId,
+        )?.peer;
+        if (matchedDirectPeer) return matchedDirectPeer.displayName;
+        if (item.lastMessage?.senderId === message.senderId) {
+          return item.lastMessage.senderName;
+        }
+        return undefined;
+      };
       setItems((previous) => {
         const target = previous.find(
           (item) => item.id === message.conversationId,
         );
         if (!target) return previous;
-        isIncomingRequest =
-          !mine && target.messageRequest?.direction === 'incoming';
         return previous
           .map((item) =>
             item.id === message.conversationId
@@ -650,7 +687,7 @@ export function Conversations({
                     senderName:
                       item.type === 'direct'
                         ? item.peer?.displayName
-                        : undefined,
+                        : resolveGroupSenderName(item),
                   },
                   unreadCount:
                     mine || visibleConversation
@@ -668,6 +705,7 @@ export function Conversations({
       if (
         !mine &&
         !isIncomingRequest &&
+        !visibleConversation &&
         !mutedRef.current[message.conversationId]
       ) {
         void playMessageSound();
@@ -768,12 +806,51 @@ export function Conversations({
       clearInterval(interval);
     };
   }, [active]);
+  function openConversationById(conversationId: string) {
+    setCreating(false);
+    setShowInfo(false);
+    setWorkspacePanel(undefined);
+    setConfirmation(undefined);
+    setError('');
+    setNotice('');
+    const existing = itemsRef.current.find(
+      (item) => item.id === conversationId,
+    );
+    if (existing) {
+      if (isIncomingMessageRequest(existing)) setCategory('requests');
+      else if (category === 'requests') setCategory('all');
+      setSelected(existing);
+      setMembers(
+        existing.peer
+          ? [
+              { id: user.id, user, role: 'member' },
+              { id: existing.peer.id, user: existing.peer, role: 'member' },
+            ]
+          : [],
+      );
+      if (existing.type === 'group') {
+        void detail(existing.id).catch(fail);
+      }
+      return;
+    }
+    void run(() => detail(conversationId));
+  }
   useEffect(() => {
     if (!recipient || busy || handledRecipient.current === recipient.key)
       return;
     handledRecipient.current = recipient.key;
     void startDirect(recipient.id);
   }, [recipient?.key, busy]);
+  useEffect(() => {
+    if (
+      !openConversationId ||
+      busy ||
+      handledOpenConversation.current === openConversationId.key
+    )
+      return;
+    handledOpenConversation.current = openConversationId.key;
+    openConversationById(openConversationId.id);
+  }, [openConversationId?.key, busy]);
   const visibleThreads = visibleConversations(
     items,
     category,
@@ -1791,6 +1868,7 @@ export function Conversations({
             key={selected.id}
             conversationId={selected.id}
             isGroup={selected.type === 'group'}
+            canManageGroup={manager}
             onMessagesChange={setSharedMessages}
             onTimelineReady={setReadyTimeline}
             user={user}
@@ -2487,8 +2565,9 @@ export function Conversations({
           <button
             type="button"
             onClick={() => {
-              void run(() => detail(incomingNotice.conversationId));
+              const targetId = incomingNotice.conversationId;
               setIncomingNotice(undefined);
+              openConversationById(targetId);
             }}
           >
             <strong>Tin nhắn mới</strong>

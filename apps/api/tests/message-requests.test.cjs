@@ -207,5 +207,6 @@ test('non-friend can send multiple messages in direct chat and recipient reply a
   assert.equal(replyMsg.message.sequence, '3');
   assert.equal(storedRequest.status, 'accepted');
   assert.ok(storedRequest.respondedAt instanceof Date);
-  assert.equal(syncEvents.at(-1).status, 'accepted');
+  // Uses request_updated (not friendship 'accepted') so non-friend online presence does not leak.
+  assert.equal(syncEvents.at(-1).status, 'request_updated');
 });

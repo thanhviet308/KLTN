@@ -26,8 +26,12 @@ revision_health() {
   return "$status"
 }
 read_local_revision() {
-  local port=$1 label=$2 headers revision
-  headers=$(curl --fail --silent --show-error --retry 12 --retry-delay 2 --retry-all-errors \
+  local port=$1 label=$2 retries=${3:-12} headers revision
+  local retry_args=()
+  if [[ "$retries" -gt 0 ]]; then
+    retry_args=(--retry "$retries" --retry-delay 2 --retry-all-errors)
+  fi
+  headers=$(curl --fail --silent --show-error "${retry_args[@]}" \
     --connect-timeout 3 --max-time 5 --dump-header - --output /dev/null \
     "http://127.0.0.1:$port/api/v1/health/ready") || return $?
   revision=$(printf '%s\n' "$headers" | tr -d '\r' \
@@ -45,14 +49,18 @@ case "$current" in
   3001) active=api-green; standby=api; target=3000 ;;
   *) echo 'Invalid active upstream' >&2; exit 1 ;;
 esac
-current_revision=$(read_local_revision "$current" 'Current API readiness')
+current_revision=$(read_local_revision "$current" 'Current API readiness' 0 || true)
+if [[ -z "$current_revision" ]]; then
+  echo "Warning: current API on port $current is unhealthy; proceeding with rollback to $standby" >&2
+fi
 container=$("${compose[@]}" ps --all -q "$standby")
 [[ -n "$container" ]] || { echo 'No standby version available' >&2; exit 1; }
 docker start "$container"
 target_revision=$(read_local_revision "$target" 'Standby API readiness')
 sudo -n /usr/local/sbin/pingpong-switch-upstream "$target"
 if ! revision_health "$health_url" "$target_revision" 'Rollback proxy readiness'; then
-  if ! sudo -n /usr/local/sbin/pingpong-switch-upstream "$current" \
+  if [[ -z "$current_revision" ]] \
+    || ! sudo -n /usr/local/sbin/pingpong-switch-upstream "$current" \
     || ! revision_health "$health_url" "$current_revision" 'Original proxy recovery'; then
     echo 'CRITICAL: rollback target failed and original revision could not be restored; both APIs were left running' >&2
     exit 1
@@ -60,5 +68,5 @@ if ! revision_health "$health_url" "$target_revision" 'Rollback proxy readiness'
   echo 'Rollback target failed proxy health; original traffic restored' >&2
   exit 1
 fi
-"${compose[@]}" stop "$active"
+"${compose[@]}" stop "$active" || true
 echo "Rolled back to $standby on port $target; schema and volumes unchanged"

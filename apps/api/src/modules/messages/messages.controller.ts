@@ -111,10 +111,10 @@ export class MessagesController {
         source,
       );
       if (result.message.content?.attachmentId !== key)
-        await this.files.remove(key);
+        await this.files.remove(key).catch(() => undefined);
       return result;
     } catch (error) {
-      await this.files.remove(key);
+      await this.files.remove(key).catch(() => undefined);
       throw error;
     }
   }
@@ -187,10 +187,10 @@ export class MessagesController {
         },
       );
       if (result.message.content?.attachmentId !== media.id)
-        await this.files.remove(media.id);
+        await this.files.remove(media.id).catch(() => undefined);
       return result;
     } catch (error) {
-      await this.files.remove(media.id);
+      await this.files.remove(media.id).catch(() => undefined);
       throw error;
     }
   }

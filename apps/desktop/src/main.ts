@@ -8,6 +8,7 @@ import {
   Menu,
   nativeImage,
   Notification,
+  screen,
   session,
   shell,
   Tray,
@@ -93,9 +94,21 @@ function saveState(next: PersistedDesktopState): void {
   }
 }
 
+function isSafeExternalUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 function isTrustedAppOrigin(rawUrl: string, targetOrigin: string): boolean {
   try {
     const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return false;
+    }
     if (parsed.origin === targetOrigin) return true;
     if (
       parsed.hostname === 'www.pingpong.id.vn' ||
@@ -109,6 +122,39 @@ function isTrustedAppOrigin(rawUrl: string, targetOrigin: string): boolean {
   } catch {
     return false;
   }
+}
+
+function resolveVisibleWindowPosition(saved: PersistedDesktopState): {
+  x?: number;
+  y?: number;
+} {
+  if (
+    typeof saved.x !== 'number' ||
+    typeof saved.y !== 'number' ||
+    !Number.isFinite(saved.x) ||
+    !Number.isFinite(saved.y)
+  ) {
+    return {};
+  }
+  const savedX = saved.x;
+  const savedY = saved.y;
+  const winRight = savedX + saved.width;
+  const winBottom = savedY + saved.height;
+  const minVisible = 80;
+  const isVisibleOnAnyDisplay = screen.getAllDisplays().some((display) => {
+    const area = display.workArea;
+    const overlapX =
+      Math.min(winRight, area.x + area.width) - Math.max(savedX, area.x);
+    const overlapY =
+      Math.min(winBottom, area.y + area.height) - Math.max(savedY, area.y);
+    return (
+      overlapX >= minVisible &&
+      overlapY >= minVisible &&
+      savedY >= area.y - 20 &&
+      savedY <= area.y + area.height - 40
+    );
+  });
+  return isVisibleOnAnyDisplay ? { x: savedX, y: savedY } : {};
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -294,11 +340,13 @@ function createMainWindow(): void {
     process.platform === 'win32' ? 'icon.ico' : 'icon.png',
   );
 
+  const position = resolveVisibleWindowPosition(state);
   mainWindow = new BrowserWindow({
     width: state.width,
     height: state.height,
-    x: state.x,
-    y: state.y,
+    ...(position.x !== undefined && position.y !== undefined
+      ? { x: position.x, y: position.y }
+      : {}),
     minWidth: 420,
     minHeight: 600,
     title: 'PingPong',
@@ -393,7 +441,9 @@ function createMainWindow(): void {
     if (isTrustedAppOrigin(url, targetOrigin)) {
       return { action: 'allow' };
     }
-    void shell.openExternal(url);
+    if (isSafeExternalUrl(url)) {
+      void shell.openExternal(url);
+    }
     return { action: 'deny' };
   });
 
@@ -407,7 +457,9 @@ function createMainWindow(): void {
     }
     if (!isTrustedAppOrigin(url, targetOrigin)) {
       event.preventDefault();
-      void shell.openExternal(url);
+      if (isSafeExternalUrl(url)) {
+        void shell.openExternal(url);
+      }
     }
   });
 

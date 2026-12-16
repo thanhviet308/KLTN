@@ -135,7 +135,7 @@ export class WorkspaceService implements OnModuleInit, OnModuleDestroy {
     }
   }
   async search(actorId: string, input: SearchMessagesDto) {
-    const tokens = searchTokens(input.query);
+    const tokens = searchTokens(input.query).slice(0, 12);
     if (!tokens.length) return { items: [], nextCursor: null };
     return this.db.transaction(async (manager) => {
       if (input.conversationId)
@@ -208,10 +208,6 @@ export class WorkspaceService implements OnModuleInit, OnModuleDestroy {
     messageId: string,
     remove: boolean,
   ) {
-    const fetched = await this.messages.get(actorId, conversationId, messageId);
-    if (!remove && fetched?.message?.deletedAt) {
-      fail('MESSAGE_DELETED', 409);
-    }
     const result = await this.db.transaction(async (manager) => {
       await this.conversations.requireAccess(
         manager,
@@ -219,12 +215,60 @@ export class WorkspaceService implements OnModuleInit, OnModuleDestroy {
         actorId,
         true,
       );
+      // Verify message visibility & deleted_at INSIDE the write transaction so
+      // pin() cannot race a concurrent retraction (remove()).
+      if (typeof manager.getRepository === 'function') {
+        const target = await manager
+          .getRepository(Message)
+          .createQueryBuilder('message')
+          .where(
+            'message.conversationId = :conversationId AND message.id = :messageId',
+            { conversationId, messageId },
+          )
+          .andWhere(
+            "EXISTS (SELECT 1 FROM users visible_sender WHERE visible_sender.id = message.sender_id AND visible_sender.status = 'active')",
+          )
+          .andWhere(
+            `EXISTS (
+              SELECT 1 FROM conversation_member_periods period
+              WHERE period.conversation_id = message.conversation_id AND period.user_id = :actorId
+                AND message.sequence > period.joined_after_sequence
+                AND (period.left_after_sequence IS NULL OR message.sequence <= period.left_after_sequence)
+            )`,
+            { actorId },
+          )
+          .andWhere(
+            `EXISTS (
+              SELECT 1 FROM conversation_members member
+              WHERE member.conversation_id = message.conversation_id AND member.user_id = :actorId
+                AND message.sequence > member.cleared_after_sequence
+            )`,
+            { actorId },
+          )
+          .getOne();
+        if (!target) fail('MESSAGE_NOT_FOUND', 404);
+        if (!remove && target.deletedAt) fail('MESSAGE_DELETED', 409);
+      } else {
+        const fetched = await this.messages.get(
+          actorId,
+          conversationId,
+          messageId,
+        );
+        if (!remove && fetched?.message?.deletedAt) {
+          fail('MESSAGE_DELETED', 409);
+        }
+      }
       if (remove)
         await manager.query(
           'DELETE FROM message_pins WHERE message_id = @0 AND conversation_id = @1',
           [messageId, conversationId],
         );
       else {
+        const existing = (await manager.query(
+          'SELECT TOP (1) 1 AS found FROM message_pins WITH (UPDLOCK, HOLDLOCK) WHERE message_id = @0 AND conversation_id = @1',
+          [messageId, conversationId],
+        )) as { found: number }[];
+        if (existing.length > 0) return { success: true };
         const [count] = (await manager.query(
           `SELECT CAST(COUNT(*) AS INT) AS total
            FROM message_pins mp
@@ -262,6 +306,7 @@ export class WorkspaceService implements OnModuleInit, OnModuleDestroy {
     );
     const rows: RawPoll[] = await manager.query(
       `SELECT p.* FROM group_polls p WITH (UPDLOCK, ROWLOCK) WHERE p.id = @0 AND p.conversation_id = @1
+      AND EXISTS (SELECT 1 FROM users u WHERE u.id = p.creator_id AND u.status = 'active')
       AND EXISTS (SELECT 1 FROM conversation_member_periods m WHERE m.conversation_id = p.conversation_id AND m.user_id = @2
         AND m.joined_at <= p.created_at AND (m.left_at IS NULL OR m.left_at >= p.created_at))`,
       [pollId, conversationId, actorId],
@@ -278,6 +323,12 @@ export class WorkspaceService implements OnModuleInit, OnModuleDestroy {
     if (options.some((o) => !o) || new Set(options).size !== options.length)
       fail('INVALID_POLL_OPTIONS', 400);
     return this.db.transaction(async (manager) => {
+      await manager.query(
+        "EXEC sp_getapplock @Resource = @0, @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
+        [
+          `poll:${actorId.toLowerCase()}:${input.clientRequestId.toLowerCase()}`,
+        ],
+      );
       const { conversation } = await this.conversations.requireAccess(
         manager,
         conversationId,

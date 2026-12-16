@@ -1,5 +1,5 @@
 import { DATABASE_ID } from '../../common/database-id';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { DataSource, IsNull, MoreThan } from 'typeorm';
 import type { EntityManager } from 'typeorm';
@@ -14,6 +14,7 @@ import { userView } from '../users/user-view';
 import { activeBusinessTier } from '../business/business-access';
 import { UsersService } from '../users/users.service';
 import { RegistrationService } from './registration.service';
+import { RealtimeEvents } from '../realtime/realtime-events.module';
 
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const ACCESS_SECONDS = 15 * 60;
@@ -87,6 +88,7 @@ export class AuthService {
         },
       );
     });
+    this.events?.accessChanged(userId);
   }
   private readonly logger = new Logger(AuthService.name);
 
@@ -97,6 +99,9 @@ export class AuthService {
     @Inject(UsersService) private readonly users: UsersService,
     @Inject(RegistrationService)
     private readonly registration: RegistrationService,
+    @Optional()
+    @Inject(RealtimeEvents)
+    private readonly events?: RealtimeEvents,
   ) {}
 
   async register(input: RegisterDto, requestId: string) {
@@ -235,11 +240,12 @@ export class AuthService {
       tokenType: 'Bearer',
       expiresIn,
       sessionExpiresAt: session.expiresAt,
-      user: userView(user, await activeBusinessTier(this.db, user.id)),
+      user: userView(user, await activeBusinessTier(manager, user.id)),
     };
   }
 
   async refresh(rawToken: string, requestId: string) {
+    let revokedUserId: string | undefined;
     const result = await this.db.transaction(async (manager) => {
       const tokens = manager.getRepository(SessionRefreshToken);
       const found = await tokens.findOneBy({
@@ -258,6 +264,7 @@ export class AuthService {
           revokedAt: () =>
             'CASE WHEN SYSDATETIMEOFFSET() > created_at THEN SYSDATETIMEOFFSET() ELSE created_at END',
         });
+        revokedUserId = session.userId;
         this.logger.warn({
           code: 'REFRESH_TOKEN_REUSED',
           sessionId: session.id,
@@ -277,6 +284,7 @@ export class AuthService {
           revokedAt: () =>
             'CASE WHEN SYSDATETIMEOFFSET() > created_at THEN SYSDATETIMEOFFSET() ELSE created_at END',
         });
+        revokedUserId = session.userId;
         return null;
       }
       await tokens.update(token.id, {
@@ -285,6 +293,7 @@ export class AuthService {
       });
       return this.issue(manager, session, user);
     });
+    if (revokedUserId) this.events?.accessChanged(revokedUserId);
     if (!result)
       throw authError(
         401,
@@ -295,11 +304,11 @@ export class AuthService {
   }
 
   async logout(rawToken: string, requestId: string) {
-    await this.db.transaction(async (manager) => {
+    const revokedUserId = await this.db.transaction(async (manager) => {
       const token = await manager
         .getRepository(SessionRefreshToken)
         .findOneBy({ tokenHash: this.hashToken(rawToken) });
-      if (!token) return;
+      if (!token) return null;
       const session = await manager.getRepository(Session).findOne({
         where: { id: token.sessionId },
         lock: { mode: 'pessimistic_write' },
@@ -309,8 +318,11 @@ export class AuthService {
           revokedAt: () =>
             'CASE WHEN SYSDATETIMEOFFSET() > created_at THEN SYSDATETIMEOFFSET() ELSE created_at END',
         });
+        return session.userId;
       }
+      return null;
     });
+    if (revokedUserId) this.events?.accessChanged(revokedUserId);
     this.logger.log({ code: 'LOGOUT_COMPLETED', requestId });
   }
 

@@ -4,31 +4,62 @@ import { createHash } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { authError } from './auth-error';
 
+const MAX_BUCKET_ENTRIES = 10000;
+
 @Injectable()
 export class AuthRateLimit {
-  private readonly entries = new Map<
+  private readonly ipEntries = new Map<
+    string,
+    { count: number; until: number }
+  >();
+  private readonly emailEntries = new Map<
+    string,
+    { count: number; until: number }
+  >();
+  private readonly accountEntries = new Map<
     string,
     { count: number; until: number }
   >();
 
+  private bucketFor(key: string) {
+    if (key.startsWith('ip:')) {
+      return { map: this.ipEntries, evictOldestOnFull: false };
+    }
+    if (key.startsWith('email:')) {
+      return { map: this.emailEntries, evictOldestOnFull: true };
+    }
+    return { map: this.accountEntries, evictOldestOnFull: true };
+  }
+
   take(key: string, limit: number, windowMs: number, response: Response) {
     const now = Date.now();
-    let entry = this.entries.get(key);
-    if (!entry || entry.until <= now) {
-      if (this.entries.size >= 10000) {
-        for (const [storedKey, stored] of this.entries) {
-          if (stored.until <= now) this.entries.delete(storedKey);
+    const { map, evictOldestOnFull } = this.bucketFor(key);
+    let entry = map.get(key);
+    if (entry && entry.until > now) {
+      // Refresh LRU position for active keys.
+      map.delete(key);
+      map.set(key, entry);
+    } else {
+      if (entry) map.delete(key);
+      if (map.size >= MAX_BUCKET_ENTRIES) {
+        for (const [storedKey, stored] of map) {
+          if (stored.until <= now) map.delete(storedKey);
         }
-        if (this.entries.size >= 10000) {
-          throw authError(
-            503,
-            'AUTH_BUSY',
-            'Authentication is busy; try again later',
-          );
+        if (map.size >= MAX_BUCKET_ENTRIES) {
+          if (evictOldestOnFull) {
+            const oldestKey = map.keys().next().value;
+            if (oldestKey !== undefined) map.delete(oldestKey);
+          } else {
+            throw authError(
+              503,
+              'AUTH_BUSY',
+              'Authentication is busy; try again later',
+            );
+          }
         }
       }
       entry = { count: 0, until: now + windowMs };
-      this.entries.set(key, entry);
+      map.set(key, entry);
     }
     if (entry.count >= limit) {
       response.setHeader('Retry-After', Math.ceil((entry.until - now) / 1000));

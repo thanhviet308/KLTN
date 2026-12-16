@@ -6,9 +6,12 @@ import {
   classifyChatUpload,
   extractPastedFiles,
   fitImageDimensions,
+  hasServerSupportedImageHeader,
   MAX_AVATAR_SOURCE_BYTES,
+  normalizeUploadMimeType,
   prepareAvatarDataUrl,
   prepareChatUploadFile,
+  sanitizeUploadFileName,
 } from '../src/features/chat/image-upload.ts';
 
 test('classifyChatUpload accepts standard, jpg-alias, and extension-fallback images', () => {
@@ -51,6 +54,76 @@ test('classifyChatUpload accepts standard, jpg-alias, and extension-fallback ima
     'file',
   );
   assert.equal(classifyChatUpload({ name: 'archive.zip', type: '' }), 'file');
+  assert.equal(classifyChatUpload({ name: 'saved.jfif', type: '' }), 'image');
+  assert.equal(
+    classifyChatUpload({ name: 'modern.avif', type: 'image/avif' }),
+    'image',
+  );
+  assert.equal(
+    classifyChatUpload({ name: 'iphone.heic', type: 'image/heic' }),
+    'image',
+  );
+});
+
+test('sanitizeUploadFileName strips unsafe characters and truncates long filenames while keeping extension', () => {
+  assert.equal(
+    sanitizeUploadFileName('folder/sub\\report\n2026.pdf'),
+    'folder_sub_report_2026.pdf',
+  );
+  assert.equal(sanitizeUploadFileName('   ', 'tep'), 'tep');
+  const veryLong = `${'b'.repeat(280)}.docx`;
+  const safe = sanitizeUploadFileName(veryLong);
+  assert.equal(safe.length, 255);
+  assert.ok(safe.endsWith('.docx'));
+  assert.match(safe, /^[^\x00-\x1f\x7f/\\]+$/);
+});
+
+test('normalizeUploadMimeType strips parameters and bounds length to DTO limits', () => {
+  assert.equal(
+    normalizeUploadMimeType('Application/PDF; charset=utf-8'),
+    'application/pdf',
+  );
+  assert.equal(normalizeUploadMimeType(''), 'application/octet-stream');
+  assert.equal(
+    normalizeUploadMimeType('invalid-mime'),
+    'application/octet-stream',
+  );
+  assert.equal(
+    normalizeUploadMimeType(`application/${'x'.repeat(130)}`),
+    'application/octet-stream',
+  );
+});
+
+test('hasServerSupportedImageHeader detects PNG, JPEG, and WebP signatures accurately', () => {
+  assert.equal(
+    hasServerSupportedImageHeader(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])),
+    true,
+  );
+  assert.equal(
+    hasServerSupportedImageHeader(
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    ),
+    true,
+  );
+  assert.equal(
+    hasServerSupportedImageHeader(
+      new Uint8Array([
+        0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+      ]),
+    ),
+    true,
+  );
+  // BMP header ("BM") and GIF header ("GIF89a") are not directly decoded by backend Sharp.
+  assert.equal(
+    hasServerSupportedImageHeader(new Uint8Array([0x42, 0x4d, 0x00, 0x00])),
+    false,
+  );
+  assert.equal(
+    hasServerSupportedImageHeader(
+      new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]),
+    ),
+    false,
+  );
 });
 
 test('fitImageDimensions preserves aspect ratio within 2048px bounds', () => {

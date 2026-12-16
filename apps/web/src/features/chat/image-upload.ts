@@ -1,6 +1,6 @@
 export const MAX_CHAT_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_AVATAR_SOURCE_BYTES = 15 * 1024 * 1024;
-const MAX_IMAGE_SOURCE_BYTES = 30 * 1024 * 1024;
+const MAX_IMAGE_SOURCE_BYTES = 60 * 1024 * 1024;
 const MAX_IMAGE_EDGE = 2048;
 const AVATAR_OUTPUT_EDGE = 512;
 const TARGET_IMAGE_UPLOAD_BYTES = 850 * 1024;
@@ -9,9 +9,12 @@ const DECODE_TIMEOUT_MS = 10_000;
 
 export type ChatUploadType = 'image' | 'file';
 
-const SUPPORTED_IMAGE_MIME = /^image\/(png|jpe?g|webp|bmp)$/;
-const SUPPORTED_IMAGE_EXT = /\.(png|jpe?g|webp|bmp)$/i;
-const GENERIC_CLIPBOARD_NAME = /^(image(\.(png|jpe?g|webp|bmp|gif))?|blob)$/i;
+const SUPPORTED_IMAGE_MIME = /^image\/(png|jpe?g|webp|bmp|avif|heic|heif)$/;
+const SUPPORTED_IMAGE_EXT = /\.(png|jpe?g|jfif|webp|bmp|avif|heic|heif)$/i;
+const MUST_CONVERT_IMAGE_MIME = /^image\/(bmp|avif|heic|heif)$/;
+const MUST_CONVERT_IMAGE_EXT = /\.(bmp|avif|heic|heif)$/i;
+const GENERIC_CLIPBOARD_NAME =
+  /^(image(\.(png|jpe?g|jfif|webp|bmp|gif|avif|heic|heif))?|blob)$/i;
 const OUTPUT_QUALITIES = [0.85, 0.72, 0.58] as const;
 
 type DecodedSource = {
@@ -77,6 +80,96 @@ function stripUnsafeNameChars(value: string): string {
 }
 
 /**
+ * Sanitizes any upload filename so it always satisfies UploadMessageDto
+ * (1..255 chars, no control bytes or path separators) while preserving extensions.
+ */
+export function sanitizeUploadFileName(
+  originalName: string | null | undefined,
+  fallback = 'file',
+): string {
+  const cleaned = stripUnsafeNameChars(originalName ?? '').trim();
+  if (!cleaned) return fallback;
+  if (cleaned.length <= 255) return cleaned;
+  const extMatch = /(\.[a-z0-9]{1,16})$/i.exec(cleaned);
+  const ext = extMatch?.[1] ?? '';
+  const baseLimit = Math.max(1, 255 - ext.length);
+  const base = cleaned
+    .slice(0, ext ? cleaned.length - ext.length : cleaned.length)
+    .slice(0, baseLimit)
+    .trim();
+  return `${base || fallback}${ext}`.slice(0, 255);
+}
+
+/**
+ * Normalizes a client-reported MIME type to match UploadMessageDto (1..127 chars,
+ * no parameters) and falls back to `application/octet-stream`.
+ */
+export function normalizeUploadMimeType(rawMime?: string | null): string {
+  const base = (rawMime ?? '').trim().toLowerCase().split(';')[0]?.trim() ?? '';
+  if (
+    base.length >= 1 &&
+    base.length <= 127 &&
+    base.indexOf('/') > 0 &&
+    base.indexOf('/') < base.length - 1
+  ) {
+    return base;
+  }
+  return 'application/octet-stream';
+}
+
+/**
+ * Checks whether the raw file header matches a format directly decoded by backend Sharp
+ * (PNG, JPEG, or WebP).
+ */
+export function hasServerSupportedImageHeader(bytes: Uint8Array): boolean {
+  if (
+    bytes.length >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff
+  ) {
+    return true;
+  }
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return true;
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return true;
+  }
+  return false;
+}
+
+async function readFileHeader(file: File): Promise<Uint8Array | null> {
+  if (typeof file.slice !== 'function') return null;
+  try {
+    const buffer = await file.slice(0, 16).arrayBuffer();
+    return new Uint8Array(buffer);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Builds a sanitized upload filename matching the new image MIME extension and DTO length limits.
  */
 export function buildOptimizedImageName(
@@ -107,6 +200,12 @@ function extFromMime(mime: string): string {
       return '.webp';
     case 'image/bmp':
       return '.bmp';
+    case 'image/avif':
+      return '.avif';
+    case 'image/heic':
+      return '.heic';
+    case 'image/heif':
+      return '.heif';
     case 'image/gif':
       return '.gif';
     default:
@@ -255,23 +354,34 @@ export async function prepareChatUploadFile(
     return { file, type };
   }
 
+  const mime = file.type.trim().toLowerCase().split(';')[0] ?? '';
+  const header = await readFileHeader(file);
+  const serverSupportedHeader = header
+    ? hasServerSupportedImageHeader(header)
+    : true;
+  const mustConvertFormat =
+    !serverSupportedHeader ||
+    MUST_CONVERT_IMAGE_MIME.test(mime) ||
+    MUST_CONVERT_IMAGE_EXT.test(file.name);
+
   const decoded = await decodeImage(file);
-  if (!decoded) return { file, type };
+  if (!decoded) {
+    // If neither the browser nor backend Sharp supports the raw format (e.g. HEIC on
+    // Windows Chrome or misnamed files), fall back to sending as a regular file.
+    return { file, type: mustConvertFormat ? 'file' : type };
+  }
 
   let target: { width: number; height: number };
   let canvas: HTMLCanvasElement;
   try {
     target = fitImageDimensions(decoded.width, decoded.height, MAX_IMAGE_EDGE);
-    const mime = file.type.trim().toLowerCase().split(';')[0] ?? '';
-    const isBmp = mime === 'image/bmp' || /\.bmp$/i.test(file.name);
     const needsResize =
       target.width < decoded.width || target.height < decoded.height;
     const needsCompress = file.size > TARGET_IMAGE_UPLOAD_BYTES;
-    if (
-      target.width === 0 ||
-      target.height === 0 ||
-      (!needsResize && !needsCompress && !isBmp)
-    ) {
+    if (target.width === 0 || target.height === 0) {
+      return { file, type: mustConvertFormat ? 'file' : type };
+    }
+    if (!needsResize && !needsCompress && !mustConvertFormat) {
       return { file, type };
     }
 
@@ -279,10 +389,10 @@ export async function prepareChatUploadFile(
     canvas.width = target.width;
     canvas.height = target.height;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return { file, type };
+    if (!ctx) return { file, type: mustConvertFormat ? 'file' : type };
     ctx.drawImage(decoded.source, 0, 0, target.width, target.height);
   } catch {
-    return { file, type };
+    return { file, type: mustConvertFormat ? 'file' : type };
   } finally {
     decoded.release();
   }
@@ -311,13 +421,12 @@ export async function prepareChatUploadFile(
     }
   }
 
-  if (!bestBlob) return { file, type };
+  if (!bestBlob) {
+    return { file, type: mustConvertFormat ? 'file' : type };
+  }
 
-  const isBmp =
-    (file.type.trim().toLowerCase().split(';')[0] ?? '') === 'image/bmp' ||
-    /\.bmp$/i.test(file.name);
   const mustReplace =
-    isBmp ||
+    mustConvertFormat ||
     target.width < decoded.width ||
     target.height < decoded.height ||
     file.size > MAX_CHAT_FILE_BYTES;

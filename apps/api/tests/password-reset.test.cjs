@@ -219,7 +219,8 @@ test('successful reset consumes the code, replaces password, revokes all session
   assert.equal(f.user.passwordHash, 'hashed:new-password-123');
   assert.equal(f.updates[1].entity, 'sessions');
   assert.equal(f.updates[1].where.userId, 'user-1');
-  assert.ok(f.updates[1].value.revokedAt instanceof Date);
+  assert.equal(typeof f.updates[1].value.revokedAt, 'function');
+  assert.match(f.updates[1].value.revokedAt(), /SYSDATETIMEOFFSET\(\)/);
   assert.ok(f.records.get('me@example.com').consumedAt instanceof Date);
   assert.deepEqual(f.notices, ['me@example.com']);
   await assert.rejects(

@@ -96,7 +96,7 @@ export function MessageActions({
     }
     const bounds = menuButton.current!.getBoundingClientRect();
     const height =
-      (mine && isText ? 136 : 56) +
+      (mine && isText && !gameTitle ? 136 : mine ? 92 : 56) +
       (isText && onAi ? 88 : 0) +
       (message.type === 'voice' && onTranscribeVoice ? 44 : 0) +
       (!mine ? (message.type === 'image' ? 132 : 88) : 0) +
@@ -348,7 +348,7 @@ export function MessageActions({
           },
         ]
       : []),
-    ...(mine && isText
+    ...(mine && isText && !gameTitle
       ? [
           {
             key: 'edit',

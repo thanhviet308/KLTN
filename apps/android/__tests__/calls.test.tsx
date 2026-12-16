@@ -414,3 +414,34 @@ test('a double tap creates one outgoing call and audio calls never enable the ca
   });
   expect(request).toHaveBeenCalledWith('/calls/call-1/end', {});
 });
+
+test('unmounting CallProvider while initiator is ringing calls /end instead of /leave', async () => {
+  await mount();
+  const outgoing: Call = {
+    ...incoming,
+    initiatorId: 'me',
+    status: 'ringing',
+    participants: [
+      { userId: 'me', status: 'accepted' },
+      { userId: 'peer', status: 'invited' },
+    ],
+  };
+  await receive(outgoing, 'call:updated');
+  request.mockClear();
+  await act(async () => {
+    tree.unmount();
+  });
+  expect(request).toHaveBeenCalledWith('/calls/call-1/end', {});
+  expect(request).not.toHaveBeenCalledWith('/calls/call-1/leave', {});
+});
+
+test('unmounting CallProvider during an active joined call calls /leave', async () => {
+  await mount();
+  await receive(active, 'call:updated');
+  request.mockClear();
+  await act(async () => {
+    tree.unmount();
+  });
+  expect(request).toHaveBeenCalledWith('/calls/call-1/leave', {});
+  expect(request).not.toHaveBeenCalledWith('/calls/call-1/end', {});
+});

@@ -24,6 +24,7 @@ import {
 import {
   errorCodes as documentErrorCodes,
   isErrorWithCode as isDocumentError,
+  keepLocalCopy,
   pick as pickDocument,
 } from '@react-native-documents/picker';
 import Geolocation from '@react-native-community/geolocation';
@@ -109,11 +110,73 @@ function currentPosition() {
   return new Promise<{ latitude: number; longitude: number }>(
     (resolve, reject) =>
       Geolocation.getCurrentPosition(
-        position => resolve(position.coords),
+        position =>
+          resolve({
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+          }),
         reject,
         { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
       ),
   );
+}
+
+const ANDROID_EXTENSION_MIME_TYPES: Record<string, string> = {
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  txt: 'text/plain',
+  csv: 'text/csv',
+  zip: 'application/zip',
+  rar: 'application/vnd.rar',
+  '7z': 'application/x-7z-compressed',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  mkv: 'video/x-matroska',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  apk: 'application/vnd.android.package-archive',
+};
+
+function mimeFromFileName(nameOrPath?: string | null): string | undefined {
+  if (!nameOrPath) return undefined;
+  const cleaned = nameOrPath.split(/[?#]/)[0] ?? '';
+  const base = cleaned.slice(
+    Math.max(cleaned.lastIndexOf('/'), cleaned.lastIndexOf('\\')) + 1,
+  );
+  const dot = base.lastIndexOf('.');
+  if (dot <= 0 || dot >= base.length - 1) return undefined;
+  const ext = base.slice(dot + 1).toLowerCase();
+  return ANDROID_EXTENSION_MIME_TYPES[ext];
+}
+
+export function resolveAndroidMimeType(
+  mimeType?: string | null,
+  fileName?: string | null,
+  filePath?: string | null,
+): string {
+  const normalized =
+    (mimeType ?? '').trim().toLowerCase().split(';')[0]?.trim() ?? '';
+  if (
+    normalized &&
+    normalized !== 'application/octet-stream' &&
+    normalized !== '*/*' &&
+    normalized.includes('/')
+  ) {
+    return normalized;
+  }
+  return mimeFromFileName(fileName) ?? mimeFromFileName(filePath) ?? '*/*';
 }
 
 export function Chat({
@@ -490,8 +553,8 @@ export function Chat({
       } else {
         await api.authenticated(
           `/conversations/${conversation.id}/pins/${target.id}`,
-          {},
-          'POST',
+          undefined,
+          'PUT',
         );
         setPins(prev => [target, ...prev.filter(p => p.id !== target.id)]);
       }
@@ -717,12 +780,18 @@ export function Chat({
     return () => {
       stopped = true;
       if (typingTimer.current) clearTimeout(typingTimer.current);
-      if (socket.isConnected())
+      if (socket.isConnected()) {
         socket.emit(
           'typing:update',
           { conversationId: conversation.id, typing: false },
           () => undefined,
         );
+        socket.emit(
+          'conversation:unsubscribe',
+          { conversationId: conversation.id },
+          () => undefined,
+        );
+      }
       clearInterval(fallback);
       retryRealtimeRef.current = undefined;
       subscription.remove();
@@ -858,35 +927,72 @@ export function Chat({
     const result = await launchImageLibrary({
       mediaType: 'photo',
       selectionLimit: 1,
-      quality: 0.9,
+      maxWidth: 2048,
+      maxHeight: 2048,
+      quality: 0.8,
     });
     if (result.didCancel) return;
     if (result.errorCode) throw new Error(result.errorMessage);
     const image = result.assets?.[0];
     if (!image?.uri) throw new Error('Không thể đọc ảnh đã chọn.');
+    if (image.fileSize === 0) {
+      setError('Không thể gửi tệp rỗng.');
+      return;
+    }
+    if (image.fileSize && image.fileSize > maxFileMb * 1024 * 1024) {
+      setError(
+        `Ảnh vượt quá giới hạn ${maxFileMb} MB của gói hiện tại (nâng cấp Business Pro để gửi tới 50 MB).`,
+      );
+      return;
+    }
+    const name = image.fileName ?? `image-${Date.now()}.jpg`;
+    const mimeType = api.normalizeUploadMimeType(image.type ?? 'image/jpeg');
+    const serverImageSupported =
+      /^image\/(png|jpe?g|webp)$/.test(mimeType) ||
+      (mimeType === 'application/octet-stream' &&
+        /\.(png|jpe?g|jfif|webp)$/i.test(name));
     await sendFile(
       {
         uri: image.uri,
-        name: image.fileName ?? `image-${Date.now()}.jpg`,
-        mimeType: image.type ?? 'image/jpeg',
+        name,
+        mimeType,
       },
-      'image',
+      serverImageSupported ? 'image' : 'file',
     );
   }
 
   async function chooseFile() {
+    let tempCopyPath: string | undefined;
     try {
       const [file] = await pickDocument({ mode: 'import' });
+      if (file.size === 0) {
+        setError('Không thể gửi tệp rỗng.');
+        return;
+      }
       if (file.size !== null && file.size > maxFileMb * 1024 * 1024) {
         setError(
           `Tệp vượt quá giới hạn ${maxFileMb} MB của gói hiện tại (nâng cấp Business Pro để gửi tới 50 MB).`,
         );
         return;
       }
+      const displayName = file.name ?? `file-${Date.now()}`;
+      let uploadUri = file.uri;
+      if (file.uri.startsWith('content://')) {
+        const ext = /(\.[a-z0-9]{1,16})$/i.exec(displayName)?.[1] ?? '';
+        const copyName = `upload-${Date.now()}${ext}`;
+        const [copied] = await keepLocalCopy({
+          files: [{ uri: file.uri, fileName: copyName }],
+          destination: 'cachesDirectory',
+        }).catch(() => []);
+        if (copied?.status === 'success' && copied.localUri) {
+          uploadUri = copied.localUri;
+          tempCopyPath = copied.localUri.replace(/^file:\/\//, '');
+        }
+      }
       await sendFile(
         {
-          uri: file.uri,
-          name: file.name ?? `file-${Date.now()}`,
+          uri: uploadUri,
+          name: displayName,
           mimeType: file.type ?? 'application/octet-stream',
         },
         'file',
@@ -898,6 +1004,16 @@ export function Chat({
       )
         return;
       throw next;
+    } finally {
+      if (tempCopyPath) {
+        let decodedPath = tempCopyPath;
+        try {
+          decodedPath = decodeURIComponent(tempCopyPath);
+        } catch {
+          /* Keep original path if not percent-encoded. */
+        }
+        await ReactNativeBlobUtil.fs.unlink(decodedPath).catch(() => undefined);
+      }
     }
   }
 
@@ -924,7 +1040,10 @@ export function Chat({
                   {
                     clientMessageId: clientMessageId(),
                     type: 'location',
-                    location,
+                    location: {
+                      latitude: location.latitude,
+                      longitude: location.longitude,
+                    },
                   },
                 )
                 .then(result => accept([result.message]))
@@ -1098,7 +1217,11 @@ export function Chat({
       if (Platform.OS === 'android')
         await ReactNativeBlobUtil.android.actionViewIntent(
           path,
-          message.content?.mimeType ?? 'application/octet-stream',
+          resolveAndroidMimeType(
+            message.content?.mimeType,
+            message.content?.fileName,
+            path,
+          ),
         );
       else await ReactNativeBlobUtil.ios.openDocument(path);
     } catch {
@@ -1397,6 +1520,26 @@ export function Chat({
     }
   }
 
+  const normalizedSearch = searchQuery.trim().toLocaleLowerCase('vi');
+  const displayedMessages = useMemo(
+    () =>
+      normalizedSearch
+        ? mergeMessages(
+            messages.filter(item =>
+              (item.body ?? '')
+                .toLocaleLowerCase('vi')
+                .includes(normalizedSearch),
+            ),
+            searchedHits,
+          )
+        : messages,
+    [messages, normalizedSearch, searchedHits],
+  );
+  const invertedMessages = useMemo(
+    () => [...displayedMessages].reverse(),
+    [displayedMessages],
+  );
+
   if (infoOpen)
     return (
       <ConversationInfo
@@ -1447,20 +1590,6 @@ export function Chat({
   const lastOwnMessageId = [...messages]
     .reverse()
     .find(m => m.senderId === user.id && m.type !== 'call' && !m.deletedAt)?.id;
-
-  const normalizedSearch = searchQuery.trim().toLocaleLowerCase('vi');
-  const displayedMessages = normalizedSearch
-    ? mergeMessages(
-        messages.filter(item =>
-          (item.body ?? '').toLocaleLowerCase('vi').includes(normalizedSearch),
-        ),
-        searchedHits,
-      )
-    : messages;
-  const invertedMessages = useMemo(
-    () => [...displayedMessages].reverse(),
-    [displayedMessages],
-  );
   const peerPresence =
     conversation.type === 'direct' && conversation.peer?.id
       ? presence?.[conversation.peer.id]

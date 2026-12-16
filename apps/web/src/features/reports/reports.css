@@ -182,20 +182,6 @@
   overflow: auto;
   font-size: 13px;
 }
-.report-review-form {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 12px;
-}
-.report-review-form textarea {
-  flex: 1 1 100%;
-  min-height: 70px;
-  padding: 10px;
-  border: 1px solid #ddcfc0;
-  border-radius: 10px;
-  font: inherit;
-}
 .report-evidence-image {
   display: block;
   max-width: 100%;

@@ -52,6 +52,11 @@ export class UploadMessageDto {
   type!: 'image' | 'file' | 'voice';
 
   @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    return trimmed === '' ? undefined : trimmed;
+  })
   @IsString()
   @Length(1, 127)
   mimeType?: string;

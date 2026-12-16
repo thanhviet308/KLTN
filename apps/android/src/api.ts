@@ -175,8 +175,12 @@ async function request<T>(
   bearer?: string,
   timeoutMs = 15000,
 ): Promise<T> {
+  let timedOut = false;
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  const timer = setTimeout(() => {
+    timedOut = true;
+    abort.abort();
+  }, timeoutMs);
   let response: Response;
   try {
     response = await fetch(`${API}${path}`, {
@@ -190,7 +194,19 @@ async function request<T>(
         ...options.headers,
       },
     });
-  } catch {
+  } catch (error) {
+    const errorName =
+      error && typeof error === 'object' && 'name' in error
+        ? String((error as { name?: unknown }).name)
+        : '';
+    if (
+      timedOut ||
+      abort.signal.aborted ||
+      errorName === 'AbortError' ||
+      errorName === 'TimeoutError'
+    ) {
+      throw new ApiError(408, 'REQUEST_TIMEOUT');
+    }
     throw new ApiError(0, 'NETWORK_ERROR');
   } finally {
     clearTimeout(timer);
@@ -367,6 +383,58 @@ export interface LocalUpload {
   mimeType: string;
 }
 
+function stripUnsafeNameChars(value: string): string {
+  let out = '';
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    if (code <= 0x1f || code === 0x7f || ch === '/' || ch === '\\') {
+      out += '_';
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+export function sanitizeUploadFileName(
+  originalName: string | null | undefined,
+  fallback = 'file',
+): string {
+  const cleaned = stripUnsafeNameChars(originalName ?? '').trim();
+  if (!cleaned) return fallback;
+  if (cleaned.length <= 255) return cleaned;
+  const extMatch = /(\.[a-z0-9]{1,16})$/i.exec(cleaned);
+  const ext = extMatch?.[1] ?? '';
+  const baseLimit = Math.max(1, 255 - ext.length);
+  const base = cleaned
+    .slice(0, ext ? cleaned.length - ext.length : cleaned.length)
+    .slice(0, baseLimit)
+    .trim();
+  return `${base || fallback}${ext}`.slice(0, 255);
+}
+
+export function normalizeUploadMimeType(rawMime?: string | null): string {
+  const base = (rawMime ?? '').trim().toLowerCase().split(';')[0]?.trim() ?? '';
+  if (
+    base.length >= 1 &&
+    base.length <= 127 &&
+    base.indexOf('/') > 0 &&
+    base.indexOf('/') < base.length - 1
+  ) {
+    return base;
+  }
+  return 'application/octet-stream';
+}
+
+function prepareUploadUri(rawUri: string): string {
+  if (!rawUri.startsWith('file://')) return rawUri;
+  try {
+    return decodeURIComponent(rawUri);
+  } catch {
+    return rawUri;
+  }
+}
+
 function queryString(values: Record<string, string>) {
   return Object.entries(values)
     .map(
@@ -381,16 +449,24 @@ async function uploadAttempt<T>(
   bearer: string,
   file: LocalUpload,
 ) {
-  const response = await ReactNativeBlobUtil.config({ timeout: 60000 }).fetch(
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${bearer}`,
+    // Backend requires raw binary body with application/octet-stream;
+    // the file's actual MIME type is sent in the query string.
+    'Content-Type': 'application/octet-stream',
+    'X-Auth-Client': 'android',
+  };
+  if (file.uri.startsWith('content://')) {
+    // Avoid ReactNativeBlobUtilBody using InputStream.available() as Content-Length
+    // for SAF content:// URIs, which can return 0 or truncated lengths on cloud providers.
+    headers['Transfer-Encoding'] = 'chunked';
+  }
+  const response = await ReactNativeBlobUtil.config({ timeout: 120000 }).fetch(
     'POST',
     `${API}${path}`,
-    {
-      Accept: 'application/json',
-      Authorization: `Bearer ${bearer}`,
-      'Content-Type': file.mimeType || 'application/octet-stream',
-      'X-Auth-Client': 'android',
-    },
-    ReactNativeBlobUtil.wrap(file.uri),
+    headers,
+    ReactNativeBlobUtil.wrap(prepareUploadUri(file.uri)),
   );
   const status = response.info().status;
   if (status < 200 || status >= 300) {
@@ -407,11 +483,13 @@ export async function uploadChatFile(
   type: 'image' | 'file' | 'voice',
   durationSeconds?: number,
 ) {
+  const fallbackName =
+    type === 'image' ? 'image.jpg' : type === 'voice' ? 'voice.m4a' : 'file';
   const query = queryString({
     clientMessageId: id,
-    fileName: file.name,
+    fileName: sanitizeUploadFileName(file.name, fallbackName),
     type,
-    mimeType: file.mimeType || 'application/octet-stream',
+    mimeType: normalizeUploadMimeType(file.mimeType),
     ...(type === 'voice' &&
     typeof durationSeconds === 'number' &&
     Number.isInteger(durationSeconds) &&
@@ -420,13 +498,31 @@ export async function uploadChatFile(
       : {}),
   });
   const path = `/conversations/${conversationId}/messages/upload?${query}`;
-  const attempted = await accessToken();
+  const runWithAuth = async () => {
+    const attempted = await accessToken();
+    try {
+      return await uploadAttempt<{ message: Message }>(path, attempted, file);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) throw error;
+      if (access === attempted) await refresh();
+      return uploadAttempt<{ message: Message }>(path, access!, file);
+    }
+  };
   try {
-    return await uploadAttempt<{ message: Message }>(path, attempted, file);
+    return await runWithAuth();
   } catch (error) {
-    if (!(error instanceof ApiError) || error.status !== 401) throw error;
-    if (access === attempted) await refresh();
-    return uploadAttempt<{ message: Message }>(path, access!, file);
+    if (!(error instanceof ApiError) || error.status !== 503) throw error;
+    for (const delayMs of [1200, 2500]) {
+      await new Promise<void>(resolve => setTimeout(resolve, delayMs));
+      try {
+        return await runWithAuth();
+      } catch (retryError) {
+        if (!(retryError instanceof ApiError) || retryError.status !== 503)
+          throw retryError;
+        if (delayMs === 2500) throw retryError;
+      }
+    }
+    throw error;
   }
 }
 
@@ -434,11 +530,12 @@ export async function uploadReportEvidence(
   reportId: string,
   file: { uri: string; name: string },
 ) {
-  const query = queryString({ fileName: file.name || 'evidence.jpg' });
+  const safeName = sanitizeUploadFileName(file.name, 'evidence.jpg');
+  const query = queryString({ fileName: safeName });
   const path = `/reports/${reportId}/evidence?${query}`;
   const payload: LocalUpload = {
     uri: file.uri,
-    name: file.name || 'evidence.jpg',
+    name: safeName,
     mimeType: 'application/octet-stream',
   };
   const attempted = await accessToken();
@@ -528,6 +625,7 @@ export async function transcribeVoiceMessage(
     `/conversations/${conversationId}/messages/${messageId}/transcribe`,
     payload,
     'POST',
+    45000,
   );
 }
 
@@ -536,14 +634,46 @@ export function user() {
 }
 
 export function errorMessage(error: unknown) {
-  if (!(error instanceof ApiError)) return 'Có lỗi xảy ra. Vui lòng thử lại.';
+  if (!(error instanceof ApiError)) {
+    const errorName =
+      error && typeof error === 'object' && 'name' in error
+        ? String((error as { name?: unknown }).name)
+        : '';
+    if (errorName === 'AbortError' || errorName === 'TimeoutError') {
+      return 'Yêu cầu xử lý quá lâu. Vui lòng thử lại sau.';
+    }
+    return 'Có lỗi xảy ra. Vui lòng thử lại.';
+  }
+  if (error.code === 'REQUEST_TIMEOUT')
+    return 'Yêu cầu xử lý quá lâu. Vui lòng thử lại sau.';
   if (error.code === 'NETWORK_ERROR')
     return 'Không thể kết nối máy chủ. Kiểm tra mạng và thử lại.';
   if (error.code === 'SECURE_STORAGE_FAILED')
     return 'Không thể lưu phiên an toàn trên thiết bị.';
   const messages: Record<string, string> = {
+    REQUEST_TIMEOUT: 'Yêu cầu xử lý quá lâu. Vui lòng thử lại sau.',
+    USER_BUSY: 'Người nhận hoặc bạn hiện đang bận trong một cuộc gọi khác.',
+    HIGHER_TIER_ACTIVE:
+      'Tài khoản đang sử dụng gói Business Pro. Vui lòng gia hạn gói Pro hoặc chờ hết hạn hiện tại.',
+    PIN_LIMIT: 'Cuộc trò chuyện đã đạt giới hạn tối đa 50 tin nhắn được ghim.',
+    POLL_CLOSED: 'Cuộc bình chọn đã đóng.',
+    MESSAGE_DELETED:
+      'Tin nhắn đã bị thu hồi nên không thể thực hiện thao tác này.',
+    MESSAGE_EDIT_UNSUPPORTED: 'Tin nhắn này không hỗ trợ chỉnh sửa.',
+    FORWARD_SOURCE_CHANGED:
+      'Tin nhắn nguồn đã thay đổi. Hãy tải lại và chuyển tiếp lại.',
     FILE_TOO_LARGE:
       'Tệp vượt quá giới hạn dung lượng của gói hiện tại (nâng cấp Business để gửi tới 50 MB).',
+    EMPTY_FILE: 'Không thể gửi tệp rỗng.',
+    INVALID_IMAGE:
+      'Ảnh không hợp lệ hoặc định dạng chưa được hỗ trợ. Hãy thử ảnh PNG, JPEG hoặc WebP.',
+    INVALID_AUDIO: 'Bản ghi âm không hợp lệ hoặc định dạng chưa được hỗ trợ.',
+    INVALID_CONTENT_TYPE: 'Định dạng tải lên không hợp lệ. Vui lòng thử lại.',
+    UPLOAD_BUSY: 'Máy chủ đang xử lý tệp khác. Hãy thử gửi lại sau vài giây.',
+    UPLOAD_TIMEOUT: 'Tải tệp quá lâu. Kiểm tra kết nối và gửi lại.',
+    STORAGE_QUOTA_EXCEEDED: 'Tài khoản đã đạt giới hạn lưu trữ tệp 512 MB.',
+    MESSAGE_IDEMPOTENCY_CONFLICT:
+      'Nội dung gửi lại không khớp với tin nhắn ban đầu.',
     ATTACHMENT_NOT_FOUND: 'Tệp không còn khả dụng hoặc bạn không có quyền tải.',
     ORDER_RATE_LIMITED:
       'Bạn thao tác đổi mã thanh toán quá nhanh. Vui lòng đợi 1 phút rồi thử lại.',

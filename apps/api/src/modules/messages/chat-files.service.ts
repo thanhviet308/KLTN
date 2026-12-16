@@ -19,6 +19,10 @@ import {
 import type { UploadMessageDto } from './messages.dto';
 
 const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_CONCURRENT_UPLOADS = 6;
+const MAX_CONCURRENT_DOWNLOADS = 8;
+const UPLOAD_TIMEOUT_MS = 120_000;
+const MAX_IMAGE_INPUT_PIXELS = 36_000_000;
 function invalid(code: string, status = 400): never {
   throw new HttpException({ code, message: code }, status);
 }
@@ -27,6 +31,7 @@ function invalid(code: string, status = 400): never {
 export class ChatFilesService {
   private readonly root = resolve(process.env.CHAT_FILES_DIR ?? 'storage/chat');
   private active = 0;
+  private activeDownloads = 0;
 
   private normalizeKey(key: string) {
     const normalized = key.trim().toLowerCase();
@@ -57,7 +62,15 @@ export class ChatFilesService {
   }
 
   async copy(key: string) {
-    return this.saveBuffer(await this.readBuffer(key));
+    const normalized = this.normalizeKey(key);
+    if (this.activeDownloads >= MAX_CONCURRENT_DOWNLOADS)
+      invalid('DOWNLOAD_BUSY', 503);
+    this.activeDownloads++;
+    try {
+      return await this.saveBuffer(await this.readBufferUnchecked(normalized));
+    } finally {
+      this.activeDownloads--;
+    }
   }
 
   async saveBuffer(bytes: Buffer) {
@@ -86,17 +99,22 @@ export class ChatFilesService {
     input: UploadMessageDto,
     maxBytes = MAX_BYTES,
   ) {
-    if (request.headers['content-type'] !== 'application/octet-stream')
+    const rawContentType = request.headers['content-type'];
+    const mediaType =
+      typeof rawContentType === 'string'
+        ? rawContentType.split(';')[0]?.trim().toLowerCase()
+        : '';
+    if (mediaType !== 'application/octet-stream')
       invalid('INVALID_CONTENT_TYPE', 415);
     if (Number(request.headers['content-length'] ?? 0) > maxBytes)
       invalid('FILE_TOO_LARGE', 413);
-    if (this.active >= 2) invalid('UPLOAD_BUSY', 503);
+    if (this.active >= MAX_CONCURRENT_UPLOADS) invalid('UPLOAD_BUSY', 503);
     this.active++;
     const id = randomUUID();
     const path = this.path(id);
     const temporary = `${path}.tmp`;
     const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), 60000);
+    const timer = setTimeout(() => abort.abort(), UPLOAD_TIMEOUT_MS);
     let size = 0;
     try {
       const chunks: Buffer[] = [];
@@ -127,19 +145,24 @@ export class ChatFilesService {
       await pipeline(request, limit, collector, { signal: abort.signal });
       if (!size) invalid('EMPTY_FILE');
       let bytes = Buffer.concat(chunks);
+      chunks.length = 0;
       let mimeType = 'application/octet-stream';
       let fileName = input.fileName;
       if (input.type === 'image') {
         try {
           // Buffer IO works with both the native and WebAssembly image runtime.
+          // failOn: 'none' tolerates minor EXIF/ICC/trailing-byte warnings found in
+          // real phone/social-media JPEGs and PNGs while still rejecting corrupt/fake files.
           const image = sharp(bytes, {
-            limitInputPixels: 16000000,
+            limitInputPixels: MAX_IMAGE_INPUT_PIXELS,
             animated: false,
+            failOn: 'none',
           });
           const metadata = await image.metadata();
           if (
             !['png', 'jpeg', 'webp'].includes(metadata.format ?? '') ||
-            (metadata.pages ?? 1) > 1
+            !metadata.width ||
+            !metadata.height
           )
             invalid('INVALID_IMAGE');
           bytes = await image
@@ -177,7 +200,10 @@ export class ChatFilesService {
       if (size > maxBytes) invalid('FILE_TOO_LARGE', 413);
       // Compare the plaintext bytes and metadata for retries of the same message,
       // while writing only authenticated ciphertext to R2 (or local disk fallback).
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
       const stored = encryptMessageBytes(bytes);
+      // Release plaintext buffer early to reduce peak memory inside the 512 MB container.
+      bytes = Buffer.alloc(0);
       const r2 = getR2Config();
       if (r2) {
         await putR2Object(r2, `chat/${id}`, stored);
@@ -192,7 +218,7 @@ export class ChatFilesService {
         fileName,
         mimeType,
         size,
-        sha256: createHash('sha256').update(bytes).digest('hex'),
+        sha256,
         type: input.type,
       };
     } catch (error) {
@@ -213,8 +239,7 @@ export class ChatFilesService {
     }
   }
 
-  async readBuffer(key: string): Promise<Buffer> {
-    const normalized = this.normalizeKey(key);
+  private async readBufferUnchecked(normalized: string): Promise<Buffer> {
     const r2 = getR2Config();
     if (r2) {
       const remote = await getR2Object(r2, this.r2Key(normalized));
@@ -236,7 +261,40 @@ export class ChatFilesService {
     return decryptMessageBytes(raw);
   }
 
+  async readBuffer(key: string): Promise<Buffer> {
+    const normalized = this.normalizeKey(key);
+    if (this.activeDownloads >= MAX_CONCURRENT_DOWNLOADS)
+      invalid('DOWNLOAD_BUSY', 503);
+    this.activeDownloads++;
+    try {
+      return await this.readBufferUnchecked(normalized);
+    } finally {
+      this.activeDownloads--;
+    }
+  }
+
   async stream(key: string) {
-    return Readable.from(await this.readBuffer(key));
+    const normalized = this.normalizeKey(key);
+    if (this.activeDownloads >= MAX_CONCURRENT_DOWNLOADS)
+      invalid('DOWNLOAD_BUSY', 503);
+    this.activeDownloads++;
+    let buffer: Buffer;
+    try {
+      buffer = await this.readBufferUnchecked(normalized);
+    } catch (error) {
+      this.activeDownloads--;
+      throw error;
+    }
+    const readable = Readable.from(buffer);
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      this.activeDownloads--;
+    };
+    readable.once('close', release);
+    readable.once('end', release);
+    readable.once('error', release);
+    return readable;
   }
 }

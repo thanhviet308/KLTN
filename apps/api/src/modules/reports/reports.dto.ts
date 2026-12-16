@@ -3,6 +3,7 @@ import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsIn,
+  IsISO8601,
   IsOptional,
   IsString,
   MaxLength,
@@ -18,6 +19,14 @@ export class AdminReportsDto extends PageDto {
   @IsOptional()
   @IsIn(['user', 'conversation', 'message', 'call', 'attachment'])
   targetType?: 'user' | 'conversation' | 'message' | 'call' | 'attachment';
+
+  @IsOptional()
+  @IsISO8601()
+  from?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  to?: string;
 }
 
 export class CreateReportDto {

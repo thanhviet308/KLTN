@@ -9,6 +9,7 @@ import { AuthGuard } from './auth.guard';
 import { AuthRateLimit, AuthRateLimitGuard } from './auth-rate-limit';
 import { PasswordService } from './password.service';
 import { UsersModule } from '../users/users.module';
+import { RealtimeEventsModule } from '../realtime/realtime-events.module';
 import { RegistrationService } from './registration.service';
 import { VerificationMailService } from './verification-mail.service';
 import { PasswordResetService } from './password-reset.service';
@@ -16,6 +17,7 @@ import { PasswordResetService } from './password-reset.service';
 @Module({
   imports: [
     UsersModule,
+    RealtimeEventsModule,
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Environment, true>) => ({

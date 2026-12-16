@@ -40,13 +40,14 @@ export class UsersService {
         if (!raw.length || raw.length > 512 * 1024) throw new Error('SIZE');
         const metadata = await sharp(raw, {
           limitInputPixels: 16000000,
+          failOn: 'none',
         }).metadata();
         if (
           !['jpeg', 'png', 'webp'].includes(metadata.format ?? '') ||
           (metadata.pages ?? 1) > 1
         )
           throw new Error('FORMAT');
-        data = await sharp(raw, { limitInputPixels: 16000000 })
+        data = await sharp(raw, { limitInputPixels: 16000000, failOn: 'none' })
           .rotate()
           .resize(256, 256, { fit: 'cover' })
           .webp({ quality: 80 })
@@ -202,7 +203,7 @@ export class UsersService {
 
   async search(currentUserId: string, input: SearchUsersDto) {
     // Escape SQL LIKE metacharacters: the search is literal, not a client pattern.
-    const text = input.query.replace(/[\\%_]/g, '\\$&');
+    const text = input.query.replace(/[\\%_[]/g, '\\$&');
     const query = this.users
       .createQueryBuilder('user')
       .select(['user.id', 'user.displayName', 'user.avatarKey'])

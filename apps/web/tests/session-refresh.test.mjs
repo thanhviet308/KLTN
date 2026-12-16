@@ -397,3 +397,84 @@ test('detectBrowserDeviceName identifies Safari/Chrome on iPhone, iPadOS, Androi
     'PingPong Desktop · Windows',
   );
 });
+
+test('request and binaryRequest distinguish TimeoutError, NotReadableError, and SESSION_CHANGED without blind retries', async () => {
+  const originalFetch = globalThis.fetch;
+  let requestAttempts = 0;
+  let uploadTimeoutAttempts = 0;
+  let uploadUnreadableAttempts = 0;
+  globalThis.fetch = async (url) => {
+    if (url.endsWith('/auth/login'))
+      return Response.json({
+        accessToken: 'token',
+        expiresIn: 900,
+        user: { id: 'user-1' },
+      });
+    if (url.endsWith('/slow')) {
+      requestAttempts++;
+      throw new DOMException('Timed out', 'TimeoutError');
+    }
+    if (url.includes('clientMessageId=timeout-upload')) {
+      uploadTimeoutAttempts++;
+      throw new DOMException('Timed out', 'TimeoutError');
+    }
+    if (url.includes('clientMessageId=locked-upload')) {
+      uploadUnreadableAttempts++;
+      throw new DOMException('File locked', 'NotReadableError');
+    }
+    return Response.json({ ok: true });
+  };
+  try {
+    const api = await client('timeout-and-unreadable');
+    await api.login('test@example.com', 'unused');
+    await assert.rejects(
+      api.authenticated('/slow'),
+      (err) => err.status === 408 && err.code === 'REQUEST_TIMEOUT',
+    );
+    assert.equal(requestAttempts, 1);
+
+    await assert.rejects(
+      api.uploadChatFile(
+        'conv-1',
+        'timeout-upload',
+        new Blob(['data']),
+        'file',
+      ),
+      (err) => err.status === 408 && err.code === 'UPLOAD_TIMEOUT',
+    );
+    assert.equal(uploadTimeoutAttempts, 1);
+
+    await assert.rejects(
+      api.uploadChatFile('conv-1', 'locked-upload', new Blob(['data']), 'file'),
+      (err) => err.status === 0 && err.code === 'FILE_UNREADABLE',
+    );
+    assert.equal(uploadUnreadableAttempts, 1);
+
+    assert.equal(
+      api.errorMessage(new api.ApiError(408, 'REQUEST_TIMEOUT')),
+      'Yêu cầu xử lý quá lâu. Vui lòng thử lại.',
+    );
+    assert.equal(
+      api.errorMessage(new api.ApiError(409, 'UNKNOWN_CONFLICT')),
+      'Thao tác bị xung đột trạng thái. Vui lòng tải lại và thử lại.',
+    );
+    assert.equal(
+      api.errorMessage(new api.ApiError(401, 'UNKNOWN_AUTH')),
+      'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.',
+    );
+    assert.equal(
+      api.errorMessage(new api.ApiError(401, 'INVALID_CREDENTIALS')),
+      'Email hoặc mật khẩu không đúng.',
+    );
+    assert.equal(
+      api.errorMessage(new api.ApiError(409, 'USER_BUSY')),
+      'Người nhận đang trong một cuộc gọi khác.',
+    );
+    assert.equal(
+      api.errorMessage(new api.ApiError(409, 'PIN_LIMIT')),
+      'Cuộc trò chuyện đã đạt giới hạn 50 tin nhắn được ghim.',
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

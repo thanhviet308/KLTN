@@ -18,6 +18,22 @@ const STARTERS = [
   'PingPong có những tính năng gì?',
 ];
 
+const MAX_AI_CHAT_TURNS = 20;
+const MAX_AI_CHAT_CHARS = 15_500;
+
+function trimTurnsToBudget(list: ChatTurn[]): ChatTurn[] {
+  const trimmed = list.slice(-MAX_AI_CHAT_TURNS);
+  let total = trimmed.reduce((sum, turn) => sum + turn.text.length, 0);
+  while (trimmed.length > 1 && total > MAX_AI_CHAT_CHARS) {
+    const dropped = trimmed.shift()!;
+    total -= dropped.text.length;
+  }
+  while (trimmed.length > 1 && trimmed[0]?.role === 'model') {
+    trimmed.shift();
+  }
+  return trimmed;
+}
+
 export function AiChatbox({
   open,
   onClose,
@@ -88,14 +104,16 @@ export function AiChatbox({
   async function send(textToSend = draft) {
     const clean = textToSend.trim();
     if (!clean || busy || enabled === false) return;
+    const fromDraft = textToSend === draft;
+    const previousTurns = turns;
     const userTurn: ChatTurn = {
       id: `${Date.now()}-u`,
       role: 'user',
       text: clean,
     };
-    const nextTurns = [...turns, userTurn].slice(-20);
+    const nextTurns = trimTurnsToBudget([...previousTurns, userTurn]);
     setTurns(nextTurns);
-    if (textToSend === draft) setDraft('');
+    if (fromDraft) setDraft('');
     setBusy(true);
     setError('');
     try {
@@ -111,7 +129,7 @@ export function AiChatbox({
       );
       if (!mounted.current) return;
       setTurns((current) =>
-        [
+        trimTurnsToBudget([
           ...current,
           {
             id: `${Date.now()}-m`,
@@ -119,10 +137,12 @@ export function AiChatbox({
             text: response.result.reply,
             suggestions: response.result.suggestions,
           },
-        ].slice(-20),
+        ]),
       );
     } catch (err) {
       if (!mounted.current) return;
+      setTurns(previousTurns);
+      if (fromDraft) setDraft(textToSend);
       if (err instanceof api.ApiError && err.status === 401) {
         onExpired();
         return;

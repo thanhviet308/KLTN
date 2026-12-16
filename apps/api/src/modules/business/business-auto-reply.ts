@@ -378,10 +378,9 @@ export async function claimAutoReplyCooldown(
      ON target.owner_id = src.owner_id AND target.peer_id = src.peer_id
      WHEN MATCHED AND target.sent_at <= DATEADD(hour, -@2, SYSUTCDATETIME()) THEN
        UPDATE SET sent_at = SYSUTCDATETIME()
-       OUTPUT 1 INTO @claimed
      WHEN NOT MATCHED THEN
        INSERT (owner_id, peer_id, sent_at) VALUES (@0, @1, SYSUTCDATETIME())
-       OUTPUT 1 INTO @claimed;
+     OUTPUT 1 INTO @claimed;
      SELECT claimed FROM @claimed;`,
     [ownerId, peerId, cooldownHours],
   );
@@ -402,10 +401,9 @@ export async function claimAiReceptionistSlot(
      ON target.owner_id = src.owner_id AND target.peer_id = src.peer_id
      WHEN MATCHED AND target.sent_at <= DATEADD(second, -@2, SYSUTCDATETIME()) THEN
        UPDATE SET sent_at = SYSUTCDATETIME()
-       OUTPUT 1 INTO @claimed
      WHEN NOT MATCHED THEN
        INSERT (owner_id, peer_id, sent_at) VALUES (@0, @1, SYSUTCDATETIME())
-       OUTPUT 1 INTO @claimed;
+     OUTPUT 1 INTO @claimed;
      SELECT claimed FROM @claimed;`,
     [ownerId, peerId, minIntervalSeconds],
   );

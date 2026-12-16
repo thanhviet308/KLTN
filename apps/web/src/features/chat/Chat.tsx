@@ -132,6 +132,7 @@ function formatFileSizeShort(bytes: number): string {
 export function Chat({
   conversationId,
   isGroup,
+  canManageGroup = false,
   user,
   peers,
   background = 'default',
@@ -151,6 +152,7 @@ export function Chat({
 }: {
   conversationId: string;
   isGroup?: boolean;
+  canManageGroup?: boolean;
   user: api.User;
   peers: Peer[];
   background?: string;
@@ -297,6 +299,7 @@ export function Chat({
         `/conversations/${activeConversation}/messages/${target.id}/transcribe`,
         buildVoiceTranscribePayload(options),
         'POST',
+        45_000,
       );
       if (!alive.current || voiceConversation.current !== activeConversation) {
         return;
@@ -350,6 +353,7 @@ export function Chat({
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
   const [gameOpen, setGameOpen] = useState(false);
+  const acceptingGameRef = useRef(false);
   const [currentGame, setCurrentGame] = useState<CaroSession | null>(
     () => gamesCache.get(draftKey)?.game ?? null,
   );
@@ -431,9 +435,10 @@ export function Chat({
   function stageAttachments(files: File[]) {
     if (unavailable || !active || files.length === 0) return;
     const accepted: StagedAttachment[] = [];
+    let rejectedError = '';
     for (const file of files) {
       if (stagedFilesRef.current.length + accepted.length >= 8) {
-        setError('Tối đa 8 tệp đính kèm mỗi lần gửi.');
+        rejectedError = 'Tối đa 8 tệp đính kèm mỗi lần gửi.';
         break;
       }
       const uploadType = classifyChatUpload(file);
@@ -441,7 +446,7 @@ export function Chat({
         file.size === 0 ||
         (uploadType !== 'image' && file.size > maxUploadBytes)
       ) {
-        setError(uploadSizeHint);
+        rejectedError = uploadSizeHint;
         continue;
       }
       const previewUrl =
@@ -456,10 +461,10 @@ export function Chat({
       });
     }
     if (accepted.length > 0) {
-      setError('');
       setStagedFiles((previous) => [...previous, ...accepted]);
       composer.current?.focus();
     }
+    setError(rejectedError);
   }
   const stageAttachmentsRef = useRef(stageAttachments);
   stageAttachmentsRef.current = stageAttachments;
@@ -1393,7 +1398,21 @@ export function Chat({
   )?.id;
   const canSummarizeUnread = unreadTexts.length >= UNREAD_SUMMARY_THRESHOLD;
   return (
-    <div className="chat-panel">
+    <div
+      className="chat-panel"
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+        }
+      }}
+      onDrop={(e) => {
+        const files = extractPastedFiles(e.dataTransfer);
+        if (files.length > 0) {
+          e.preventDefault();
+          stageAttachments(files);
+        }
+      }}
+    >
       {gameOpen && active && (
         <Suspense fallback={null}>
           <CaroGame
@@ -1404,7 +1423,16 @@ export function Chat({
             isGroup={
               isGroup ?? peers.filter((peer) => peer.id !== user.id).length > 1
             }
-            onGameChange={setCurrentGame}
+            canManageGroup={canManageGroup}
+            externalGame={currentGame}
+            onGameChange={(nextGame) => {
+              gamesCache.set(draftKey, {
+                game: nextGame,
+                loadedAt: Date.now(),
+              });
+              setCurrentGame(nextGame);
+            }}
+            onExpired={onExpired}
             onClose={() => setGameOpen(false)}
           />
         </Suspense>
@@ -1463,6 +1491,7 @@ export function Chat({
           quickStart={ai.quickStart}
           names={names}
           onClose={() => setAi(undefined)}
+          onExpired={onExpired}
           loadingOlder={loadingOlder}
           onLoadOlder={
             older
@@ -1688,15 +1717,27 @@ export function Chat({
                 currentGame={currentGame}
                 onOpenGame={() => setGameOpen(true)}
                 onAcceptGame={(gameId) => {
-                  setGameOpen(true);
+                  if (acceptingGameRef.current) return;
+                  acceptingGameRef.current = true;
                   void api
                     .authenticated<{ game: CaroSession }>(
                       `/games/${gameId}/accept`,
                       undefined,
                       'POST',
                     )
-                    .then((res) => setCurrentGame(res.game))
-                    .catch((e) => setError(api.errorMessage(e)));
+                    .then((res) => {
+                      if (!alive.current) return;
+                      gamesCache.set(draftKey, {
+                        game: res.game,
+                        loadedAt: Date.now(),
+                      });
+                      setCurrentGame(res.game);
+                      setGameOpen(true);
+                    })
+                    .catch((e) => fail(e))
+                    .finally(() => {
+                      acceptingGameRef.current = false;
+                    });
                 }}
               />
             </Fragment>
@@ -1863,7 +1904,20 @@ export function Chat({
               title={`${item.file.name} (${formatFileSizeShort(item.file.size)})`}
             >
               {item.previewUrl ? (
-                <img src={item.previewUrl} alt={item.file.name} />
+                <img
+                  src={item.previewUrl}
+                  alt={item.file.name}
+                  onError={() => {
+                    if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+                    setStagedFiles((previous) =>
+                      previous.map((entry) =>
+                        entry.id === item.id
+                          ? { ...entry, previewUrl: null }
+                          : entry,
+                      ),
+                    );
+                  }}
+                />
               ) : (
                 <div className="pasted-attachment-file">
                   <FileText size={16} aria-hidden="true" />
@@ -1887,18 +1941,6 @@ export function Chat({
       )}
       <div
         className={`chat-composer-bar${body.trim() || stagedFiles.length > 0 ? ' has-draft' : ''}`}
-        onDragOver={(e) => {
-          if (e.dataTransfer?.types?.includes('Files')) {
-            e.preventDefault();
-          }
-        }}
-        onDrop={(e) => {
-          const files = extractPastedFiles(e.dataTransfer);
-          if (files.length > 0) {
-            e.preventDefault();
-            stageAttachments(files);
-          }
-        }}
       >
         <MediaTools
           disabled={unavailable || !active}

@@ -905,6 +905,8 @@ export function AdminBusiness({
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const requestSeq = useRef(0);
+  const onExpiredRef = useRef(onExpired);
+  onExpiredRef.current = onExpired;
 
   const load = useCallback(
     async (
@@ -916,6 +918,15 @@ export function AdminBusiness({
       nextCustomFrom = customFrom,
       nextCustomTo = customTo,
     ) => {
+      if (
+        nextPeriod === 'custom' &&
+        nextCustomFrom &&
+        nextCustomTo &&
+        nextCustomFrom > nextCustomTo
+      ) {
+        setError('Ngày bắt đầu không được lớn hơn ngày kết thúc.');
+        return;
+      }
       const req = ++requestSeq.current;
       if (!silent) {
         setLoading(true);
@@ -944,7 +955,7 @@ export function AdminBusiness({
       } catch (e) {
         if (req !== requestSeq.current) return;
         if (e instanceof api.ApiError && e.status === 401) {
-          onExpired();
+          onExpiredRef.current();
           return;
         }
         if (!silent) setError(api.errorMessage(e));
@@ -961,7 +972,6 @@ export function AdminBusiness({
       periodPreset,
       customFrom,
       customTo,
-      onExpired,
     ],
   );
 
@@ -1049,31 +1059,13 @@ export function AdminBusiness({
 
   const selectPlanFilter = (next: AdminPlanFilter) => {
     setPlanFilter(next);
-    void load(
-      appliedQuery,
-      statusFilter,
-      next,
-      false,
-      periodPreset,
-      customFrom,
-      customTo,
-    );
   };
 
   const selectPeriodPreset = (next: AdminPeriodPreset) => {
     setPeriodPreset(next);
     if (next !== 'custom') {
-      void load(appliedQuery, statusFilter, planFilter, false, next, '', '');
-    } else if (customFrom || customTo) {
-      void load(
-        appliedQuery,
-        statusFilter,
-        planFilter,
-        false,
-        'custom',
-        customFrom,
-        customTo,
-      );
+      setCustomFrom('');
+      setCustomTo('');
     }
   };
 
@@ -1200,20 +1192,15 @@ export function AdminBusiness({
             }
             onChange={(event) => {
               const nextFrom = event.target.value;
-              const nextTo =
+              const currentTo =
                 periodPreset === 'custom' ? customTo : activePeriod.toDay;
+              const nextTo =
+                nextFrom && currentTo && nextFrom > currentTo
+                  ? nextFrom
+                  : currentTo;
               setPeriodPreset('custom');
               setCustomFrom(nextFrom);
               setCustomTo(nextTo);
-              void load(
-                appliedQuery,
-                statusFilter,
-                planFilter,
-                false,
-                'custom',
-                nextFrom,
-                nextTo,
-              );
             }}
           />
           <span>→</span>
@@ -1226,21 +1213,16 @@ export function AdminBusiness({
               undefined
             }
             onChange={(event) => {
-              const nextFrom =
+              const currentFrom =
                 periodPreset === 'custom' ? customFrom : activePeriod.fromDay;
               const nextTo = event.target.value;
+              const nextFrom =
+                currentFrom && nextTo && currentFrom > nextTo
+                  ? nextTo
+                  : currentFrom;
               setPeriodPreset('custom');
               setCustomFrom(nextFrom);
               setCustomTo(nextTo);
-              void load(
-                appliedQuery,
-                statusFilter,
-                planFilter,
-                false,
-                'custom',
-                nextFrom,
-                nextTo,
-              );
             }}
           />
         </div>
@@ -1522,8 +1504,12 @@ export function AdminBusiness({
           className="admin-filters"
           onSubmit={(event) => {
             event.preventDefault();
-            setAppliedQuery(queryInput);
-            void load(queryInput, statusFilter, planFilter);
+            const trimmed = queryInput.trim();
+            if (trimmed === appliedQuery) {
+              void load(trimmed, statusFilter, planFilter);
+            } else {
+              setAppliedQuery(trimmed);
+            }
           }}
         >
           <label className="admin-search">
@@ -1545,7 +1531,6 @@ export function AdminBusiness({
             onChange={(event) => {
               const next = event.target.value as 'all' | 'paid' | 'pending';
               setStatusFilter(next);
-              void load(appliedQuery, next, planFilter);
             }}
           >
             <option value="paid">Đã thanh toán</option>
@@ -1558,7 +1543,6 @@ export function AdminBusiness({
             onChange={(event) => {
               const next = event.target.value as AdminPlanFilter;
               setPlanFilter(next);
-              void load(appliedQuery, statusFilter, next);
             }}
           >
             <option value="all">Tất cả gói</option>
@@ -1585,7 +1569,6 @@ export function AdminBusiness({
                 setPeriodPreset('all');
                 setCustomFrom('');
                 setCustomTo('');
-                void load('', 'paid', 'all', false, 'all', '', '');
               }}
             >
               Đặt lại

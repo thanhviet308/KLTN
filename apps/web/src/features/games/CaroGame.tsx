@@ -50,7 +50,10 @@ export function CaroGame({
   socket,
   onClose,
   isGroup = false,
+  canManageGroup = false,
+  externalGame,
   onGameChange,
+  onExpired,
 }: {
   conversationId: string;
   userId: string;
@@ -58,9 +61,14 @@ export function CaroGame({
   socket?: Socket;
   onClose: () => void;
   isGroup?: boolean;
+  canManageGroup?: boolean;
+  externalGame?: CaroSession | null;
   onGameChange?: (game: CaroSession | null) => void;
+  onExpired?: () => void;
 }) {
-  const [game, setGame] = useState<CaroSession | null>();
+  const [game, setGame] = useState<CaroSession | null | undefined>(() =>
+    externalGame !== undefined ? externalGame : undefined,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [browsingCatalog, setBrowsingCatalog] = useState(false);
@@ -73,12 +81,19 @@ export function CaroGame({
   const [remainingSeconds, setRemainingSeconds] = useState<number>(45);
   const turnDeadlineRef = useRef<number>(0);
   const timeoutClaimedKeyRef = useRef<string>('');
+  const latestGameRef = useRef<CaroSession | null | undefined>(game);
+  latestGameRef.current = game;
+  const onGameChangeRef = useRef(onGameChange);
+  onGameChangeRef.current = onGameChange;
+  const onExpiredRef = useRef(onExpired);
+  onExpiredRef.current = onExpired;
 
-  const updateGameState = useCallback(
-    (next: CaroSession | null) => {
+  const applyGameState = useCallback(
+    (next: CaroSession | null, notifyParent: boolean) => {
+      latestGameRef.current = next;
       setGame(next);
       setSelectedFrom(null);
-      onGameChange?.(next);
+      if (notifyParent) onGameChangeRef.current?.(next);
       if (next && (next.status === 'invited' || next.status === 'active')) {
         setBrowsingCatalog(false);
       }
@@ -108,8 +123,37 @@ export function CaroGame({
         setLastMoveCells(new Set());
       }
     },
-    [onGameChange],
+    [],
   );
+
+  const updateGameState = useCallback(
+    (next: CaroSession | null) => {
+      applyGameState(next, true);
+    },
+    [applyGameState],
+  );
+
+  useEffect(() => {
+    if (externalGame === undefined) return;
+    const current = latestGameRef.current;
+    if (externalGame === null) {
+      if (current === undefined) applyGameState(null, false);
+      return;
+    }
+    const currentUpdated = Date.parse(current?.updatedAt ?? '');
+    const externalUpdated = Date.parse(externalGame.updatedAt ?? '');
+    if (
+      !current ||
+      current.id !== externalGame.id ||
+      (Number.isFinite(externalUpdated) &&
+        (!Number.isFinite(currentUpdated) ||
+          externalUpdated > currentUpdated)) ||
+      externalGame.moveCount > current.moveCount ||
+      (current.status === 'invited' && externalGame.status !== 'invited')
+    ) {
+      applyGameState(externalGame, false);
+    }
+  }, [externalGame, applyGameState]);
 
   const load = useCallback(async () => {
     try {
@@ -118,8 +162,23 @@ export function CaroGame({
           `/conversations/${conversationId}/games/current`,
         )
       ).game;
+      const existing = latestGameRef.current;
+      if (
+        existing &&
+        current &&
+        existing.id === current.id &&
+        (Date.parse(existing.updatedAt ?? '') >
+          Date.parse(current.updatedAt ?? '') ||
+          (existing.status !== 'invited' && current.status === 'invited'))
+      ) {
+        return;
+      }
       updateGameState(current);
     } catch (e) {
+      if (e instanceof api.ApiError && e.status === 401) {
+        onExpiredRef.current?.();
+        return;
+      }
       setError(api.errorMessage(e));
     }
   }, [conversationId, updateGameState]);
@@ -166,12 +225,18 @@ export function CaroGame({
       ).game;
       updateGameState(next);
     } catch (e) {
+      if (e instanceof api.ApiError && e.status === 401) {
+        onExpiredRef.current?.();
+        return;
+      }
       setError(api.errorMessage(e));
     } finally {
       setBusy(false);
     }
   }
 
+  const isParticipant =
+    !!game && (game.xUserId === userId || game.oUserId === userId);
   const myMark = game?.xUserId === userId ? 'X' : 'O';
   const info = game ? GAME_INFO[game.gameType] : undefined;
   const opponentId = game
@@ -179,7 +244,11 @@ export function CaroGame({
       ? game.oUserId
       : game.xUserId
     : '';
-  const myTurn = game?.status === 'active' && game.turn === myMark;
+  const myTurn =
+    game?.status === 'active' &&
+    (isParticipant
+      ? game.turn === myMark
+      : Boolean(info?.groupOnly && game.turn === 'O'));
   const isFinished =
     !!game && ['won', 'draw', 'declined', 'forfeited'].includes(game.status);
   const showCatalog = !game || browsingCatalog;
@@ -189,7 +258,15 @@ export function CaroGame({
 
   // Reset and run per-turn countdown timer whenever active game turn/move changes
   useEffect(() => {
-    if (!game || game.status !== 'active') return;
+    if (!game || game.status !== 'active') {
+      const defaultLimit = game
+        ? (game.turnLimitSeconds ?? getDefaultTurnLimitSeconds(game.gameType))
+        : 45;
+      setRemainingSeconds(defaultLimit);
+      turnDeadlineRef.current = 0;
+      timeoutClaimedKeyRef.current = '';
+      return;
+    }
     const limitSec =
       game.turnLimitSeconds ?? getDefaultTurnLimitSeconds(game.gameType);
     const serverStartMs = Date.parse(
@@ -231,7 +308,11 @@ export function CaroGame({
           .then((res) => {
             if (res.game) updateGameState(res.game);
           })
-          .catch(() => {});
+          .catch((e) => {
+            if (e instanceof api.ApiError && e.status === 401) {
+              onExpiredRef.current?.();
+            }
+          });
       }
     }, 250);
     return () => clearInterval(interval);
@@ -456,8 +537,12 @@ export function CaroGame({
     if (game.status === 'declined')
       return 'Lời mời chơi đã được hủy hoặc từ chối';
     const isTimeoutForfeit =
-      game.status === 'forfeited' &&
-      (game.forfeitReason === 'timeout' || remainingSeconds === 0);
+      game.status === 'forfeited' && game.forfeitReason === 'timeout';
+    const loserId = game.winnerId
+      ? game.winnerId === game.xUserId
+        ? game.oUserId
+        : game.xUserId
+      : opponentId;
     if (game.winnerId === userId) {
       if (isTimeoutForfeit)
         return `Hết giờ! ${names(opponentId)} đã quá thời gian suy nghĩ — Bạn thắng!`;
@@ -470,8 +555,10 @@ export function CaroGame({
     if (isTimeoutForfeit)
       return `Hết thời gian suy nghĩ · ${names(game.winnerId ?? opponentId)} giành chiến thắng`;
     if (game.status === 'forfeited')
-      return `Bạn đã đầu hàng · ${names(game.winnerId ?? opponentId)} thắng`;
-    if (game.gameType === 'pirate_roulette')
+      return isParticipant
+        ? `Bạn đã đầu hàng · ${names(game.winnerId ?? opponentId)} thắng`
+        : `${names(loserId)} đã đầu hàng · ${names(game.winnerId ?? game.xUserId)} thắng`;
+    if (game.gameType === 'pirate_roulette' && isParticipant)
       return `BÙM! Bạn đã đâm trúng khe bẫy làm Hải Tặc bật tung!`;
     return `${names(game.winnerId ?? opponentId)} đã chiến thắng ván này`;
   }, [
@@ -480,10 +567,10 @@ export function CaroGame({
     names,
     info,
     myTurn,
+    isParticipant,
     opponentId,
     selectedFrom,
     mySideLabel,
-    remainingSeconds,
   ]);
 
   const xPlayerName = game
@@ -882,7 +969,7 @@ export function CaroGame({
                   )}
 
                 {/* Active Game Footer Controls */}
-                {game.status === 'active' && (
+                {game.status === 'active' && isParticipant && (
                   <div className="game-active-footer">
                     {!confirmForfeit ? (
                       <button
@@ -964,49 +1051,61 @@ export function CaroGame({
                         <p>{info?.description}</p>
                       </div>
                     </div>
-                    {(
-                      info?.groupOnly
+                    {(() => {
+                      const canAcceptInvite = info?.groupOnly
                         ? game.xUserId !== userId
-                        : game.oUserId === userId
-                    ) ? (
-                      <div className="game-actions">
-                        <button
-                          type="button"
-                          className="game-secondary"
-                          disabled={busy}
-                          onClick={() =>
-                            void action(`/games/${game.id}/decline`)
-                          }
-                        >
-                          Từ chối
-                        </button>
-                        <button
-                          type="button"
-                          className="game-primary"
-                          disabled={busy}
-                          onClick={() =>
-                            void action(`/games/${game.id}/accept`)
-                          }
-                        >
-                          {info?.groupOnly
-                            ? 'Tham gia bàn nhóm'
-                            : 'Chấp nhận & vào chơi'}
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="game-actions">
-                        <button
-                          type="button"
-                          className="game-secondary"
-                          disabled={busy}
-                          onClick={() =>
-                            void action(`/games/${game.id}/decline`)
-                          }
-                        >
-                          Hủy lời mời / Đổi trò chơi
-                        </button>
-                      </div>
-                    )}
+                        : game.oUserId === userId;
+                      const canDeclineInvite = info?.groupOnly
+                        ? game.xUserId === userId || canManageGroup
+                        : game.xUserId === userId || game.oUserId === userId;
+                      if (canAcceptInvite) {
+                        return (
+                          <div className="game-actions">
+                            {canDeclineInvite && (
+                              <button
+                                type="button"
+                                className="game-secondary"
+                                disabled={busy}
+                                onClick={() =>
+                                  void action(`/games/${game.id}/decline`)
+                                }
+                              >
+                                {info?.groupOnly ? 'Hủy lời mời' : 'Từ chối'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="game-primary"
+                              disabled={busy}
+                              onClick={() =>
+                                void action(`/games/${game.id}/accept`)
+                              }
+                            >
+                              {info?.groupOnly
+                                ? 'Tham gia bàn nhóm'
+                                : 'Chấp nhận & vào chơi'}
+                            </button>
+                          </div>
+                        );
+                      }
+                      if (canDeclineInvite) {
+                        return (
+                          <div className="game-actions">
+                            <button
+                              type="button"
+                              className="game-secondary"
+                              disabled={busy}
+                              onClick={() =>
+                                void action(`/games/${game.id}/decline`)
+                              }
+                            >
+                              Hủy lời mời / Đổi trò chơi
+                            </button>
+                          </div>
+                        );
+                      }
+                      return null;
+                    })()}
                   </div>
                 )}
 

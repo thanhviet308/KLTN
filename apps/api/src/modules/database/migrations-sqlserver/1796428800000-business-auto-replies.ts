@@ -30,5 +30,11 @@ export class BusinessAutoReplies1796428800000 implements MigrationInterface {
   async down(runner: QueryRunner) {
     await runner.query('DROP TABLE business_auto_reply_logs');
     await runner.query('DROP TABLE business_auto_replies');
+    await runner.query(
+      'DROP INDEX IF EXISTS business_community ON conversations',
+    );
+    await runner.query(
+      'CREATE UNIQUE INDEX business_community ON conversations(business_sponsor) WHERE business_sponsor IS NOT NULL AND deleted_at IS NULL',
+    );
   }
 }

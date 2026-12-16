@@ -190,8 +190,10 @@ const DEFAULT_TRENDING_TRACKS: MusicCatalogTrack[] = [
 export class NotesService {
   constructor(@Inject(DataSource) private readonly db: DataSource) {}
 
-  async searchMusic(rawQuery: string): Promise<{ items: MusicCatalogTrack[] }> {
-    const query = rawQuery.trim();
+  async searchMusic(
+    rawQuery: unknown,
+  ): Promise<{ items: MusicCatalogTrack[] }> {
+    const query = typeof rawQuery === 'string' ? rawQuery.trim() : '';
     if (!query) {
       return { items: DEFAULT_TRENDING_TRACKS };
     }
@@ -274,7 +276,10 @@ export class NotesService {
       .getRepository(UserNote)
       .createQueryBuilder('note')
       .innerJoinAndSelect('note.user', 'user')
-      .where('note.user_id IN (:...ids)', { ids: [...ids] })
+      .where(
+        'note.user_id IN (SELECT CAST([value] AS UNIQUEIDENTIFIER) FROM OPENJSON(:idsJson))',
+        { idsJson: JSON.stringify([...ids]) },
+      )
       .andWhere('note.expires_at > SYSDATETIMEOFFSET()')
       .andWhere("user.status = 'active'")
       .orderBy('note.updated_at', 'DESC')
@@ -291,40 +296,61 @@ export class NotesService {
   }
 
   async save(userId: string, input: SaveNoteDto) {
-    const repo = this.db.getRepository(UserNote);
-    const existing = await repo.findOne({
-      where: { userId },
-      relations: { user: true },
+    return this.db.transaction(async (manager) => {
+      await manager.query(
+        "EXEC sp_getapplock @Resource = @0, @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
+        [`user-note:${userId.toLowerCase()}`],
+      );
+      const musicTitle = input.musicTitle ?? null;
+      const musicArtist = musicTitle ? input.musicArtist || null : null;
+      const musicUrl = musicTitle ? input.musicUrl || null : null;
+      const musicPreviewUrl = musicTitle ? input.musicPreviewUrl || null : null;
+      await manager.query(
+        `MERGE INTO user_notes WITH (HOLDLOCK) AS target
+         USING (SELECT @0 AS user_id) AS source
+         ON target.user_id = source.user_id
+         WHEN MATCHED THEN
+           UPDATE SET
+             body = @1,
+             music_title = @2,
+             music_artist = @3,
+             music_url = @4,
+             music_preview_url = @5,
+             expires_at = DATEADD(hour, 24, SYSDATETIMEOFFSET()),
+             updated_at = SYSDATETIMEOFFSET()
+         WHEN NOT MATCHED THEN
+           INSERT (user_id, body, music_title, music_artist, music_url, music_preview_url, expires_at, created_at, updated_at)
+           VALUES (@0, @1, @2, @3, @4, @5, DATEADD(hour, 24, SYSDATETIMEOFFSET()), SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET());`,
+        [
+          userId,
+          input.body,
+          musicTitle,
+          musicArtist,
+          musicUrl,
+          musicPreviewUrl,
+        ],
+      );
+      const saved = await manager.getRepository(UserNote).findOneOrFail({
+        where: { userId },
+        relations: { user: true },
+      });
+      const savedTiers = await activeBusinessTiers(manager, [saved.user.id]);
+      return {
+        note: this.view(
+          saved,
+          savedTiers.get(saved.user.id.toLowerCase()) ?? null,
+        ),
+      };
     });
-    const note = repo.create({
-      ...existing,
-      userId,
-      body: input.body,
-      musicTitle: input.musicTitle ?? null,
-      musicArtist: input.musicTitle ? input.musicArtist || null : null,
-      musicUrl: input.musicTitle ? input.musicUrl || null : null,
-      musicPreviewUrl: input.musicTitle ? input.musicPreviewUrl || null : null,
-      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-    });
-    const saved = await repo.save(note);
-    saved.user =
-      existing?.user ??
-      (
-        await repo.findOneOrFail({
-          where: { userId },
-          relations: { user: true },
-        })
-      ).user;
-    const savedTiers = await activeBusinessTiers(this.db, [saved.user.id]);
-    return {
-      note: this.view(
-        saved,
-        savedTiers.get(saved.user.id.toLowerCase()) ?? null,
-      ),
-    };
   }
 
   async remove(userId: string) {
-    await this.db.getRepository(UserNote).delete({ userId });
+    await this.db.transaction(async (manager) => {
+      await manager.query(
+        "EXEC sp_getapplock @Resource = @0, @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
+        [`user-note:${userId.toLowerCase()}`],
+      );
+      await manager.getRepository(UserNote).delete({ userId });
+    });
   }
 }

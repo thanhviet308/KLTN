@@ -1,6 +1,7 @@
 import { AutoReplyDialog } from './AutoReplySection';
 import {
   ProfileSettingsPanel,
+  UserFacingError,
   type ProfileSection,
 } from './ProfileSettingsPanel';
 import { useTransientNotice } from '../../hooks/useTransientNotice';
@@ -136,6 +137,11 @@ export function Home({
     id: string;
     key: number;
   }>();
+  const [openConversationId, setOpenConversationId] = useState<{
+    id: string;
+    key: number;
+  }>();
+  const navSeq = useRef(0);
   const [rows, setRows] = useState<Row[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -264,6 +270,7 @@ export function Home({
 
   function fail(e: unknown) {
     if (e instanceof api.ApiError && e.status === 401) onExpired();
+    else if (e instanceof UserFacingError) setError(e.message);
     else setError(api.errorMessage(e));
   }
   async function load(next?: string, search = submittedQuery) {
@@ -423,7 +430,15 @@ export function Home({
     tabCache.current.delete('incoming');
     tabCache.current.delete('outgoing');
     if (destination.recipientId) {
-      setChatRecipient({ id: destination.recipientId, key: Date.now() });
+      setChatRecipient({
+        id: destination.recipientId,
+        key: ++navSeq.current,
+      });
+    } else if (destination.conversationId) {
+      setOpenConversationId({
+        id: destination.conversationId,
+        key: ++navSeq.current,
+      });
     }
     setTab('conversations');
   }
@@ -754,6 +769,7 @@ export function Home({
               onExpired={onExpired}
               active={tab === 'conversations'}
               recipient={chatRecipient}
+              openConversationId={openConversationId}
               onUnreadCount={setUnreadCount}
               aiChatOpen={aiChatOpen}
               onToggleAiChat={() => setAiChatOpen((prev) => !prev)}

@@ -28,6 +28,11 @@ import {
   type AdminUserAccount,
   type UserOverviewData,
 } from './admin-export';
+import {
+  AdminPeriodBar,
+  resolveCalendarPeriodRange,
+  type AdminCalendarPeriod,
+} from './AdminPeriodBar';
 
 const statusLabels: Record<AdminUserAccount['status'], string> = {
   active: 'Hoạt động',
@@ -42,6 +47,14 @@ function avatarTone(seed: string) {
     hash = (hash * 31 + seed.charCodeAt(i)) | 0;
   }
   return avatarTones[Math.abs(hash) % avatarTones.length];
+}
+
+interface AdminUsersSummary {
+  total: number;
+  active: number;
+  blocked: number;
+  deleted: number;
+  admins: number;
 }
 
 export function AdminUsers({
@@ -60,9 +73,15 @@ export function AdminUsers({
   onAuditChanged?: () => void;
 }) {
   const [items, setItems] = useState<AdminUserAccount[]>([]);
+  const [periodSummary, setPeriodSummary] = useState<AdminUsersSummary | null>(
+    null,
+  );
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
+  const [periodPreset, setPeriodPreset] = useState<AdminCalendarPeriod>('all');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useTransientNotice();
@@ -80,7 +99,19 @@ export function AdminUsers({
   const dialog = useRef<HTMLDialogElement>(null);
 
   const load = useCallback(
-    async (next?: string, q = query, st = statusFilter, rl = roleFilter) => {
+    async (
+      next?: string,
+      q = query,
+      st = statusFilter,
+      rl = roleFilter,
+      nextPeriod = periodPreset,
+      nextFrom = customFrom,
+      nextTo = customTo,
+    ) => {
+      if (nextPeriod === 'custom' && nextFrom && nextTo && nextFrom > nextTo) {
+        setError('Ngày bắt đầu không được lớn hơn ngày kết thúc.');
+        return;
+      }
       setBusy(true);
       setError('');
       try {
@@ -88,10 +119,14 @@ export function AdminUsers({
         if (q.trim()) params.set('query', q.trim());
         if (st) params.set('status', st);
         if (rl) params.set('role', rl);
+        const range = resolveCalendarPeriodRange(nextPeriod, nextFrom, nextTo);
+        if (range.from) params.set('from', range.from);
+        if (range.to) params.set('to', range.to);
         if (next) params.set('cursor', next);
         const result = await api.authenticated<{
           items: AdminUserAccount[];
           nextCursor: string | null;
+          summary?: AdminUsersSummary;
         }>(`/admin/users?${params.toString()}`);
         setItems((old) =>
           next
@@ -103,6 +138,9 @@ export function AdminUsers({
               ]
             : result.items,
         );
+        if (!next || result.summary) {
+          setPeriodSummary(result.summary ?? null);
+        }
         setCursor(result.nextCursor);
       } catch (e) {
         setError(api.errorMessage(e));
@@ -110,7 +148,7 @@ export function AdminUsers({
         setBusy(false);
       }
     },
-    [query, statusFilter, roleFilter],
+    [query, statusFilter, roleFilter, periodPreset, customFrom, customTo],
   );
 
   useEffect(() => {
@@ -224,21 +262,29 @@ export function AdminUsers({
   }
 
   async function fetchFilteredUsersForExport(): Promise<AdminUserAccount[]> {
-    const params = new URLSearchParams({ limit: '50' });
-    if (query.trim()) params.set('query', query.trim());
-    if (statusFilter) params.set('status', statusFilter);
-    if (roleFilter) params.set('role', roleFilter);
-    const firstPage = await api.authenticated<{
-      items: AdminUserAccount[];
-      nextCursor: string | null;
-    }>(`/admin/users?${params.toString()}`);
-    let all = [...firstPage.items];
-    if (firstPage.nextCursor) {
-      params.set('cursor', firstPage.nextCursor);
-      const secondPage = await api.authenticated<{
+    const range = resolveCalendarPeriodRange(
+      periodPreset,
+      customFrom,
+      customTo,
+    );
+    const all: AdminUserAccount[] = [];
+    let nextCursor: string | null = null;
+    const MAX_EXPORT_PAGES = 20;
+    for (let pageIndex = 0; pageIndex < MAX_EXPORT_PAGES; pageIndex++) {
+      const params = new URLSearchParams({ limit: '50' });
+      if (query.trim()) params.set('query', query.trim());
+      if (statusFilter) params.set('status', statusFilter);
+      if (roleFilter) params.set('role', roleFilter);
+      if (range.from) params.set('from', range.from);
+      if (range.to) params.set('to', range.to);
+      if (nextCursor) params.set('cursor', nextCursor);
+      const page = await api.authenticated<{
         items: AdminUserAccount[];
+        nextCursor: string | null;
       }>(`/admin/users?${params.toString()}`);
-      all = [...all, ...secondPage.items];
+      all.push(...page.items);
+      nextCursor = page.nextCursor;
+      if (!nextCursor || page.items.length === 0) break;
     }
     return all;
   }
@@ -263,6 +309,9 @@ export function AdminUsers({
     try {
       const all = await fetchFilteredUsersForExport();
       const scopeParts: string[] = [];
+      if (hasPeriodFilter) {
+        scopeParts.push(`Kỳ: ${activePeriod.label}`);
+      }
       if (query.trim()) scopeParts.push(`Từ khóa: "${query.trim()}"`);
       if (statusFilter) {
         scopeParts.push(
@@ -296,27 +345,75 @@ export function AdminUsers({
     }
   }
 
-  const hasFilters = Boolean(query.trim() || statusFilter || roleFilter);
-
-  const totalUsers = userStats?.total ?? items.length;
-  const activeUsers =
-    userStats?.active ?? items.filter((u) => u.status === 'active').length;
-  const blockedUsers =
-    userStats?.blocked ?? items.filter((u) => u.status === 'blocked').length;
-  const deletedUsers =
-    userStats?.deleted ?? items.filter((u) => u.status === 'deleted').length;
-  const adminUsers =
-    userStats?.admins ?? items.filter((u) => u.role === 'admin').length;
+  const activePeriod = resolveCalendarPeriodRange(
+    periodPreset,
+    customFrom,
+    customTo,
+  );
+  const hasPeriodFilter = Boolean(activePeriod.from || activePeriod.to);
+  const hasFilters = Boolean(
+    query.trim() || statusFilter || roleFilter || hasPeriodFilter,
+  );
+  const totalUsers = hasPeriodFilter
+    ? (periodSummary?.total ?? items.length)
+    : (userStats?.total ?? periodSummary?.total ?? items.length);
+  const activeUsers = hasPeriodFilter
+    ? (periodSummary?.active ??
+      items.filter((u) => u.status === 'active').length)
+    : (userStats?.active ??
+      periodSummary?.active ??
+      items.filter((u) => u.status === 'active').length);
+  const blockedUsers = hasPeriodFilter
+    ? (periodSummary?.blocked ??
+      items.filter((u) => u.status === 'blocked').length)
+    : (userStats?.blocked ??
+      periodSummary?.blocked ??
+      items.filter((u) => u.status === 'blocked').length);
+  const deletedUsers = hasPeriodFilter
+    ? (periodSummary?.deleted ??
+      items.filter((u) => u.status === 'deleted').length)
+    : (userStats?.deleted ??
+      periodSummary?.deleted ??
+      items.filter((u) => u.status === 'deleted').length);
+  const adminUsers = hasPeriodFilter
+    ? (periodSummary?.admins ?? items.filter((u) => u.role === 'admin').length)
+    : (userStats?.admins ??
+      periodSummary?.admins ??
+      items.filter((u) => u.role === 'admin').length);
   const restrictedUsers = blockedUsers + deletedUsers;
   const activeRate =
     totalUsers > 0 ? Math.round((activeUsers / totalUsers) * 100) : 0;
 
   return (
     <>
+      <AdminPeriodBar
+        ariaLabel="Lọc kỳ thống kê người dùng"
+        preset={periodPreset}
+        customFrom={customFrom}
+        customTo={customTo}
+        onChange={(nextPreset, nextFrom, nextTo) => {
+          setPeriodPreset(nextPreset);
+          setCustomFrom(nextFrom);
+          setCustomTo(nextTo);
+          void load(
+            undefined,
+            query,
+            statusFilter,
+            roleFilter,
+            nextPreset,
+            nextFrom,
+            nextTo,
+          );
+        }}
+      />
       <div className="admin-metrics" aria-label="Thống kê người dùng">
         <article className="admin-metric">
           <div>
-            <span>Tổng tài khoản</span>
+            <span>
+              {hasPeriodFilter
+                ? `Đăng ký · ${activePeriod.label}`
+                : 'Tổng tài khoản'}
+            </span>
             <span className="admin-metric-icon peach">
               <UsersIcon size={19} aria-hidden="true" />
             </span>
@@ -324,9 +421,11 @@ export function AdminUsers({
           <strong>{totalUsers.toLocaleString('vi-VN')}</strong>
           <p>
             <span className="admin-positive">
-              {userStats?.newPeriod != null
-                ? `+${userStats.newPeriod} mới trong kỳ`
-                : 'Toàn hệ thống'}
+              {hasPeriodFilter
+                ? activePeriod.label
+                : userStats?.newPeriod != null
+                  ? `+${userStats.newPeriod} mới trong kỳ`
+                  : 'Toàn hệ thống'}
             </span>{' '}
             <span>{adminUsers} quản trị viên</span>
           </p>
@@ -495,7 +594,10 @@ export function AdminUsers({
                 setQuery('');
                 setStatusFilter('');
                 setRoleFilter('');
-                void load(undefined, '', '', '');
+                setPeriodPreset('all');
+                setCustomFrom('');
+                setCustomTo('');
+                void load(undefined, '', '', '', 'all', '', '');
               }}
             >
               Đặt lại

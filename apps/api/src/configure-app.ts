@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { json, urlencoded } from 'express';
 import type { Express, NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
+import { parseWebOrigins } from './config/environment';
 import type { HttpEnvironment } from './config/environment';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 
@@ -20,8 +21,9 @@ export function configureApp(
     next();
   });
   app.use(helmet());
+  const allowedOrigins = parseWebOrigins(env.WEB_ORIGIN);
   app.enableCors({
-    origin: env.WEB_ORIGIN,
+    origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
     credentials: true,
     exposedHeaders: ['x-request-id'],
     maxAge: 86400,

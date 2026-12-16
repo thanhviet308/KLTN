@@ -23,12 +23,23 @@ export interface Environment {
   WEBRTC_TURN_CREDENTIAL?: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
+  GEMINI_VERTEX_PROJECT?: string;
+  GEMINI_VERTEX_LOCATION?: string;
+  GEMINI_CHAT_TUNED_MODEL?: string;
+  GEMINI_CHAT_RAG_TOP_K?: string;
   SPAM_DETECTION_URL?: string;
   R2_ENDPOINT?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
   R2_BUCKET_NAME?: string;
   R2_REGION?: string;
+}
+
+export function parseWebOrigins(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
 }
 
 export type HttpEnvironment = Pick<
@@ -58,44 +69,58 @@ export function validateEnvironment(
     throw new Error('HOST must be a non-empty hostname or IP address');
   }
 
-  const origin =
+  const rawOrigin =
     input.WEB_ORIGIN ??
     (mode === 'production' ? undefined : 'http://localhost:5173');
-  if (typeof origin !== 'string') {
+  if (typeof rawOrigin !== 'string') {
     throw new Error('WEB_ORIGIN is required in production');
   }
-  let url: URL;
-  try {
-    url = new URL(origin);
-  } catch {
+  const parsedOrigins = parseWebOrigins(rawOrigin);
+  if (!parsedOrigins.length) {
     throw new Error('WEB_ORIGIN must be a valid HTTP(S) origin');
   }
-  if (
-    !['http:', 'https:'].includes(url.protocol) ||
-    url.origin !== origin ||
-    url.username ||
-    url.password ||
-    (mode === 'production' && url.protocol !== 'https:')
-  ) {
-    throw new Error(
-      'WEB_ORIGIN must be an exact origin; production requires HTTPS',
-    );
+  const uniqueOrigins: string[] = [];
+  const seenOrigins = new Set<string>();
+  for (const entry of parsedOrigins) {
+    let url: URL;
+    try {
+      url = new URL(entry);
+    } catch {
+      throw new Error('WEB_ORIGIN must be a valid HTTP(S) origin');
+    }
+    if (
+      !['http:', 'https:'].includes(url.protocol) ||
+      url.origin !== entry ||
+      url.username ||
+      url.password ||
+      (mode === 'production' && url.protocol !== 'https:')
+    ) {
+      throw new Error(
+        'WEB_ORIGIN must be an exact origin; production requires HTTPS',
+      );
+    }
+    if (!seenOrigins.has(entry)) {
+      seenOrigins.add(entry);
+      uniqueOrigins.push(entry);
+    }
   }
+  const origin = uniqueOrigins.join(',');
 
-  const realtimeNativeOrigin = input.REALTIME_NATIVE_ORIGIN;
-  if (realtimeNativeOrigin !== undefined) {
+  const rawNativeOrigin = input.REALTIME_NATIVE_ORIGIN;
+  let realtimeNativeOrigin: string | undefined;
+  if (rawNativeOrigin !== undefined && rawNativeOrigin !== '') {
     const nativeUrl =
-      typeof realtimeNativeOrigin === 'string' &&
-      URL.canParse(realtimeNativeOrigin)
-        ? new URL(realtimeNativeOrigin)
+      typeof rawNativeOrigin === 'string' && URL.canParse(rawNativeOrigin)
+        ? new URL(rawNativeOrigin)
         : undefined;
     if (
       !nativeUrl ||
-      nativeUrl.origin !== realtimeNativeOrigin ||
+      nativeUrl.origin !== rawNativeOrigin ||
       nativeUrl.protocol !== 'https:'
     ) {
       throw new Error('REALTIME_NATIVE_ORIGIN must be an exact HTTPS origin');
     }
+    realtimeNativeOrigin = rawNativeOrigin;
   }
 
   const databaseUrl = validateDatabaseUrl(input.DATABASE_URL);
@@ -115,13 +140,31 @@ export function validateEnvironment(
 
   const messageEncryptionKeys = input.MESSAGE_ENCRYPTION_KEYS;
   if (
-    mode !== 'test' &&
-    (typeof messageEncryptionKeys !== 'string' ||
-      !/^\d+:[a-f0-9]{64}(,\d+:[a-f0-9]{64})*$/.test(messageEncryptionKeys))
+    mode !== 'test' ||
+    (messageEncryptionKeys !== undefined && messageEncryptionKeys !== '')
   ) {
-    throw new Error(
-      'MESSAGE_ENCRYPTION_KEYS must contain versioned 32-byte hex keys, for example 1:<64 lowercase hex characters>',
-    );
+    if (
+      typeof messageEncryptionKeys !== 'string' ||
+      !/^\d+:[a-f0-9]{64}(,\d+:[a-f0-9]{64})*$/.test(messageEncryptionKeys)
+    ) {
+      throw new Error(
+        'MESSAGE_ENCRYPTION_KEYS must contain versioned 32-byte hex keys, for example 1:<64 lowercase hex characters>',
+      );
+    }
+    const versions = new Set<number>();
+    for (const entry of messageEncryptionKeys.split(',')) {
+      const version = Number(entry.split(':')[0]);
+      if (
+        !Number.isSafeInteger(version) ||
+        version < 1 ||
+        versions.has(version)
+      ) {
+        throw new Error(
+          'MESSAGE_ENCRYPTION_KEYS versions must be unique positive integers',
+        );
+      }
+      versions.add(version);
+    }
   }
 
   const revision = input.DEPLOYMENT_REVISION;
@@ -188,6 +231,33 @@ export function validateEnvironment(
     );
   }
 
+  let r2Endpoint: string | undefined;
+  if (input.R2_ENDPOINT !== undefined && input.R2_ENDPOINT !== '') {
+    if (typeof input.R2_ENDPOINT !== 'string') {
+      throw new Error('R2_ENDPOINT must be a valid HTTP(S) URL');
+    }
+    const trimmed = input.R2_ENDPOINT.trim();
+    if (trimmed) {
+      let candidate: URL;
+      try {
+        candidate = new URL(trimmed);
+      } catch {
+        throw new Error('R2_ENDPOINT must be a valid HTTP(S) URL');
+      }
+      if (
+        !['http:', 'https:'].includes(candidate.protocol) ||
+        candidate.username ||
+        candidate.password ||
+        (mode === 'production' && candidate.protocol !== 'https:')
+      ) {
+        throw new Error(
+          'R2_ENDPOINT must be a valid HTTP(S) URL; production requires HTTPS',
+        );
+      }
+      r2Endpoint = trimmed.replace(/\/+$/, '');
+    }
+  }
+
   return {
     NODE_ENV: mode,
     HOST: host,
@@ -205,15 +275,12 @@ export function validateEnvironment(
       typeof input.SEPAY_WEBHOOK_KEY === 'string'
         ? input.SEPAY_WEBHOOK_KEY.trim()
         : undefined,
-    REALTIME_NATIVE_ORIGIN:
-      typeof realtimeNativeOrigin === 'string'
-        ? realtimeNativeOrigin
-        : undefined,
+    REALTIME_NATIVE_ORIGIN: realtimeNativeOrigin,
     TRUST_PROXY: trustProxy === 'true' || trustProxy === true,
     DATABASE_URL: databaseUrl,
     JWT_ACCESS_SECRET: jwtSecret,
     MESSAGE_ENCRYPTION_KEYS:
-      typeof messageEncryptionKeys === 'string'
+      typeof messageEncryptionKeys === 'string' && messageEncryptionKeys
         ? messageEncryptionKeys
         : undefined,
     DEPLOYMENT_REVISION:
@@ -228,6 +295,22 @@ export function validateEnvironment(
       typeof input.GEMINI_MODEL === 'string'
         ? input.GEMINI_MODEL.trim() || undefined
         : undefined,
+    GEMINI_VERTEX_PROJECT:
+      typeof input.GEMINI_VERTEX_PROJECT === 'string'
+        ? input.GEMINI_VERTEX_PROJECT.trim() || undefined
+        : undefined,
+    GEMINI_VERTEX_LOCATION:
+      typeof input.GEMINI_VERTEX_LOCATION === 'string'
+        ? input.GEMINI_VERTEX_LOCATION.trim() || undefined
+        : undefined,
+    GEMINI_CHAT_TUNED_MODEL:
+      typeof input.GEMINI_CHAT_TUNED_MODEL === 'string'
+        ? input.GEMINI_CHAT_TUNED_MODEL.trim() || undefined
+        : undefined,
+    GEMINI_CHAT_RAG_TOP_K:
+      typeof input.GEMINI_CHAT_RAG_TOP_K === 'string'
+        ? input.GEMINI_CHAT_RAG_TOP_K.trim() || undefined
+        : undefined,
     SPAM_DETECTION_URL: spamDetectionUrl,
     SMTP_PORT:
       typeof input.SMTP_PORT === 'string' ? input.SMTP_PORT : undefined,
@@ -241,6 +324,23 @@ export function validateEnvironment(
     WEBRTC_TURN_URLS: webrtcTurnUrls,
     WEBRTC_TURN_USERNAME: webrtcTurnUsername,
     WEBRTC_TURN_CREDENTIAL: webrtcTurnCredential,
+    R2_ENDPOINT: r2Endpoint,
+    R2_ACCESS_KEY_ID:
+      typeof input.R2_ACCESS_KEY_ID === 'string'
+        ? input.R2_ACCESS_KEY_ID.trim() || undefined
+        : undefined,
+    R2_SECRET_ACCESS_KEY:
+      typeof input.R2_SECRET_ACCESS_KEY === 'string'
+        ? input.R2_SECRET_ACCESS_KEY.trim() || undefined
+        : undefined,
+    R2_BUCKET_NAME:
+      typeof input.R2_BUCKET_NAME === 'string'
+        ? input.R2_BUCKET_NAME.trim() || undefined
+        : undefined,
+    R2_REGION:
+      typeof input.R2_REGION === 'string'
+        ? input.R2_REGION.trim() || undefined
+        : undefined,
   };
 }
 

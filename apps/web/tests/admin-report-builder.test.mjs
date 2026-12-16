@@ -246,3 +246,36 @@ test('buildAuditLogsReportHtml renders audit summary and metadata safely', () =>
   assert.ok(!html.includes('<script>x</script>'));
   assert.ok(html.includes('&lt;script&gt;x&lt;/script&gt;'));
 });
+
+test('buildDashboardCsvContent and buildFormalReportHtml render dynamic month counts and custom period labels', () => {
+  const fiveMonthDashboard = {
+    ...sampleDashboard,
+    days: 151,
+    series: [
+      { date: '2026-01', newUsers: 1, messages: 10, calls: 1, games: 0 },
+      { date: '2026-02', newUsers: 2, messages: 20, calls: 2, games: 1 },
+      { date: '2026-03', newUsers: 3, messages: 30, calls: 3, games: 1 },
+      { date: '2026-04', newUsers: 4, messages: 40, calls: 4, games: 2 },
+      { date: '2026-05', newUsers: 5, messages: 50, calls: 5, games: 2 },
+    ],
+  };
+  const customLabel = '01/01/2026 – 31/05/2026 (151 ngày)';
+  const csv = buildDashboardCsvContent(
+    fiveMonthDashboard,
+    { displayName: 'Admin Viet' },
+    customLabel,
+  );
+  assert.ok(csv.includes(customLabel));
+  assert.ok(csv.includes('IV. BIẾN ĐỘNG CHI TIẾT THEO THÁNG (5 THÁNG)'));
+  assert.ok(!csv.includes('12 THÁNG'));
+
+  const html = buildFormalReportHtml(
+    fiveMonthDashboard,
+    { displayName: 'Admin Viet' },
+    customLabel,
+  );
+  assert.ok(html.includes(customLabel));
+  assert.ok(html.includes('TỔNG CỘNG (5 THÁNG)'));
+  assert.ok(!html.includes('12 THÁNG'));
+  assert.ok(!html.includes('151 ngày gần nhất'));
+});

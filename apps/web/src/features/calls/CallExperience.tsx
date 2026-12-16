@@ -159,6 +159,7 @@ export function CallExperience({
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const windowRef = useRef<HTMLElement | null>(null);
+  const alive = useRef(true);
   const currentCall = useRef<Call | undefined>(undefined);
   const roomRef = useRef<WebRtcRoom | undefined>(undefined);
   const roomSocketReleaseRef = useRef<(() => void) | undefined>(undefined);
@@ -250,15 +251,16 @@ export function CallExperience({
     void closeMedia();
   }, [call, closeMedia]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
       if (chromeTimerRef.current) window.clearTimeout(chromeTimerRef.current);
       void roomRef.current?.disconnect();
       roomSocketReleaseRef.current?.();
       roomSocketReleaseRef.current = undefined;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const refreshVideoDevices = useCallback(async () => {
     try {
@@ -285,6 +287,7 @@ export function CallExperience({
           `/calls/${next.id}/token`,
           {},
         ));
+      if (!alive.current || currentCall.current?.id !== next.id) return;
       const hub = acquireChatSocket(user.id);
 
       const resolvePeerName = (identity: string, participantName?: string) => {
@@ -442,14 +445,34 @@ export function CallExperience({
         }
       }
 
+      if (roomRef.current !== mediaRoom || !alive.current) {
+        await mediaRoom.disconnect();
+        if (roomSocketReleaseRef.current === hub.release) {
+          roomSocketReleaseRef.current = undefined;
+        }
+        hub.release();
+        return;
+      }
+
       try {
         await mediaRoom.connect();
       } catch (failure) {
         if (roomRef.current === mediaRoom) roomRef.current = undefined;
-        roomSocketReleaseRef.current = undefined;
+        if (roomSocketReleaseRef.current === hub.release) {
+          roomSocketReleaseRef.current = undefined;
+        }
         await mediaRoom.disconnect();
         hub.release();
         throw failure;
+      }
+
+      if (roomRef.current !== mediaRoom || !alive.current) {
+        await mediaRoom.disconnect();
+        if (roomSocketReleaseRef.current === hub.release) {
+          roomSocketReleaseRef.current = undefined;
+        }
+        hub.release();
+        return;
       }
 
       setReconnecting(false);
@@ -619,6 +642,29 @@ export function CallExperience({
           setCall(result.call);
         }
       } catch (failure) {
+        if (
+          failure instanceof api.ApiError &&
+          failure.status === 409 &&
+          failure.code === 'CALL_STATE_CONFLICT'
+        ) {
+          try {
+            const latest = await api.authenticated<CallResponse>(
+              `/calls/${ending.id}`,
+            );
+            if (!alive.current) return;
+            currentCall.current = latest.call;
+            setCall(latest.call);
+            if (terminal.has(latest.call.status)) {
+              await closeMedia();
+              return;
+            }
+            setError(callErrorMessage(failure, latest.call.type));
+            return;
+          } catch {
+            // Fall back to restoring error state if refresh fails.
+          }
+        }
+        if (!alive.current) return;
         currentCall.current = ending;
         setCall(ending);
         setError(

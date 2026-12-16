@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
+import { parseWebOrigins } from '../../config/environment';
 import type { Environment } from '../../config/environment';
 import { AuthService } from './auth.service';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- ValidationPipe needs runtime DTO metadata.
@@ -134,9 +135,13 @@ export class AuthController {
     response.setHeader('Pragma', 'no-cache');
     const client = request.headers['x-auth-client'];
     const origin = request.headers.origin;
+    const allowedWebOrigins = parseWebOrigins(
+      this.config.get('WEB_ORIGIN', { infer: true }),
+    );
     if (
       client === 'web' &&
-      origin === this.config.get('WEB_ORIGIN', { infer: true })
+      typeof origin === 'string' &&
+      allowedWebOrigins.includes(origin)
     )
       return client;
     // Native clients have no browser Origin, Fetch Metadata or cookies.

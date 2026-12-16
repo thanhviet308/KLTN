@@ -88,12 +88,19 @@ case "$active_port" in
 esac
 active_container=$("${compose[@]}" ps --all -q "$active")
 [[ -n "$active_container" ]] || { echo 'Start the initial Blue API before enabling blue-green deploy' >&2; exit 1; }
-active_revision=$(read_local_revision "$active_port" 'Active API readiness')
+active_revision=$(read_local_revision "$active_port" 'Active API readiness' || true)
+if [[ -z "$active_revision" ]]; then
+  echo "Warning: active API on port $active_port is unhealthy; proceeding with forward deploy to $candidate" >&2
+fi
 # Blue and Green must share the same database during a rolling release.
-docker exec "$active_container" node -e "process.exit(new URL(process.env.DATABASE_URL).protocol === 'mssql:' ? 0 : 1)" || {
-  echo 'Active API still uses another database engine. Complete the SQL Server cutover in a maintenance window before a rolling deploy.' >&2
-  exit 1
-}
+if [[ -n "$active_revision" ]] || [[ "$(docker inspect --format '{{.State.Running}}' "$active_container" 2>/dev/null || true)" == "true" ]]; then
+  docker exec "$active_container" node -e "process.exit(new URL(process.env.DATABASE_URL).protocol === 'mssql:' ? 0 : 1)" || {
+    echo 'Active API still uses another database engine. Complete the SQL Server cutover in a maintenance window before a rolling deploy.' >&2
+    exit 1
+  }
+else
+  echo "Warning: active container $active is not running; skipping live DB engine check" >&2
+fi
 # Require baseline memory headroom before starting candidate containers.
 available_kb=$(awk '/MemAvailable:/ {print $2}' /proc/meminfo)
 [[ "$available_kb" -ge 196608 ]] || { echo 'Less than 192 MiB RAM available; deployment stopped' >&2; exit 1; }
@@ -111,14 +118,18 @@ failure() {
   safe_to_stop=true
   if [[ "$switched" == true ]]; then
     safe_to_stop=false
-    if [[ "$old_stopped" == true ]]; then docker start "$active_container" >/dev/null || true; fi
-    if revision_health "http://127.0.0.1:$active_port/api/v1/health/ready" "$active_revision" 'Previous API recovery' 12 \
-      && sudo -n /usr/local/sbin/pingpong-switch-upstream "$active_port" \
-      && revision_health "$health_url" "$active_revision" 'Rollback proxy readiness'; then
-      safe_to_stop=true
-      echo "Traffic restored to $active" >&2
+    if [[ -n "$active_revision" ]]; then
+      if [[ "$old_stopped" == true ]]; then docker start "$active_container" >/dev/null || true; fi
+      if revision_health "http://127.0.0.1:$active_port/api/v1/health/ready" "$active_revision" 'Previous API recovery' 12 \
+        && sudo -n /usr/local/sbin/pingpong-switch-upstream "$active_port" \
+        && revision_health "$health_url" "$active_revision" 'Rollback proxy readiness'; then
+        safe_to_stop=true
+        echo "Traffic restored to $active" >&2
+      else
+        echo 'CRITICAL: rollback failed; candidate kept running for investigation' >&2
+      fi
     else
-      echo 'CRITICAL: rollback failed; candidate kept running for investigation' >&2
+      echo 'CRITICAL: previous active API had no verified revision; candidate kept running for investigation' >&2
     fi
   fi
   if [[ "$candidate_started" == true && "$safe_to_stop" == true ]]; then "${compose[@]}" stop "$candidate" >&2 || true; fi

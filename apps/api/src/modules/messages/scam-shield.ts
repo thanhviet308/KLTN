@@ -193,7 +193,7 @@ function evaluateRuleSignals(rawText: string): RuleSignal[] {
 
   // 5. Generic spam / Casino / Illegal lending promo
   if (
-    /\b(nohu|tai xiu|nha cai|ca cuoc|vay nhanh khong the chap|giai ngan trong 5 phut|tang code tan thu|khuyen mai nạp dau)\b/.test(
+    /\b(nohu|tai xiu|nha cai|ca cuoc|vay nhanh khong the chap|giai ngan trong 5 phut|tang code tan thu|khuyen mai nap dau)\b/.test(
       folded,
     ) ||
     (/\b(free money|winner|claim your prize|urgent wire transfer|crypto giveaway)\b/.test(

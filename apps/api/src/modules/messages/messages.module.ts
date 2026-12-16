@@ -17,6 +17,6 @@ import { SpamDetectionService } from './spam-detection.service';
     ChatFilesService,
     SpamDetectionService,
   ],
-  exports: [MessagesService, ChatFilesService],
+  exports: [MessagesService, ChatFilesService, MessageRateLimit],
 })
 export class MessagesModule {}

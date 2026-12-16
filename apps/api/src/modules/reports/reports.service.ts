@@ -28,6 +28,19 @@ function fail(status: number, code: string): never {
   throw new HttpException({ code, message: code }, status);
 }
 
+function parseBoundDate(
+  value: string | undefined,
+  endOfDay: boolean,
+): Date | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  const parsed =
+    endOfDay && /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+      ? new Date(`${trimmed}T23:59:59.999Z`)
+      : new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 export interface HydratedReportUser {
   id: string;
   displayName: string;
@@ -330,10 +343,80 @@ export class ReportsService {
         targetType: input.targetType,
       });
     }
-    const [rows, pendingCount] = await Promise.all([
+    const fromDate = parseBoundDate(input.from, false);
+    if (fromDate) {
+      query.andWhere('report.createdAt >= :from', { from: fromDate });
+    }
+    const toDate = parseBoundDate(input.to, true);
+    if (toDate) {
+      query.andWhere('report.createdAt <= :to', { to: toDate });
+    }
+    const periodWhere: string[] = [];
+    const periodParams: unknown[] = [];
+    if (fromDate) {
+      periodWhere.push(`created_at >= @${periodParams.length}`);
+      periodParams.push(fromDate);
+    }
+    if (toDate) {
+      periodWhere.push(`created_at <= @${periodParams.length}`);
+      periodParams.push(toDate);
+    }
+    const periodClause = periodWhere.length
+      ? `WHERE ${periodWhere.join(' AND ')}`
+      : '';
+    const [rows, pendingCount, summaryRows] = await Promise.all([
       query.getMany(),
       repository.countBy({ status: In(['open', 'reviewing']) }),
+      typeof this.db.query === 'function'
+        ? this.db.query<
+            {
+              total?: number;
+              open?: number;
+              reviewing?: number;
+              resolved?: number;
+              dismissed?: number;
+              targetMessage?: number;
+              targetUser?: number;
+              targetAttachment?: number;
+              targetCall?: number;
+              targetConversation?: number;
+            }[]
+          >(
+            `SELECT
+               CAST(COUNT(*) AS INT) AS "total",
+               CAST(COALESCE(SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END), 0) AS INT) AS "open",
+               CAST(COALESCE(SUM(CASE WHEN status = 'reviewing' THEN 1 ELSE 0 END), 0) AS INT) AS "reviewing",
+               CAST(COALESCE(SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END), 0) AS INT) AS "resolved",
+               CAST(COALESCE(SUM(CASE WHEN status = 'dismissed' THEN 1 ELSE 0 END), 0) AS INT) AS "dismissed",
+               CAST(COALESCE(SUM(CASE WHEN target_type = 'message' THEN 1 ELSE 0 END), 0) AS INT) AS "targetMessage",
+               CAST(COALESCE(SUM(CASE WHEN target_type = 'user' THEN 1 ELSE 0 END), 0) AS INT) AS "targetUser",
+               CAST(COALESCE(SUM(CASE WHEN target_type = 'attachment' THEN 1 ELSE 0 END), 0) AS INT) AS "targetAttachment",
+               CAST(COALESCE(SUM(CASE WHEN target_type = 'call' THEN 1 ELSE 0 END), 0) AS INT) AS "targetCall",
+               CAST(COALESCE(SUM(CASE WHEN target_type = 'conversation' THEN 1 ELSE 0 END), 0) AS INT) AS "targetConversation"
+             FROM reports
+             ${periodClause}`,
+            periodParams,
+          )
+        : Promise.resolve(undefined),
     ]);
+    const summaryRow = Array.isArray(summaryRows) ? summaryRows[0] : undefined;
+    const summary =
+      summaryRow && typeof summaryRow.total === 'number'
+        ? {
+            total: Number(summaryRow.total ?? 0),
+            open: Number(summaryRow.open ?? 0),
+            reviewing: Number(summaryRow.reviewing ?? 0),
+            resolved: Number(summaryRow.resolved ?? 0),
+            dismissed: Number(summaryRow.dismissed ?? 0),
+            byTarget: {
+              message: Number(summaryRow.targetMessage ?? 0),
+              user: Number(summaryRow.targetUser ?? 0),
+              attachment: Number(summaryRow.targetAttachment ?? 0),
+              call: Number(summaryRow.targetCall ?? 0),
+              conversation: Number(summaryRow.targetConversation ?? 0),
+            },
+          }
+        : undefined;
     const paged = pageResult(rows, input.limit);
     if (!paged.items.length || typeof this.db.query !== 'function') {
       return {
@@ -347,6 +430,7 @@ export class ReportsService {
           }),
         })),
         pendingCount,
+        ...(summary ? { summary } : {}),
       };
     }
 
@@ -468,6 +552,7 @@ export class ReportsService {
       items: enrichedItems,
       nextCursor: paged.nextCursor,
       pendingCount,
+      ...(summary ? { summary } : {}),
     };
   }
 
@@ -531,7 +616,12 @@ export class ReportsService {
     let evidenceImagePayload: { base64: string; mimeType: string } | null =
       null;
     if (this.files) {
-      const imgMeta = await this.image(user, id).catch(() => null);
+      let imgMeta = await this.image(user, id).catch(() => null);
+      if (!imgMeta && row.snapshot?.evidenceImage) {
+        imgMeta = await this.image(user, id, { source: 'evidence' }).catch(
+          () => null,
+        );
+      }
       if (
         imgMeta &&
         Number(imgMeta.size || 0) <= 5 * 1024 * 1024 &&
@@ -559,9 +649,7 @@ export class ReportsService {
             typeof row.snapshot?.body === 'string'
               ? row.snapshot.body
               : null,
-          hasEvidenceImage: Boolean(
-            evidenceImagePayload || row.snapshot?.evidenceImage,
-          ),
+          hasEvidenceImage: Boolean(evidenceImagePayload),
           subjectStats,
           evidenceImage: evidenceImagePayload,
         });
@@ -572,11 +660,37 @@ export class ReportsService {
           analyzedAt: new Date().toISOString(),
         };
         const aiTriage = hydrateStoredAiTriage(storedRaw)!;
-        row.snapshot = {
-          ...(row.snapshot ?? {}),
-          aiAnalysis: storedRaw,
-        };
-        await repository.save(row);
+        if (typeof this.db.transaction === 'function') {
+          await this.db.transaction(async (manager) => {
+            const txRepo = manager.getRepository(Report);
+            const freshRow = await txRepo
+              .createQueryBuilder('report')
+              .setLock('pessimistic_write')
+              .addSelect('report.snapshot')
+              .where('report.id = :id', { id })
+              .getOne();
+            if (!freshRow) return;
+            const mergedSnapshot = {
+              ...(freshRow.snapshot ?? {}),
+              aiAnalysis: storedRaw,
+            };
+            if (typeof txRepo.update === 'function') {
+              await txRepo.update(
+                { id: freshRow.id },
+                { snapshot: mergedSnapshot },
+              );
+            } else {
+              freshRow.snapshot = mergedSnapshot;
+              await txRepo.save(freshRow);
+            }
+          });
+        } else {
+          row.snapshot = {
+            ...(row.snapshot ?? {}),
+            aiAnalysis: storedRaw,
+          };
+          await repository.save(row);
+        }
         return { aiTriage };
       } catch {
         // Fall through to deterministic triage if provider quota/network fails.
@@ -645,10 +759,12 @@ export class ReportsService {
           size: String(file.size),
           uploadedAt: new Date().toISOString(),
         };
-        row.snapshot = {
+        const nextSnapshot: Record<string, unknown> = {
           ...(row.snapshot ?? {}),
           evidenceImage,
         };
+        delete nextSnapshot.aiAnalysis;
+        row.snapshot = nextSnapshot;
         await repository.save(row);
         return {
           attached: true,
@@ -759,10 +875,18 @@ export class ReportsService {
     return this.db
       .transaction(async (manager) => {
         const repository = manager.getRepository(Report);
-        const row = await repository.findOne({
-          where: { id },
-          lock: { mode: 'pessimistic_write' },
-        });
+        const row =
+          typeof repository.createQueryBuilder === 'function'
+            ? await repository
+                .createQueryBuilder('report')
+                .setLock('pessimistic_write')
+                .addSelect('report.snapshot')
+                .where('report.id = :id', { id })
+                .getOne()
+            : await repository.findOne({
+                where: { id },
+                lock: { mode: 'pessimistic_write' },
+              });
         if (!row) fail(404, 'REPORT_NOT_FOUND');
         const actorIdLower = user.id.toLowerCase();
         if (row.reporterId.toLowerCase() === actorIdLower)
@@ -810,22 +934,67 @@ export class ReportsService {
 
         let autoResolvedCount = 0;
         const relatedUserId =
-          row.reportedUserId ??
-          (row.targetType === 'user' ? row.targetId : null);
+          extractSubjectUserId(row) ?? row.reportedUserId ?? null;
         if (
           input.resolveRelated &&
           input.status === 'resolved' &&
           relatedUserId &&
           typeof repository.find === 'function'
         ) {
-          const siblings = await repository.find({
-            where: {
-              targetType: 'user',
-              targetId: relatedUserId,
-              status: In(['open', 'reviewing']),
-            },
-            lock: { mode: 'pessimistic_write' },
-          });
+          let siblings: Report[] = [];
+          if (
+            typeof repository.createQueryBuilder === 'function' &&
+            typeof manager.query === 'function'
+          ) {
+            const relatedRows = await manager.query<{ id: string }[]>(
+              `WITH resolved_subjects AS (
+                 SELECT
+                   id,
+                   LOWER(COALESCE(
+                     CAST(reported_user_id AS NVARCHAR(36)),
+                     CASE WHEN ISJSON(snapshot) = 1 THEN COALESCE(
+                       JSON_VALUE(snapshot, '$.senderId'),
+                       JSON_VALUE(snapshot, '$.subjectUserId'),
+                       CASE
+                         WHEN LOWER(JSON_VALUE(snapshot, '$.initiatorId')) <> LOWER(CAST(reporter_id AS NVARCHAR(36)))
+                         THEN JSON_VALUE(snapshot, '$.initiatorId')
+                       END
+                     ) END
+                   )) AS subject_id
+                 FROM reports
+                 WHERE status IN ('open', 'reviewing')
+               )
+               SELECT id FROM resolved_subjects WHERE subject_id = @0`,
+              [relatedUserId.toLowerCase()],
+            );
+            const siblingIds = Array.isArray(relatedRows)
+              ? relatedRows
+                  .map((item) => item?.id)
+                  .filter(
+                    (itemId): itemId is string =>
+                      typeof itemId === 'string' &&
+                      itemId.toLowerCase() !== row.id.toLowerCase(),
+                  )
+              : [];
+            if (siblingIds.length > 0) {
+              siblings = await repository.find({
+                where: {
+                  id: In(siblingIds),
+                  status: In(['open', 'reviewing']),
+                },
+                lock: { mode: 'pessimistic_write' },
+              });
+            }
+          } else {
+            siblings = await repository.find({
+              where: {
+                targetType: 'user',
+                targetId: relatedUserId,
+                status: In(['open', 'reviewing']),
+              },
+              lock: { mode: 'pessimistic_write' },
+            });
+          }
           for (const sibling of siblings) {
             if (
               sibling.id.toLowerCase() === row.id.toLowerCase() ||

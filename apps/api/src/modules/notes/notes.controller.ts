@@ -20,8 +20,9 @@ export class NotesController {
   @Get() list(@CurrentUser() user: User) {
     return this.notes.list(user.id);
   }
-  @Get('music/search') searchMusic(@Query('q') q?: string) {
-    return this.notes.searchMusic(q ?? '');
+  @Get('music/search') searchMusic(@Query('q') q?: string | string[]) {
+    const raw = Array.isArray(q) ? q[0] : q;
+    return this.notes.searchMusic(typeof raw === 'string' ? raw : '');
   }
   @Put('me') save(@CurrentUser() user: User, @Body() input: SaveNoteDto) {
     return this.notes.save(user.id, input);

@@ -1,36 +1,41 @@
 import { useTransientNotice } from '../../hooks/useTransientNotice';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowDownToLine,
   ClipboardList,
   Database,
-  Lock,
-  Printer,
-  RotateCcw,
-  Search,
   ShieldAlert,
   UserCheck,
 } from 'lucide-react';
 import * as api from '../../lib/api';
-import {
-  exportAuditLogsCsv,
-  exportUserLogFile,
-  formatDateTime,
-  printAuditLogsReport,
-  type AdminAuditLogItem,
-  type AdminUserAccount,
-} from './admin-export';
+import { exportUserLogFile, type AdminUserAccount } from './admin-export';
+import { AdminAuditLog } from './AdminAuditLog';
+
+const tools = [
+  { id: 'logs', label: 'Nhật ký', icon: ClipboardList },
+  { id: 'export', label: 'Xuất hồ sơ', icon: ArrowDownToLine },
+  { id: 'cleanup', label: 'Dọn dữ liệu', icon: Database },
+] as const;
+
+const scopes = {
+  both: {
+    label: 'Tin nhắn và tệp',
+    effect:
+      'Hệ thống sẽ đánh dấu tin nhắn cũ là đã xóa, thu hồi tệp đi kèm và xóa các tệp cũ chưa gửi.',
+  },
+  messages: {
+    label: 'Chỉ tin nhắn',
+    effect:
+      'Hệ thống sẽ đánh dấu tin nhắn cũ là đã xóa và bỏ ghim các tin này. Tệp đính kèm vẫn được lưu.',
+  },
+  attachments: {
+    label: 'Tệp đính kèm',
+    effect:
+      'Hệ thống sẽ xóa tệp cũ, kể cả tệp chưa gửi. Tin nhắn chứa các tệp này cũng sẽ bị đánh dấu là đã xóa.',
+  },
+};
 
 const UUID_RE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-
-const targetLabels: Record<string, string> = {
-  user: 'Người dùng',
-  report: 'Báo cáo',
-  message: 'Tin nhắn',
-  attachment: 'Tệp đính kèm',
-  call: 'Cuộc gọi',
-  conversation: 'Hội thoại',
-};
 
 export function AdminAuditCompliance({
   exportedBy,
@@ -39,18 +44,9 @@ export function AdminAuditCompliance({
   exportedBy?: { displayName?: string; email?: string };
   onRetentionApplied?: () => void;
 }) {
-  const [items, setItems] = useState<AdminAuditLogItem[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  const [actorId, setActorId] = useState('');
-  const [targetType, setTargetType] = useState('');
-  const [targetId, setTargetId] = useState('');
-  const [action, setAction] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-
+  const [tool, setTool] = useState<(typeof tools)[number]['id']>('logs');
+  const [lookingUp, setLookingUp] = useState(false);
+  const [lookupError, setLookupError] = useState('');
   const [userLookup, setUserLookup] = useState('');
   const [userCandidates, setUserCandidates] = useState<AdminUserAccount[]>([]);
   const [selectedExportUser, setSelectedExportUser] =
@@ -61,83 +57,16 @@ export function AdminAuditCompliance({
   const [complianceError, setComplianceError] = useState('');
 
   const [retentionDays, setRetentionDays] = useState('90');
-  const [retentionScope, setRetentionScope] = useState<
-    'both' | 'messages' | 'attachments'
-  >('both');
+  const [retentionScope, setRetentionScope] =
+    useState<keyof typeof scopes>('both');
   const [confirmRetention, setConfirmRetention] = useState(false);
 
-  const loadLogs = useCallback(
-    async (
-      next?: string,
-      overrides?: {
-        actorId?: string;
-        targetType?: string;
-        targetId?: string;
-        action?: string;
-        from?: string;
-        to?: string;
-      },
-    ) => {
-      const curActor = (overrides?.actorId ?? actorId).trim();
-      const curTargetType = overrides?.targetType ?? targetType;
-      const curTarget = (overrides?.targetId ?? targetId).trim();
-      const curAction = (overrides?.action ?? action).trim();
-      const curFrom = overrides?.from ?? from;
-      const curTo = overrides?.to ?? to;
-
-      if (curActor && !UUID_RE.test(curActor)) {
-        setError('Mã người thực hiện không đúng định dạng định danh (UUID).');
-        return;
-      }
-      if (curTarget && !UUID_RE.test(curTarget)) {
-        setError('Mã đối tượng không đúng định dạng định danh (UUID).');
-        return;
-      }
-      if (curFrom && curTo && curFrom > curTo) {
-        setError('Ngày bắt đầu không được lớn hơn ngày kết thúc.');
-        return;
-      }
-      setLoading(true);
-      setError('');
-      try {
-        const params = new URLSearchParams({ limit: '25' });
-        if (curActor) params.set('actorId', curActor);
-        if (curTargetType) params.set('targetType', curTargetType);
-        if (curTarget) params.set('targetId', curTarget);
-        if (curAction) params.set('action', curAction);
-        if (curFrom) params.set('from', curFrom);
-        if (curTo) params.set('to', curTo);
-        if (next) params.set('cursor', next);
-        const page = await api.authenticated<{
-          items: AdminAuditLogItem[];
-          nextCursor: string | null;
-        }>(`/admin/audit-logs?${params.toString()}`);
-        setItems((old) =>
-          next
-            ? [
-                ...old,
-                ...page.items.filter(
-                  (item) => !old.some((existing) => existing.id === item.id),
-                ),
-              ]
-            : page.items,
-        );
-        setCursor(page.nextCursor);
-      } catch (e) {
-        setError(api.errorMessage(e));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [actorId, targetType, targetId, action, from, to],
-  );
-
   useEffect(() => {
-    void loadLogs();
-  }, []);
-
-  useEffect(() => {
+    if (tool !== 'export') return;
     let active = true;
+    setLookingUp(true);
+    setLookupError('');
+    setUserCandidates([]);
     const term = userLookup.trim();
     const timer = window.setTimeout(
       () => {
@@ -151,7 +80,13 @@ export function AdminAuditCompliance({
             if (active) setUserCandidates(res.items);
           })
           .catch(() => {
-            if (active) setUserCandidates([]);
+            if (active)
+              setLookupError(
+                'Không tải được danh sách. Hãy thử tìm lại hoặc nhập mã tài khoản.',
+              );
+          })
+          .finally(() => {
+            if (active) setLookingUp(false);
           });
       },
       term ? 220 : 0,
@@ -160,13 +95,13 @@ export function AdminAuditCompliance({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [userLookup]);
+  }, [userLookup, tool]);
 
   async function runExport(format: 'json' | 'csv') {
     const id = exportUserId.trim();
     if (!UUID_RE.test(id)) {
       setComplianceError(
-        'Vui lòng chọn người dùng bên dưới hoặc nhập đúng mã định danh tài khoản.',
+        'Hãy chọn một tài khoản hoặc nhập đầy đủ mã tài khoản (UUID).',
       );
       return;
     }
@@ -174,11 +109,10 @@ export function AdminAuditCompliance({
     setComplianceError('');
     setComplianceMsg('');
     try {
-      await exportUserLogFile(id, format);
+      const result = await exportUserLogFile(id, format);
       setComplianceMsg(
-        `Đã xuất hồ sơ khiếu nại (${format.toUpperCase()}) cho ${selectedExportUser ? `${selectedExportUser.displayName} (${id.slice(0, 8)}…)` : `user ${id}`}.`,
+        `Đã xuất hồ sơ ${format.toUpperCase()} của ${result.user.displayName} (${result.user.email}).`,
       );
-      void loadLogs();
     } catch (e) {
       setComplianceError(api.errorMessage(e));
     } finally {
@@ -208,9 +142,9 @@ export function AdminAuditCompliance({
       );
       setConfirmRetention(false);
       setComplianceMsg(
-        `Đã thực thi retention (> ${res.days} ngày): xóa mềm ${res.deletedMessages} tin nhắn và thu hồi ${res.expiredAttachments} tệp đính kèm.`,
+        `Đã đánh dấu ${res.deletedMessages} tin nhắn là đã xóa và thu hồi ${res.expiredAttachments} tệp.`,
       );
-      void loadLogs();
+
       onRetentionApplied?.();
     } catch (e) {
       setComplianceError(api.errorMessage(e));
@@ -219,266 +153,259 @@ export function AdminAuditCompliance({
     }
   }
 
-  const hasAuditFilters = Boolean(
-    actorId.trim() ||
-    targetType ||
-    targetId.trim() ||
-    action.trim() ||
-    from ||
-    to,
-  );
-
-  const uniqueActors = new Set(
-    items.map((item) => item.actorId).filter(Boolean),
-  ).size;
-  const accountAndReportLogs = items.filter(
-    (item) => item.targetType === 'user' || item.targetType === 'report',
-  ).length;
-  const contentLogs = items.filter(
-    (item) =>
-      item.targetType === 'message' ||
-      item.targetType === 'attachment' ||
-      item.targetType === 'call' ||
-      item.targetType === 'conversation',
-  ).length;
-  const activeAuditScope =
-    from || to
-      ? `${from || '…'} → ${to || 'hôm nay'}`
-      : targetType
-        ? (targetLabels[targetType] ?? targetType)
-        : 'Tất cả nhật ký gần nhất';
-
+  const validDays =
+    Number.isInteger(Number(retentionDays)) &&
+    Number(retentionDays) >= 1 &&
+    Number(retentionDays) <= 3650;
   return (
     <div className="admin-compliance-stack">
-      <div className="admin-metrics" aria-label="Thống kê nhật ký và tuân thủ">
-        <article className="admin-metric">
-          <div>
-            <span>Nhật ký đang hiển thị</span>
-            <span className="admin-metric-icon peach">
-              <ClipboardList size={19} aria-hidden="true" />
-            </span>
-          </div>
-          <strong>{items.length.toLocaleString('vi-VN')}</strong>
-          <p>
-            <span className="admin-neutral">{activeAuditScope}</span>{' '}
-            <span>{cursor ? '· Còn thêm trang sau' : '· Đã tải hết'}</span>
-          </p>
-        </article>
-        <article className="admin-metric">
-          <div>
-            <span>Quản trị viên thao tác</span>
-            <span className="admin-metric-icon sage">
-              <UserCheck size={19} aria-hidden="true" />
-            </span>
-          </div>
-          <strong>{uniqueActors.toLocaleString('vi-VN')}</strong>
-          <p>
-            <span className="admin-positive">Truy vết đầy đủ</span>{' '}
-            <span>tài khoản thực hiện trong danh sách</span>
-          </p>
-        </article>
-        <article className="admin-metric">
-          <div>
-            <span>Tác động Tài khoản &amp; Báo cáo</span>
-            <span className="admin-metric-icon lilac">
-              <ShieldAlert size={19} aria-hidden="true" />
-            </span>
-          </div>
-          <strong>{accountAndReportLogs.toLocaleString('vi-VN')}</strong>
-          <p>
-            <span className="admin-neutral">Khóa, phân quyền, duyệt</span>{' '}
-            <span>tài khoản &amp; báo cáo vi phạm</span>
-          </p>
-        </article>
-        <article className="admin-metric">
-          <div>
-            <span>Tác động Nội dung &amp; Lưu trữ</span>
-            <span className="admin-metric-icon sand">
-              <Database size={19} aria-hidden="true" />
-            </span>
-          </div>
-          <strong>{contentLogs.toLocaleString('vi-VN')}</strong>
-          <p>
-            <span className="admin-neutral">Retention &amp; kiểm duyệt</span>{' '}
-            <span>tin nhắn, tệp, cuộc gọi, hội thoại</span>
-          </p>
-        </article>
+      <div
+        className="admin-pill-tabs admin-compliance-tabs"
+        role="group"
+        aria-label="Chọn chức năng"
+      >
+        {tools.map(({ id, label, icon: Icon }) => (
+          <button
+            type="button"
+            key={id}
+            className={tool === id ? 'is-active' : ''}
+            aria-pressed={tool === id}
+            disabled={complianceBusy}
+            onClick={() => {
+              if (id === tool) return;
+              setTool(id);
+              setConfirmRetention(false);
+              setComplianceError('');
+              setComplianceMsg('');
+            }}
+          >
+            <Icon size={16} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
       </div>
-      <div className="admin-compliance-grid">
+      <AdminAuditLog visible={tool === 'logs'} exportedBy={exportedBy} />
+      {tool === 'export' && (
         <section
-          className="admin-panel"
-          aria-label="Export log hỗ trợ khiếu nại"
+          className="admin-panel admin-compliance-tool"
+          aria-label="Xuất hồ sơ người dùng"
         >
           <div className="admin-panel-heading">
             <div>
-              <h2>Trích xuất hồ sơ người dùng</h2>
+              <h2>Xuất hồ sơ người dùng</h2>
               <p>
-                Xuất toàn bộ tài khoản, phiên đăng nhập, báo cáo và audit liên
-                quan phục vụ đối soát &amp; khiếu nại.
+                Chọn một tài khoản để xem lại thông tin khi xử lý khiếu nại. Mỗi
+                lần xuất đều được ghi vào nhật ký.
               </p>
             </div>
-            <ArrowDownToLine size={19} />
           </div>
           <div className="admin-compliance-body">
             <label className="admin-field">
-              <span>Tìm nhanh theo tên / email</span>
+              <span>Tìm người dùng</span>
               <input
+                type="search"
                 value={userLookup}
-                placeholder="Nhập tên hoặc email để chọn nhanh tài khoản…"
-                onChange={(e) => setUserLookup(e.target.value)}
-              />
-            </label>
-            {userCandidates.length > 0 && (
-              <div
-                className="admin-user-picker"
-                aria-label="Gợi ý người dùng hệ thống"
-              >
-                {userCandidates.map((u) => {
-                  const isPicked = exportUserId === u.id;
-                  return (
-                    <button
-                      key={u.id}
-                      type="button"
-                      className={`admin-user-chip ${isPicked ? 'is-picked' : ''}`}
-                      onClick={() => {
-                        setExportUserId(u.id);
-                        setSelectedExportUser(u);
-                        setComplianceError('');
-                      }}
-                    >
-                      <UserCheck size={13} />
-                      <span>{u.displayName}</span>
-                      <small>{u.email}</small>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            <label className="admin-field">
-              <span>Mã định danh tài khoản (UUID)</span>
-              <input
-                value={exportUserId}
-                placeholder="vd: 10000000-0000-4000-8000-000000000001"
+                disabled={complianceBusy}
+                placeholder="Nhập tên hoặc email"
                 onChange={(e) => {
-                  setExportUserId(e.target.value);
-                  if (
-                    selectedExportUser &&
-                    e.target.value !== selectedExportUser.id
-                  ) {
-                    setSelectedExportUser(null);
-                  }
+                  setUserLookup(e.target.value);
+                  setExportUserId('');
+                  setSelectedExportUser(null);
+                  setComplianceError('');
                 }}
               />
             </label>
+            {lookingUp ? (
+              <p role="status">Đang tìm tài khoản…</p>
+            ) : lookupError ? (
+              <p role="alert">{lookupError}</p>
+            ) : userCandidates.length ? (
+              <div
+                className="admin-user-picker"
+                role="group"
+                aria-label="Chọn tài khoản"
+              >
+                {userCandidates.map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    disabled={complianceBusy}
+                    aria-pressed={exportUserId === u.id}
+                    className={
+                      exportUserId === u.id
+                        ? 'admin-user-chip is-picked'
+                        : 'admin-user-chip'
+                    }
+                    onClick={() => {
+                      setExportUserId(u.id);
+                      setSelectedExportUser(u);
+                      setComplianceError('');
+                    }}
+                  >
+                    <UserCheck size={16} aria-hidden="true" />
+                    <span>
+                      {u.displayName}
+                      <small>{u.email}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p role="status">
+                Không tìm thấy tài khoản. Hãy thử tên hoặc email khác.
+              </p>
+            )}
+            <label className="admin-field">
+              <span>Hoặc nhập mã tài khoản (UUID)</span>
+              <input
+                value={exportUserId}
+                disabled={complianceBusy}
+                placeholder="Dán mã tài khoản nếu đã có"
+                onChange={(e) => {
+                  setExportUserId(e.target.value);
+                  setSelectedExportUser(null);
+                  setComplianceError('');
+                }}
+              />
+            </label>
+            <div className="admin-retention-hint">
+              {selectedExportUser && (
+                <strong>
+                  Đã chọn {selectedExportUser.displayName} (
+                  {selectedExportUser.email})
+                </strong>
+              )}
+              <p>
+                Hồ sơ gồm thông tin tài khoản, phiên đăng nhập, bạn bè, hội
+                thoại, tệp tải lên, báo cáo và nhật ký liên quan.
+              </p>
+              <p>Chọn CSV để mở bằng Excel hoặc JSON để xử lý bằng phần mềm.</p>
+            </div>
             <div className="admin-compliance-actions">
-              <button
-                type="button"
-                className="admin-button primary"
-                disabled={complianceBusy}
-                onClick={() => void runExport('csv')}
-              >
-                <ArrowDownToLine size={15} />
-                Xuất hồ sơ CSV (Excel)
-              </button>
-              <button
-                type="button"
-                className="admin-button"
-                disabled={complianceBusy}
-                onClick={() => void runExport('json')}
-              >
-                <ArrowDownToLine size={15} />
-                Xuất hồ sơ JSON
-              </button>
+              {(['csv', 'json'] as const).map((format) => (
+                <button
+                  type="button"
+                  key={format}
+                  className={
+                    format === 'csv' ? 'admin-button primary' : 'admin-button'
+                  }
+                  disabled={complianceBusy || !exportUserId.trim()}
+                  onClick={() => void runExport(format)}
+                >
+                  <ArrowDownToLine size={15} />
+                  Tải hồ sơ {format.toUpperCase()}
+                </button>
+              ))}
             </div>
           </div>
         </section>
-
+      )}
+      {tool === 'cleanup' && (
         <section
-          className="admin-panel"
-          aria-label="Chính sách lưu trữ dữ liệu"
+          className="admin-panel admin-compliance-tool"
+          aria-label="Dọn dữ liệu cũ"
         >
           <div className="admin-panel-heading">
             <div>
-              <h2>Chính sách lưu trữ (Data Retention)</h2>
+              <h2>Dọn dữ liệu cũ</h2>
               <p>
-                Xóa mềm tin nhắn và/hoặc thu hồi media cũ hơn N ngày theo chính
-                sách bảo mật dữ liệu.
+                Thao tác này chạy một lần cho tất cả người dùng, kể cả khi bạn
+                đã lọc nhật ký hoặc chọn một tài khoản để xuất hồ sơ.
               </p>
             </div>
-            <Database size={19} />
           </div>
           <div className="admin-compliance-body">
             <div className="admin-retention-fields">
               <label className="admin-field">
-                <span>Xóa dữ liệu cũ hơn (ngày)</span>
+                <span>Loại dữ liệu</span>
+                <select
+                  value={retentionScope}
+                  disabled={confirmRetention || complianceBusy}
+                  onChange={(e) =>
+                    setRetentionScope(e.target.value as keyof typeof scopes)
+                  }
+                >
+                  {Object.entries(scopes).map(([key, item]) => (
+                    <option key={key} value={key}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="admin-field">
+                <span>Số ngày gần nhất cần giữ lại</span>
                 <input
                   type="number"
                   min={1}
                   max={3650}
                   value={retentionDays}
+                  disabled={confirmRetention || complianceBusy}
+                  aria-invalid={!validDays}
                   onChange={(e) => setRetentionDays(e.target.value)}
                 />
               </label>
-              <label className="admin-field">
-                <span>Phạm vi áp dụng</span>
-                <select
-                  value={retentionScope}
-                  onChange={(e) =>
-                    setRetentionScope(
-                      e.target.value as 'both' | 'messages' | 'attachments',
-                    )
-                  }
-                >
-                  <option value="both">Tin nhắn &amp; Media đính kèm</option>
-                  <option value="messages">Chỉ nội dung tin nhắn</option>
-                  <option value="attachments">Chỉ media / tệp tải lên</option>
-                </select>
-              </label>
             </div>
-            <div className="admin-retention-hint">
-              Mọi thao tác dọn dẹp đều được lưu bất biến vào nhật ký kiểm toán
-              hệ thống kèm số lượng bản ghi thu hồi.
+            {!validDays && (
+              <p role="alert">
+                Nhập số ngày từ 1 đến 3650, không dùng số thập phân.
+              </p>
+            )}
+            <div className="admin-retention-hint" aria-live="polite">
+              {validDays && (
+                <strong>
+                  {scopes[retentionScope].label} cũ hơn {retentionDays} ngày
+                </strong>
+              )}
+              <p>{scopes[retentionScope].effect}</p>
+              <p>Kết quả dọn dẹp sẽ được ghi vào nhật ký.</p>
             </div>
             {!confirmRetention ? (
-              <button
-                type="button"
-                className="admin-button danger"
-                disabled={complianceBusy}
-                onClick={() => setConfirmRetention(true)}
-              >
-                <ShieldAlert size={15} />
-                Thực thi dọn dẹp theo chính sách
-              </button>
+              <div className="admin-compliance-actions">
+                <button
+                  type="button"
+                  className="admin-button"
+                  disabled={complianceBusy || !validDays}
+                  onClick={() => setConfirmRetention(true)}
+                >
+                  <ShieldAlert size={16} /> Xem lại trước khi dọn
+                </button>
+              </div>
             ) : (
               <div className="admin-confirm-bar inline">
-                <p>
-                  Xác nhận xóa mềm dữ liệu cũ hơn{' '}
-                  <strong>{retentionDays} ngày</strong>?
+                <p role="alert">
+                  Bạn có chắc muốn dọn{' '}
+                  <strong>
+                    {scopes[retentionScope].label.toLowerCase()} cũ hơn{' '}
+                    {retentionDays} ngày
+                  </strong>{' '}
+                  của tất cả người dùng? Bạn không thể hoàn tác tại đây.
                 </p>
                 <div className="admin-confirm-actions">
+                  <button
+                    type="button"
+                    className="admin-button"
+                    disabled={complianceBusy}
+                    onClick={() => {
+                      setConfirmRetention(false);
+                      setComplianceError('');
+                    }}
+                  >
+                    Hủy
+                  </button>
                   <button
                     type="button"
                     className="admin-button danger"
                     disabled={complianceBusy}
                     onClick={() => void runRetention()}
                   >
-                    Xác nhận xóa
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-button"
-                    disabled={complianceBusy}
-                    onClick={() => setConfirmRetention(false)}
-                  >
-                    Hủy
+                    {complianceBusy ? 'Đang dọn…' : 'Xác nhận dọn dữ liệu'}
                   </button>
                 </div>
               </div>
             )}
           </div>
         </section>
-      </div>
-
+      )}
       {complianceError && (
         <div className="admin-inline-alert danger" role="alert">
           {complianceError}
@@ -489,258 +416,6 @@ export function AdminAuditCompliance({
           {complianceMsg}
         </div>
       )}
-
-      <section className="admin-panel" aria-label="Nhật ký kiểm toán hệ thống">
-        <div className="admin-panel-heading">
-          <div>
-            <h2>
-              Nhật ký kiểm toán hệ thống{' '}
-              <span className="admin-readonly-badge">
-                <Lock size={11} />
-                Chỉ đọc
-              </span>
-            </h2>
-            <p>
-              Tra cứu bất biến theo người thực hiện (actor), đối tượng (target),
-              loại hành động và mốc thời gian.
-            </p>
-          </div>
-          <div className="admin-heading-actions">
-            <button
-              type="button"
-              className="admin-button"
-              disabled={loading}
-              onClick={() => void loadLogs()}
-            >
-              Làm mới
-            </button>
-            <button
-              type="button"
-              className="admin-button"
-              disabled={!items.length}
-              onClick={() => exportAuditLogsCsv(items)}
-            >
-              <ArrowDownToLine size={15} />
-              Xuất Audit CSV
-            </button>
-            <button
-              type="button"
-              className="admin-button primary"
-              disabled={!items.length}
-              onClick={() => {
-                const scopeParts: string[] = [];
-                if (actorId.trim()) scopeParts.push(`Actor: ${actorId.trim()}`);
-                if (targetType) {
-                  scopeParts.push(
-                    `Đối tượng: ${targetLabels[targetType] ?? targetType}`,
-                  );
-                }
-                if (action.trim())
-                  scopeParts.push(`Hành động: ${action.trim()}`);
-                if (from) scopeParts.push(`Từ: ${from}`);
-                if (to) scopeParts.push(`Đến: ${to}`);
-                const opened = printAuditLogsReport(items, {
-                  exportedBy,
-                  scopeDescription: scopeParts.length
-                    ? scopeParts.join(' · ')
-                    : 'Toàn bộ nhật ký đang hiển thị',
-                });
-                if (!opened) {
-                  setError(
-                    'Trình duyệt đang chặn cửa sổ bật lên (popup). Hãy cho phép popup để mở trang In / Lưu PDF.',
-                  );
-                }
-              }}
-            >
-              <Printer size={15} />
-              Xuất Audit PDF / In
-            </button>
-          </div>
-        </div>
-
-        <form
-          className="admin-audit-filters"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void loadLogs();
-          }}
-        >
-          <input
-            value={actorId}
-            placeholder="Mã người thực hiện…"
-            aria-label="Lọc theo mã người thực hiện"
-            onChange={(e) => setActorId(e.target.value)}
-          />
-          <select
-            aria-label="Lọc theo loại đối tượng"
-            value={targetType}
-            onChange={(e) => setTargetType(e.target.value)}
-          >
-            <option value="">Tất cả đối tượng</option>
-            <option value="user">Người dùng</option>
-            <option value="report">Báo cáo</option>
-            <option value="message">Tin nhắn</option>
-            <option value="attachment">Tệp đính kèm</option>
-            <option value="call">Cuộc gọi</option>
-            <option value="conversation">Hội thoại</option>
-          </select>
-          <input
-            value={targetId}
-            placeholder="Mã đối tượng…"
-            aria-label="Lọc theo mã đối tượng"
-            onChange={(e) => setTargetId(e.target.value)}
-          />
-          <input
-            value={action}
-            placeholder="Loại thao tác…"
-            aria-label="Lọc theo loại thao tác"
-            onChange={(e) => setAction(e.target.value)}
-          />
-          <input
-            type="date"
-            aria-label="Từ ngày"
-            title="Từ ngày"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-          />
-          <input
-            type="date"
-            aria-label="Đến ngày"
-            title="Đến ngày"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-          />
-          <div className="admin-audit-filter-btns">
-            <button
-              type="submit"
-              className="admin-button primary"
-              disabled={loading}
-            >
-              <Search size={15} />
-              Tra cứu
-            </button>
-            {hasAuditFilters && (
-              <button
-                type="button"
-                className="admin-button"
-                disabled={loading}
-                onClick={() => {
-                  setActorId('');
-                  setTargetType('');
-                  setTargetId('');
-                  setAction('');
-                  setFrom('');
-                  setTo('');
-                  void loadLogs(undefined, {
-                    actorId: '',
-                    targetType: '',
-                    targetId: '',
-                    action: '',
-                    from: '',
-                    to: '',
-                  });
-                }}
-              >
-                <RotateCcw size={14} />
-                Đặt lại
-              </button>
-            )}
-          </div>
-        </form>
-
-        {error && (
-          <div className="admin-inline-alert danger" role="alert">
-            {error}
-          </div>
-        )}
-
-        <div className="admin-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">THỜI GIAN</th>
-                <th scope="col">ACTOR</th>
-                <th scope="col">HÀNH ĐỘNG</th>
-                <th scope="col">ĐỐI TƯỢNG (TARGET)</th>
-                <th scope="col">CHI TIẾT (METADATA)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((log) => (
-                <tr key={log.id}>
-                  <td>{formatDateTime(log.createdAt)}</td>
-                  <td>
-                    {log.actor ? (
-                      <div>
-                        <strong>{log.actor.displayName}</strong>
-                        <small className="admin-block-sub">
-                          {log.actor.email}
-                        </small>
-                      </div>
-                    ) : (
-                      <code className="admin-uuid">
-                        {log.actorId ?? 'system'}
-                      </code>
-                    )}
-                  </td>
-                  <td>
-                    <span className="admin-action-pill">{log.action}</span>
-                  </td>
-                  <td>
-                    {log.targetType ? (
-                      <div>
-                        <span>
-                          {targetLabels[log.targetType] ?? log.targetType}
-                        </span>
-                        {log.targetId && (
-                          <code className="admin-uuid admin-block-sub">
-                            {log.targetId}
-                          </code>
-                        )}
-                      </div>
-                    ) : (
-                      <span>Hệ thống</span>
-                    )}
-                  </td>
-                  <td>
-                    <code
-                      className="admin-meta-json"
-                      title={JSON.stringify(log.metadata ?? {})}
-                    >
-                      {JSON.stringify(log.metadata ?? {})}
-                    </code>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {!loading && !items.length && (
-            <div className="admin-empty">
-              <ClipboardList size={28} />
-              <h3>Chưa có bản ghi audit phù hợp</h3>
-              <p>
-                Các hành động khóa user, xử lý report, xóa nội dung, trích xuất
-                hồ sơ hoặc retention sẽ hiển thị tại đây.
-              </p>
-            </div>
-          )}
-        </div>
-
-        <div className="admin-table-footer">
-          <span>Đang hiển thị {items.length} bản ghi kiểm toán (chỉ đọc)</span>
-          {cursor && (
-            <button
-              type="button"
-              className="admin-button"
-              disabled={loading}
-              onClick={() => void loadLogs(cursor)}
-            >
-              Xem thêm
-            </button>
-          )}
-        </div>
-      </section>
     </div>
   );
 }

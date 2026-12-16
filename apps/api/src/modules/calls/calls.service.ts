@@ -1,4 +1,10 @@
-import { HttpException, Inject, Injectable } from '@nestjs/common';
+import {
+  HttpException,
+  Inject,
+  Injectable,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { writeNotification } from '../notifications/notification-writer';
 import { DataSource, IsNull } from 'typeorm';
@@ -30,6 +36,8 @@ export interface IceServerConfig {
 }
 
 const RING_TTL_MS = 45_000;
+const CALL_SWEEP_INTERVAL_MS = 30_000;
+const STALE_ACTIVE_CALL_HOURS = 12;
 
 function fail(status: number, code: string, message: string): never {
   throw new HttpException({ code, message }, status);
@@ -52,13 +60,115 @@ function monotonicCallTime(
 }
 
 @Injectable()
-export class CallsService {
+export class CallsService implements OnModuleInit, OnModuleDestroy {
+  private sweepTimer?: ReturnType<typeof setInterval>;
+  private sweeping = false;
+
   constructor(
     @Inject(DataSource) private readonly db: DataSource,
     @Inject(RealtimeEvents) private readonly events: RealtimeEvents,
     @Inject(ConfigService)
     private readonly config: ConfigService<Environment, true>,
   ) {}
+
+  onModuleInit() {
+    if (process.env.NODE_ENV === 'test' || process.env.NODE_TEST_CONTEXT) {
+      return;
+    }
+    this.sweepTimer = setInterval(() => {
+      void this.sweepOverdueCalls().catch(() => {});
+    }, CALL_SWEEP_INTERVAL_MS);
+    this.sweepTimer.unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.sweepTimer) {
+      clearInterval(this.sweepTimer);
+      this.sweepTimer = undefined;
+    }
+  }
+
+  async sweepOverdueCalls() {
+    if (
+      this.sweeping ||
+      typeof this.db?.query !== 'function' ||
+      typeof this.db?.transaction !== 'function'
+    ) {
+      return;
+    }
+    this.sweeping = true;
+    try {
+      const overdueRinging: { id: string }[] = await this.db.query(
+        `SELECT TOP (50) id
+         FROM calls
+         WHERE status = 'ringing' AND ring_expires_at <= SYSDATETIMEOFFSET()`,
+      );
+      for (const row of overdueRinging) {
+        const outcome = await this.db
+          .transaction(async (manager) => {
+            const call = await manager.getRepository(Call).findOne({
+              where: { id: row.id },
+              lock: { mode: 'pessimistic_write' },
+            });
+            if (!call) return null;
+            const wasRinging = call.status === 'ringing';
+            const message = await this.expire(manager, call);
+            if (!wasRinging || call.status !== 'missed') return null;
+            return { result: await this.result(manager, call), message };
+          })
+          .catch(() => null);
+        if (outcome) {
+          this.publish('call:updated', '', outcome.result, outcome.message);
+        }
+      }
+
+      const staleActive: { id: string }[] = await this.db.query(
+        `SELECT TOP (50) c.id
+         FROM calls c
+         WHERE c.status = 'active'
+           AND (
+             COALESCE(c.started_at, c.created_at) <= DATEADD(hour, -@0, SYSDATETIMEOFFSET())
+             OR (
+               c.updated_at <= DATEADD(minute, -2, SYSDATETIMEOFFSET())
+               AND NOT EXISTS (
+                 SELECT 1 FROM call_participants cp
+                 WHERE cp.call_id = c.id AND cp.status = 'joined'
+               )
+             )
+           )`,
+        [STALE_ACTIVE_CALL_HOURS],
+      );
+      const staleCutoffMs =
+        Date.now() - STALE_ACTIVE_CALL_HOURS * 60 * 60 * 1000;
+      for (const row of staleActive) {
+        const outcome = await this.db
+          .transaction(async (manager) => {
+            const call = await manager.getRepository(Call).findOne({
+              where: { id: row.id },
+              lock: { mode: 'pessimistic_write' },
+            });
+            if (!call || call.status !== 'active') return null;
+            const refMs = (call.startedAt ?? call.createdAt).getTime();
+            const joined = await manager.getRepository(CallParticipant).count({
+              where: { callId: call.id, status: 'joined' },
+            });
+            if (refMs > staleCutoffMs && joined > 0) return null;
+            const message = await this.finish(
+              manager,
+              call,
+              monotonicCallTime(call),
+            );
+            return { result: await this.result(manager, call), message };
+          })
+          .catch(() => null);
+        if (outcome) {
+          this.publish('call:updated', '', outcome.result, outcome.message);
+        }
+      }
+    } finally {
+      this.sweeping = false;
+    }
+  }
 
   private publish(
     name: 'call:incoming' | 'call:updated',
@@ -69,11 +179,11 @@ export class CallsService {
     const actorLower = actorId.toLowerCase();
     this.events.publish({
       name,
-      actorId,
+      actorId: actorId || undefined,
       conversationId: result.call.conversationId,
       targetUserIds: result.call.participants
         .map((participant) => participant.userId)
-        .filter((userId) => userId.toLowerCase() !== actorLower),
+        .filter((userId) => !actorLower || userId.toLowerCase() !== actorLower),
       payload: result,
     });
     if (message) this.publishMessage(message);
@@ -202,7 +312,7 @@ export class CallsService {
     for (const participant of await this.participants(manager, call.id)) {
       if (
         participant.status !== 'missed' ||
-        participant.userId === call.initiatorId
+        participant.userId.toLowerCase() === call.initiatorId.toLowerCase()
       )
         continue;
       await writeNotification(
@@ -240,8 +350,14 @@ export class CallsService {
       lock: { mode: 'pessimistic_write' },
     });
     if (!participant) fail(404, 'CALL_NOT_FOUND', 'Call was not found');
+    const wasRinging = call.status === 'ringing';
     const message = await this.expire(manager, call);
-    return { call, participant, message };
+    return {
+      call,
+      participant,
+      message,
+      expired: wasRinging && call.status === 'missed',
+    };
   }
 
   private async result(manager: EntityManager, call: Call) {
@@ -270,13 +386,16 @@ export class CallsService {
             'IDEMPOTENCY_CONFLICT',
             'Request ID was already used for a different payload',
           );
+        const wasRinging = duplicate.status === 'ringing';
         const message = await this.expire(manager, duplicate);
         return {
           result: await this.result(manager, duplicate),
           roomName: duplicate.roomName,
           callType: duplicate.type,
           created: false,
+          expired: wasRinging && duplicate.status === 'missed',
           message,
+          expiredOpen: undefined,
         };
       }
 
@@ -329,14 +448,27 @@ export class CallsService {
         .andWhere("call.status IN ('ringing', 'active')")
         .setLock('pessimistic_write')
         .getOne();
+      let expiredOpen:
+        | {
+            result: { call: ReturnType<CallsService['view']> };
+            message?: ReturnType<CallsService['messageView']>;
+          }
+        | undefined;
       if (open) {
-        await this.expire(manager, open);
+        const wasOpenRinging = open.status === 'ringing';
+        const expiredOpenMessage = await this.expire(manager, open);
         if (open.status === 'ringing' || open.status === 'active')
           fail(
             409,
             'CALL_ALREADY_OPEN',
             'Conversation already has an open call',
           );
+        if (wasOpenRinging && open.status === 'missed') {
+          expiredOpen = {
+            result: await this.result(manager, open),
+            message: expiredOpenMessage,
+          };
+        }
       }
 
       const members = await manager
@@ -404,7 +536,10 @@ export class CallsService {
           callId: call.id,
           conversationId,
           userId: member.userId,
-          status: member.userId === actorId ? 'accepted' : 'invited',
+          status:
+            member.userId.toLowerCase() === actorId.toLowerCase()
+              ? 'accepted'
+              : 'invited',
         })),
       );
       return {
@@ -412,9 +547,19 @@ export class CallsService {
         roomName: call.roomName,
         callType: call.type,
         created: true,
+        expired: false,
         message: undefined,
+        expiredOpen,
       };
     });
+    if (result.expiredOpen) {
+      this.publish(
+        'call:updated',
+        '',
+        result.expiredOpen.result,
+        result.expiredOpen.message,
+      );
+    }
     if (result.created) {
       const published = this.publish('call:incoming', actorId, result.result);
       const media = this.issueMediaConfig(
@@ -424,22 +569,23 @@ export class CallsService {
       );
       return { ...published, media };
     }
-    if (result.message)
-      return this.publish(
-        'call:updated',
-        actorId,
-        result.result,
-        result.message,
-      );
+    if (result.expired || result.message)
+      return this.publish('call:updated', '', result.result, result.message);
     return result.result;
   }
 
   async get(actorId: string, id: string) {
     const value = await this.db.transaction(async (manager) => {
-      const { call, message } = await this.lockedCall(manager, id, actorId);
-      return { result: await this.result(manager, call), message };
+      const { call, message, expired } = await this.lockedCall(
+        manager,
+        id,
+        actorId,
+      );
+      return { result: await this.result(manager, call), message, expired };
     });
-    if (value.message) this.publishMessage(value.message);
+    if (value.expired || value.message) {
+      this.publish('call:updated', '', value.result, value.message);
+    }
     return value.result;
   }
 
@@ -492,13 +638,39 @@ export class CallsService {
 
   async token(actorId: string, id: string) {
     const authorization = await this.db.transaction(async (manager) => {
-      const { call, participant } = await this.lockedCall(manager, id, actorId);
+      const { call, participant, message, expired } = await this.lockedCall(
+        manager,
+        id,
+        actorId,
+      );
+      if (expired) {
+        return {
+          expired: true as const,
+          result: await this.result(manager, call),
+          message,
+        };
+      }
       if (!['ringing', 'active'].includes(call.status))
         fail(409, 'CALL_STATE_CONFLICT', 'Call is no longer active');
       if (!['accepted', 'joined'].includes(participant.status))
         fail(409, 'CALL_NOT_ACCEPTED', 'Accept the call before joining media');
-      return { id: call.id, roomName: call.roomName, type: call.type };
+      return {
+        expired: false as const,
+        id: call.id,
+        roomName: call.roomName,
+        type: call.type,
+      };
     });
+
+    if (authorization.expired) {
+      this.publish(
+        'call:updated',
+        '',
+        authorization.result,
+        authorization.message,
+      );
+      fail(409, 'CALL_STATE_CONFLICT', 'Call is no longer active');
+    }
 
     return this.issueMediaConfig(
       authorization.id,
@@ -548,10 +720,16 @@ export class CallsService {
         );
       }
       const rows = await query.getMany();
-      const messages = [];
+      const expiredCalls: {
+        call: Call;
+        message?: ReturnType<CallsService['messageView']>;
+      }[] = [];
       for (const call of rows) {
+        const wasRinging = call.status === 'ringing';
         const message = await this.expire(manager, call);
-        if (message) messages.push(message);
+        if ((wasRinging && call.status === 'missed') || message) {
+          expiredCalls.push({ call, message });
+        }
       }
       const participantRows = rows.length
         ? await manager
@@ -569,36 +747,63 @@ export class CallsService {
         values.push(participant);
         byCall.set(participant.callId, values);
       }
+      const expiredEvents = expiredCalls.map(({ call, message }) => ({
+        result: { call: this.view(call, byCall.get(call.id) ?? []) },
+        message,
+      }));
       return {
         page: pageResult(
           rows.map((call) => this.view(call, byCall.get(call.id) ?? [])),
           input.limit,
         ),
-        messages,
+        expiredEvents,
       };
     });
-    for (const message of value.messages) this.publishMessage(message);
+    for (const entry of value.expiredEvents) {
+      this.publish('call:updated', '', entry.result, entry.message);
+    }
     return value.page;
   }
 
   async accept(actorId: string, id: string) {
     const value = await this.db.transaction(async (manager) => {
-      const { call, participant } = await this.lockedCall(manager, id, actorId);
+      const { call, participant, message, expired } = await this.lockedCall(
+        manager,
+        id,
+        actorId,
+      );
+      if (expired) {
+        return {
+          expired: true as const,
+          result: await this.result(manager, call),
+          message,
+        };
+      }
       if (participant.status === 'joined')
         return {
+          expired: false as const,
           result: await this.result(manager, call),
           roomName: call.roomName,
           callType: call.type,
         };
+      const isInitiator =
+        actorId.toLowerCase() === call.initiatorId.toLowerCase();
+      if (call.status === 'ringing' && isInitiator) {
+        fail(
+          409,
+          'CALL_STATE_CONFLICT',
+          'Initiator cannot accept a ringing call before another participant answers',
+        );
+      }
       const canAccept =
-        (call.status === 'ringing' &&
-          ['invited', 'accepted'].includes(participant.status)) ||
+        (call.status === 'ringing' && participant.status === 'invited') ||
         (call.status === 'active' &&
           ['invited', 'accepted', 'left', 'rejected'].includes(
             participant.status,
           ));
       if (!canAccept)
         fail(409, 'CALL_STATE_CONFLICT', 'Call can no longer be accepted');
+      let initiatorBusyElsewhere = false;
       if (typeof manager.query === 'function') {
         const busyRows: { id: string }[] = await manager.query(
           `SELECT TOP 1 c.id
@@ -606,8 +811,10 @@ export class CallsService {
            JOIN calls c ON c.id = cp.call_id
            WHERE cp.user_id = @0
              AND cp.call_id <> @1
-             AND cp.status = 'joined'
-             AND c.status = 'active'`,
+             AND (
+               (cp.status = 'joined' AND c.status = 'active')
+               OR (cp.status = 'accepted' AND c.status = 'ringing' AND c.ring_expires_at > SYSDATETIMEOFFSET())
+             )`,
           [actorId, id],
         );
         if (busyRows.length > 0) {
@@ -616,6 +823,26 @@ export class CallsService {
             'USER_BUSY',
             'Bạn đang trong một cuộc gọi khác, vui lòng kết thúc trước khi nhận cuộc gọi mới.',
           );
+        }
+        if (!isInitiator) {
+          const initiatorBusyRows: { id: string }[] = await manager.query(
+            `SELECT TOP 1 c.id
+             FROM call_participants cp
+             JOIN calls c ON c.id = cp.call_id
+             WHERE cp.user_id = @0
+               AND cp.call_id <> @1
+               AND cp.status = 'joined'
+               AND c.status = 'active'`,
+            [call.initiatorId, id],
+          );
+          initiatorBusyElsewhere = initiatorBusyRows.length > 0;
+          if (initiatorBusyElsewhere && call.status === 'ringing') {
+            fail(
+              409,
+              'USER_BUSY',
+              'Người gọi hiện đang bận trong một cuộc gọi khác.',
+            );
+          }
         }
       }
       const now = monotonicCallTime(call, participant);
@@ -633,7 +860,7 @@ export class CallsService {
           leftAt: null,
         },
       );
-      if (actorId !== call.initiatorId)
+      if (!isInitiator && !initiatorBusyElsewhere)
         await manager.getRepository(CallParticipant).update(
           { callId: id, userId: call.initiatorId, status: 'accepted' },
           {
@@ -643,11 +870,16 @@ export class CallsService {
           },
         );
       return {
+        expired: false as const,
         result: await this.result(manager, call),
         roomName: call.roomName,
         callType: call.type,
       };
     });
+    if (value.expired) {
+      this.publish('call:updated', '', value.result, value.message);
+      fail(409, 'CALL_STATE_CONFLICT', 'Call can no longer be accepted');
+    }
     const published = this.publish('call:updated', actorId, value.result);
     const media = this.issueMediaConfig(
       value.result.call.id,
@@ -663,7 +895,15 @@ export class CallsService {
         call,
         participant,
         message: expiredMessage,
+        expired,
       } = await this.lockedCall(manager, id, actorId);
+      if (expired) {
+        return {
+          result: await this.result(manager, call),
+          message: expiredMessage,
+          expired: true,
+        };
+      }
       if (
         participant.status === 'rejected' ||
         participant.status === 'cancelled'
@@ -671,6 +911,7 @@ export class CallsService {
         return {
           result: await this.result(manager, call),
           message: expiredMessage,
+          expired: false,
         };
       if (
         !['ringing', 'active'].includes(call.status) ||
@@ -678,7 +919,7 @@ export class CallsService {
       )
         fail(409, 'CALL_STATE_CONFLICT', 'Call can no longer be rejected');
       const participants = manager.getRepository(CallParticipant);
-      if (actorId === call.initiatorId) {
+      if (actorId.toLowerCase() === call.initiatorId.toLowerCase()) {
         const now = monotonicCallTime(call);
         call.status = 'cancelled';
         call.endedAt = now;
@@ -711,9 +952,15 @@ export class CallsService {
         result: await this.result(manager, call),
         message:
           expiredMessage ?? (await this.createHistoryMessage(manager, call)),
+        expired: false,
       };
     });
-    return this.publish('call:updated', actorId, result.result, result.message);
+    return this.publish(
+      'call:updated',
+      result.expired ? '' : actorId,
+      result.result,
+      result.message,
+    );
   }
 
   async leave(actorId: string, id: string) {
@@ -722,9 +969,18 @@ export class CallsService {
         call,
         participant,
         message: expiredMessage,
+        expired,
       } = await this.lockedCall(manager, id, actorId);
+      if (expired) {
+        return {
+          expired: true as const,
+          result: await this.result(manager, call),
+          message: expiredMessage,
+        };
+      }
       if (participant.status === 'left')
         return {
+          expired: false as const,
           result: await this.result(manager, call),
           message: expiredMessage,
         };
@@ -747,6 +1003,7 @@ export class CallsService {
       if (conversation.type === 'direct') {
         const message = await this.finish(manager, call, now);
         return {
+          expired: false as const,
           result: await this.result(manager, call),
           message: expiredMessage ?? message,
         };
@@ -757,26 +1014,32 @@ export class CallsService {
       const message =
         joined === 0 ? await this.finish(manager, call, now) : undefined;
       return {
+        expired: false as const,
         result: await this.result(manager, call),
         message: expiredMessage ?? message,
       };
     });
+    if (result.expired) {
+      this.publish('call:updated', '', result.result, result.message);
+      fail(409, 'CALL_STATE_CONFLICT', 'Participant is not in an active call');
+    }
     return this.publish('call:updated', actorId, result.result, result.message);
   }
 
   async end(actorId: string, id: string) {
     const result = await this.db.transaction(async (manager) => {
-      const { call, message: expiredMessage } = await this.lockedCall(
-        manager,
-        id,
-        actorId,
-      );
-      if (['ended', 'cancelled'].includes(call.status))
+      const {
+        call,
+        message: expiredMessage,
+        expired,
+      } = await this.lockedCall(manager, id, actorId);
+      if (['ended', 'cancelled', 'rejected', 'missed'].includes(call.status))
         return {
           result: await this.result(manager, call),
           message: expiredMessage,
+          expired,
         };
-      if (actorId !== call.initiatorId)
+      if (actorId.toLowerCase() !== call.initiatorId.toLowerCase())
         fail(403, 'CALL_FORBIDDEN', 'Only the initiator can end the call');
       if (call.status === 'ringing') {
         call.status = 'cancelled';
@@ -799,15 +1062,22 @@ export class CallsService {
         return {
           result: await this.result(manager, call),
           message: expiredMessage ?? message,
+          expired: false,
         };
       } else fail(409, 'CALL_STATE_CONFLICT', 'Call can no longer be ended');
       return {
         result: await this.result(manager, call),
         message:
           expiredMessage ?? (await this.createHistoryMessage(manager, call)),
+        expired: false,
       };
     });
-    return this.publish('call:updated', actorId, result.result, result.message);
+    return this.publish(
+      'call:updated',
+      result.expired ? '' : actorId,
+      result.result,
+      result.message,
+    );
   }
 
   private async finish(manager: EntityManager, call: Call, now: Date) {

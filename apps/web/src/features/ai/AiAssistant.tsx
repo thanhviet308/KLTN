@@ -35,6 +35,7 @@ export function AiAssistant({
   quickStart = false,
   names,
   onClose,
+  onExpired,
   onDraft,
   onTranslation,
   onLoadOlder,
@@ -48,6 +49,7 @@ export function AiAssistant({
   quickStart?: boolean;
   names: (id: string) => string;
   onClose: () => void;
+  onExpired?: () => void;
   onDraft: (text: string) => void;
   onTranslation: (message: Message, value: string, language: string) => void;
   onLoadOlder?: () => void;
@@ -58,6 +60,8 @@ export function AiAssistant({
   const alive = useRef(true);
   const lock = useRef(false);
   const autoRequested = useRef(false);
+  const onExpiredRef = useRef(onExpired);
+  onExpiredRef.current = onExpired;
   const latest = useRef(messages);
   latest.current = messages;
   const [selected, setSelected] = useState(() =>
@@ -98,10 +102,13 @@ export function AiAssistant({
           if (alive.current) setEnabled(nextEnabled);
         })
         .catch((failure) => {
-          if (alive.current) {
-            setEnabled(false);
-            setError(api.errorMessage(failure));
+          if (!alive.current) return;
+          if (failure instanceof api.ApiError && failure.status === 401) {
+            onExpiredRef.current?.();
+            return;
           }
+          setEnabled(false);
+          setError(api.errorMessage(failure));
         });
     }
     return () => {
@@ -215,7 +222,12 @@ export function AiAssistant({
       if (kind === 'translate')
         onTranslation(snapshot[0], nextResult.translation, language);
     } catch (failure) {
-      if (alive.current) setError(api.errorMessage(failure));
+      if (!alive.current) return;
+      if (failure instanceof api.ApiError && failure.status === 401) {
+        onExpiredRef.current?.();
+        return;
+      }
+      setError(api.errorMessage(failure));
     } finally {
       lock.current = false;
       if (alive.current) setBusy(false);

@@ -115,8 +115,9 @@ function todaySlug() {
 export function exportDashboardCsv(
   dashboard: AdminDashboardData,
   exportedBy?: { displayName?: string; email?: string },
+  periodLabel?: string,
 ) {
-  const csv = buildDashboardCsvContent(dashboard, exportedBy);
+  const csv = buildDashboardCsvContent(dashboard, exportedBy, periodLabel);
   downloadBlob(
     new Blob([csv], { type: 'text/csv;charset=utf-8;' }),
     `pingpong-bao-cao-thong-ke-${dashboard.days}ngay-${todaySlug()}.csv`,
@@ -155,8 +156,11 @@ function openPrintableHtmlWindow(html: string): boolean {
 export function printDashboardFormalReport(
   dashboard: AdminDashboardData,
   exportedBy?: { displayName?: string; email?: string },
+  periodLabel?: string,
 ): boolean {
-  return openPrintableHtmlWindow(buildFormalReportHtml(dashboard, exportedBy));
+  return openPrintableHtmlWindow(
+    buildFormalReportHtml(dashboard, exportedBy, periodLabel),
+  );
 }
 
 export function printUsersListReport(

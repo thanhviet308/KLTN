@@ -47,7 +47,8 @@ export class AiService {
     private readonly files?: ChatFilesService,
   ) {}
 
-  private consumeQuota(actorId: string) {
+  private consumeQuota(actorId: string, units = 1) {
+    if (units <= 0) return;
     const now = Date.now();
     for (const [id, entry] of this.limits)
       if (entry.until <= now) this.limits.delete(id);
@@ -57,8 +58,8 @@ export class AiService {
       count: 0,
       until: now + 3600000,
     };
-    if (quota.count >= 20) aiError(429, 'AI_QUOTA_EXCEEDED');
-    quota.count++;
+    if (quota.count + units > 20) aiError(429, 'AI_QUOTA_EXCEEDED');
+    quota.count += units;
     this.limits.set(actorId, quota);
   }
 
@@ -254,7 +255,8 @@ export class AiService {
       aiError(413, 'AI_INPUT_TOO_LARGE');
     if (normalized.reduce((sum, turn) => sum + turn.text.length, 0) > 16000)
       aiError(413, 'AI_INPUT_TOO_LARGE');
-    if (!this.provider.available()) aiError(503, 'AI_NOT_CONFIGURED');
+    if (!this.provider.available({ mode: 'chat' }))
+      aiError(503, 'AI_NOT_CONFIGURED');
     if (this.running.has(actorId) || this.running.size >= 2)
       aiError(429, 'AI_BUSY');
     this.running.add(actorId);
@@ -473,8 +475,8 @@ export class AiService {
         if (cachedTranslation) translation = cachedTranslation;
         if (cachedReplies) replies = cachedReplies;
 
-        if (needTranslate) this.consumeQuota(actorId);
-        if (needReplies) this.consumeQuota(actorId);
+        const neededUnits = (needTranslate ? 1 : 0) + (needReplies ? 1 : 0);
+        if (neededUnits > 0) this.consumeQuota(actorId, neededUnits);
 
         const [translated, suggested] = await Promise.all([
           needTranslate

@@ -1,4 +1,4 @@
-import { HttpException, Inject, Injectable } from '@nestjs/common';
+import { HttpException, Inject, Injectable, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { pageResult } from '../../common/page.dto';
@@ -12,6 +12,7 @@ import { User } from '../database/entities/user.entity';
 import { RealtimeEvents } from '../realtime/realtime-events.module';
 import { publicUserView } from '../users/user-view';
 import { analyzeMessageScamRisk } from '../messages/scam-shield';
+import { MessageRateLimit } from '../messages/message-rate-limit';
 import type {
   CreateMessageRequestDto,
   MessageRequestsQueryDto,
@@ -23,11 +24,16 @@ function fail(status: number, code: string, message: string): never {
 
 @Injectable()
 export class MessageRequestsService {
+  private readonly fallbackRateLimit = new MessageRateLimit();
+
   constructor(
     @Inject(DataSource) private readonly db: DataSource,
     @Inject(ConversationsService)
     private readonly conversations: ConversationsService,
     @Inject(RealtimeEvents) private readonly events: RealtimeEvents,
+    @Optional()
+    @Inject(MessageRateLimit)
+    private readonly rateLimit?: MessageRateLimit,
   ) {}
 
   private messageView(message: Message) {
@@ -99,6 +105,7 @@ export class MessageRequestsService {
   async create(actorId: string, input: CreateMessageRequestDto) {
     if (actorId === input.recipientId)
       fail(400, 'SELF_MESSAGE_REQUEST', 'Cannot message yourself');
+    (this.rateLimit ?? this.fallbackRateLimit).take(actorId, 'send');
     const outcome = await this.db.transaction(async (manager) => {
       const [low, high] = [
         actorId.toLowerCase(),
@@ -144,7 +151,7 @@ export class MessageRequestsService {
       }
 
       let savedRequest: MessageRequest | null = existing;
-      let syncKind: 'accepted' | 'request_updated' = 'request_updated';
+      const syncKind = 'request_updated' as const;
       if (!friendship) {
         const row = existing ?? repository.create();
         if (
@@ -169,7 +176,6 @@ export class MessageRequestsService {
           if (existing.recipientId.toLowerCase() === actorId.toLowerCase()) {
             existing.status = 'accepted';
             existing.respondedAt = new Date();
-            syncKind = 'accepted';
           } else {
             existing.body = input.body;
           }
@@ -237,6 +243,7 @@ export class MessageRequestsService {
         name: 'message:created',
         conversationId: outcome.message.conversationId,
         messageId: outcome.message.id,
+        targetUserIds: [actorId, input.recipientId],
         payload: outcome.message,
       });
     }
@@ -282,10 +289,23 @@ export class MessageRequestsService {
       const cursorRow = await this.db
         .getRepository(MessageRequest)
         .findOneBy({ id: input.cursor });
-      if (!cursorRow) fail(400, 'INVALID_CURSOR', 'Cursor is invalid');
+      const actorLower = actorId.toLowerCase();
+      const ownsCursor =
+        cursorRow &&
+        (input.direction === 'incoming'
+          ? cursorRow.recipientId.toLowerCase() === actorLower
+          : input.direction === 'outgoing'
+            ? cursorRow.requesterId.toLowerCase() === actorLower
+            : cursorRow.requesterId.toLowerCase() === actorLower ||
+              cursorRow.recipientId.toLowerCase() === actorLower);
+      if (!ownsCursor) fail(400, 'INVALID_CURSOR', 'Cursor is invalid');
+      const cursorUpdatedAt =
+        cursorRow.updatedAt instanceof Date
+          ? cursorRow.updatedAt.toISOString()
+          : String(cursorRow.updatedAt);
       query.andWhere(
-        '(request.updatedAt < :cursorUpdatedAt OR (request.updatedAt = :cursorUpdatedAt AND request.id < :cursor))',
-        { cursorUpdatedAt: cursorRow.updatedAt, cursor: cursorRow.id },
+        '(request.updatedAt < CAST(:cursorUpdatedAt AS DATETIMEOFFSET) OR (request.updatedAt = CAST(:cursorUpdatedAt AS DATETIMEOFFSET) AND request.id < :cursor))',
+        { cursorUpdatedAt, cursor: cursorRow.id },
       );
     }
     const rows = await query.getMany();
@@ -366,30 +386,60 @@ export class MessageRequestsService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!row) fail(404, 'MESSAGE_REQUEST_NOT_FOUND', 'Request not found');
-      row.requester = users.find((user) => user.id === row.requesterId)!;
-      row.recipient = users.find((user) => user.id === row.recipientId)!;
+      row.requester = users.find(
+        (user) => user.id.toLowerCase() === row.requesterId.toLowerCase(),
+      )!;
+      row.recipient = users.find(
+        (user) => user.id.toLowerCase() === row.recipientId.toLowerCase(),
+      )!;
       if (row.status !== 'pending')
         fail(409, 'MESSAGE_REQUEST_STATE_CONFLICT', 'Request was handled');
+      const actorLower = actorId.toLowerCase();
       const peerId =
-        row.requesterId === actorId ? row.recipientId : row.requesterId;
+        row.requesterId.toLowerCase() === actorLower
+          ? row.recipientId
+          : row.requesterId;
 
       if (action === 'cancel') {
-        if (row.requesterId !== actorId)
+        if (row.requesterId.toLowerCase() !== actorLower)
           fail(403, 'MESSAGE_REQUEST_FORBIDDEN', 'Only sender may cancel');
         row.status = 'cancelled';
         row.respondedAt = new Date();
         await repository.save(row);
+        let cleared:
+          | {
+              conversationId: string;
+              clearedAfterSequence: string;
+              targetUserId: string;
+            }
+          | undefined;
+        const conv = await manager.getRepository(Conversation).findOne({
+          where: { directUserLowId: low, directUserHighId: high },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (conv) {
+          const clearedAfterSequence = conv.lastMessageSequence ?? '0';
+          await manager
+            .getRepository(ConversationMember)
+            .update(
+              { conversationId: conv.id, userId: row.recipientId },
+              { clearedAfterSequence },
+            );
+          cleared = {
+            conversationId: conv.id,
+            clearedAfterSequence,
+            targetUserId: row.recipientId,
+          };
+        }
         return {
-          request: this.view(row, actorId),
+          request: this.view(row, actorId, conv?.id ?? null),
           peerId,
           syncKind: 'request_updated' as const,
-          cleared: undefined as
-            | { conversationId: string; clearedAfterSequence: string }
-            | undefined,
+          cleared,
           conversation: undefined,
         };
       }
-      if (row.recipientId !== actorId)
+      if (row.recipientId.toLowerCase() !== actorLower)
         fail(403, 'MESSAGE_REQUEST_FORBIDDEN', 'Only recipient may respond');
       row.status = action === 'accept' ? 'accepted' : 'rejected';
       row.respondedAt = new Date();
@@ -397,7 +447,12 @@ export class MessageRequestsService {
 
       if (action === 'reject') {
         let cleared:
-          { conversationId: string; clearedAfterSequence: string } | undefined;
+          | {
+              conversationId: string;
+              clearedAfterSequence: string;
+              targetUserId: string;
+            }
+          | undefined;
         const conv = await manager.getRepository(Conversation).findOne({
           where: { directUserLowId: low, directUserHighId: high },
           lock: { mode: 'pessimistic_write' },
@@ -410,7 +465,11 @@ export class MessageRequestsService {
               { conversationId: conv.id, userId: actorId },
               { clearedAfterSequence },
             );
-          cleared = { conversationId: conv.id, clearedAfterSequence };
+          cleared = {
+            conversationId: conv.id,
+            clearedAfterSequence,
+            targetUserId: actorId,
+          };
         }
         return {
           request: this.view(row, actorId, conv?.id ?? null),
@@ -429,7 +488,7 @@ export class MessageRequestsService {
       return {
         request: this.view(row, actorId, result.conversation.id),
         peerId,
-        syncKind: 'accepted' as const,
+        syncKind: 'request_updated' as const,
         cleared: undefined,
         conversation: result.conversation,
       };
@@ -439,8 +498,11 @@ export class MessageRequestsService {
       this.events.publish({
         name: 'conversation:history-cleared',
         conversationId: outcome.cleared.conversationId,
-        targetUserIds: [actorId],
-        payload: outcome.cleared,
+        targetUserIds: [outcome.cleared.targetUserId],
+        payload: {
+          conversationId: outcome.cleared.conversationId,
+          clearedAfterSequence: outcome.cleared.clearedAfterSequence,
+        },
       });
     }
     this.events.friendshipChanged?.(actorId, outcome.peerId, outcome.syncKind);

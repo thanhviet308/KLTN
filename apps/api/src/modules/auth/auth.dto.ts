@@ -86,6 +86,9 @@ export class RequestRegistrationCodeDto {
 }
 
 export class VerifyRegistrationCodeDto {
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
   @IsUUID('4')
   challengeId!: string;
 
