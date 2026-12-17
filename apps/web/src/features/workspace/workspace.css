@@ -1,6 +1,10 @@
 .workspace-dialog {
   width: min(620px, calc(100vw - 28px));
-  max-height: min(86dvh, 720px);
+  max-height: min(
+    calc(var(--app-h, 100dvh) * 0.86),
+    calc(var(--app-h, 100dvh) - 24px - env(safe-area-inset-bottom, 0px)),
+    720px
+  );
   padding: 0;
   overflow: hidden;
   border: 1px solid #e6d9c9;
@@ -78,7 +82,7 @@
 }
 
 .workspace-dialog-body {
-  padding: 18px 22px 22px;
+  padding: 18px 22px calc(22px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
   flex: 1 1 auto;
@@ -594,6 +598,9 @@
 @media (max-width: 600px) {
   .workspace-dialog {
     width: calc(100vw - 20px);
+    max-height: calc(
+      var(--app-h, 100dvh) - 20px - env(safe-area-inset-bottom, 0px)
+    );
     border-radius: 18px;
   }
 
@@ -602,7 +609,7 @@
   }
 
   .workspace-dialog-body {
-    padding: 16px;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
   }
 
   .session-card {

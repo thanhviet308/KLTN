@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -48,18 +48,30 @@ export function BusinessPanel({
   user,
   signal,
   onPaid,
+  onExpired,
   onOpenAutoReply,
 }: {
   user?: api.User;
   signal?: BusinessCheckoutSignal;
   onPaid?: (tier: BusinessTier | null) => void;
+  onExpired?: () => void;
   onOpenAutoReply?: () => void;
 }) {
-  const checkout = useBusinessCheckout(
-    api.authenticated,
-    api.errorMessage,
-    signal,
-  );
+  const onExpiredRef = useRef(onExpired);
+  onExpiredRef.current = onExpired;
+
+  const request = useCallback(async <T,>(path: string, body?: object) => {
+    try {
+      return await api.authenticated<T>(path, body);
+    } catch (next) {
+      if (next instanceof api.ApiError && next.status === 401) {
+        onExpiredRef.current?.();
+      }
+      throw next;
+    }
+  }, []);
+
+  const checkout = useBusinessCheckout(request, api.errorMessage, signal);
   const { status, order } = checkout;
   const {
     buyer,

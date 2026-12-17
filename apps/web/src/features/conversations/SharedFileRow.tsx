@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as api from '../../lib/api';
 import type { Message } from '../../lib/chat-model';
+import { saveChatAttachment } from '../chat/ChatMedia';
 
 export function SharedFileRow({ message }: { message: Message }) {
   const [busy, setBusy] = useState(false);
@@ -36,10 +37,11 @@ export function SharedFileRow({ message }: { message: Message }) {
       if (!alive.current) return;
       if (url.current) URL.revokeObjectURL(url.current);
       url.current = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url.current;
-      link.download = name;
-      link.click();
+      await saveChatAttachment({
+        blob,
+        url: url.current,
+        fileName: name,
+      });
     } catch (error) {
       if (alive.current) setError(api.errorMessage(error));
     } finally {

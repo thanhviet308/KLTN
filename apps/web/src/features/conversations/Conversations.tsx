@@ -4,6 +4,7 @@ import { GroupQrCard } from './GroupQrCard';
 import { InviteFriendPicker } from './InviteFriendPicker';
 import { useTransientNotice } from '../../hooks/useTransientNotice';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import './conversation-actions.css';
 import { acquireChatSocket } from '../../lib/realtime';
 import * as api from '../../lib/api';
@@ -49,6 +50,33 @@ import { ComposeForm } from './ComposeForm';
 import { HeaderOverflowSheet } from './HeaderOverflowSheet';
 import { ThreadListItem } from './ThreadListItem';
 import { ConversationCustomization } from './ConversationCustomization';
+import { ReportDialog, type ReportTarget } from '../reports/ReportDialog';
+
+function normalizeId(value: string | null | undefined): string {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+function sameId(
+  left: string | null | undefined,
+  right: string | null | undefined,
+): boolean {
+  const a = normalizeId(left);
+  const b = normalizeId(right);
+  return a.length > 0 && a === b;
+}
+
+function getNickname(
+  nicknames: Record<string, string> | null | undefined,
+  id: string | null | undefined,
+): string | undefined {
+  if (!nicknames || !id) return undefined;
+  if (nicknames[id] !== undefined) return nicknames[id];
+  const target = normalizeId(id);
+  const found = Object.entries(nicknames).find(
+    ([key]) => normalizeId(key) === target,
+  );
+  return found?.[1];
+}
 
 export function Conversations({
   user,
@@ -58,6 +86,7 @@ export function Conversations({
   openConversationId,
   presence = {},
   onUnreadCount,
+  onActivateConversations,
   aiChatOpen = false,
   onToggleAiChat,
   onOpenBusiness,
@@ -71,6 +100,7 @@ export function Conversations({
   openConversationId?: { id: string; key: number };
   presence?: Record<string, Presence>;
   onUnreadCount?: (count: number) => void;
+  onActivateConversations?: () => void;
   aiChatOpen?: boolean;
   onToggleAiChat?: () => void;
   onOpenBusiness?: () => void;
@@ -101,21 +131,28 @@ export function Conversations({
     id: string;
     type: 'image' | 'file';
   }>();
+  const [reportTarget, setReportTarget] = useState<ReportTarget>();
   const [muted, setMuted] = useState<Record<string, boolean>>(() => {
     try {
       const stored = JSON.parse(
         localStorage.getItem(`chat-muted:${user.id}`) ?? '{}',
       );
-      return stored && typeof stored === 'object' && !Array.isArray(stored)
-        ? stored
-        : {};
+      if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+        return Object.fromEntries(
+          Object.entries(stored as Record<string, unknown>).map(
+            ([key, value]) => [normalizeId(key), Boolean(value)],
+          ),
+        );
+      }
+      return {};
     } catch {
       return {};
     }
   });
   const mutedRef = useRef(muted);
   function toggleMute(id: string) {
-    const next = { ...mutedRef.current, [id]: !mutedRef.current[id] };
+    const key = normalizeId(id);
+    const next = { ...mutedRef.current, [key]: !mutedRef.current[key] };
     mutedRef.current = next;
     setMuted(next);
     try {
@@ -137,16 +174,26 @@ export function Conversations({
   >([]);
   const [friendsLoading, setFriendsLoading] = useState(true);
   const [friendsUnavailable, setFriendsUnavailable] = useState(false);
+  const presenceByNormalizedId = new Map<string, Presence>();
+  for (const [key, value] of Object.entries(presence)) {
+    presenceByNormalizedId.set(normalizeId(key), value);
+  }
+  const getPresence = (id: string | null | undefined) =>
+    id
+      ? (presence[id] ?? presenceByNormalizedId.get(normalizeId(id)))
+      : undefined;
   const businessPeerIds = new Set(
-    items.filter((item) => item.peer?.isBusiness).map((item) => item.peer!.id),
+    items
+      .filter((item) => item.peer?.isBusiness)
+      .map((item) => normalizeId(item.peer!.id)),
   );
   const hydratedFriends = friends.map((peer) =>
-    !peer.isBusiness && businessPeerIds.has(peer.id)
+    !peer.isBusiness && businessPeerIds.has(normalizeId(peer.id))
       ? { ...peer, isBusiness: true }
       : peer,
   );
   const onlineFriends = hydratedFriends
-    .filter((peer) => presence[peer.id]?.online)
+    .filter((peer) => getPresence(peer.id)?.online)
     .sort((a, b) => a.displayName.localeCompare(b.displayName, 'vi'));
   const [creating, setCreating] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
@@ -185,8 +232,10 @@ export function Conversations({
       messageId,
       token: jumpToken.current,
     });
-    if (selected?.id !== targetConversationId) {
-      const existing = items.find((item) => item.id === targetConversationId);
+    if (!sameId(selected?.id, targetConversationId)) {
+      const existing = items.find((item) =>
+        sameId(item.id, targetConversationId),
+      );
       if (existing) {
         setSelected(existing);
         setMembers(
@@ -300,7 +349,7 @@ export function Conversations({
   function applyCustomization(conversation: Conversation) {
     const merge = (previous: Conversation): Conversation => {
       if (
-        previous.id !== conversation.id ||
+        !sameId(previous.id, conversation.id) ||
         Date.parse(previous.updatedAt ?? previous.createdAt) >
           Date.parse(conversation.updatedAt ?? conversation.createdAt)
       )
@@ -336,12 +385,24 @@ export function Conversations({
         loading = false;
       }
     };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) void refresh();
+    };
     const timer = window.setInterval(() => void refresh(), 15000);
     window.addEventListener('focus', refresh);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
       window.removeEventListener('focus', refresh);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [active, selected?.id, busy]);
   const [expandedMember, setExpandedMember] = useState<string>();
@@ -384,7 +445,9 @@ export function Conversations({
   itemsRef.current = items;
   membersRef.current = members;
   friendsRef.current = friends;
-  conversationIds.current = items.slice(0, 50).map((item) => item.id);
+  conversationIds.current = items
+    .slice(0, 50)
+    .map((item) => normalizeId(item.id));
   selectedId.current = selected?.id;
   viewActive.current = active;
   const totalUnread = items
@@ -397,7 +460,7 @@ export function Conversations({
     callStart.current = start;
   }, []);
   function preload(id: string) {
-    const key = `${user.id}:${id}`;
+    const key = `${normalizeId(user.id)}:${normalizeId(id)}`;
     if (cachedHistory(key)) return;
     void loadRecentHistory(key, () =>
       api.authenticated<History>(
@@ -452,16 +515,16 @@ export function Conversations({
         if (!next && (!background || !page.nextCursor)) return page.items;
         return [
           ...previous.map(
-            (old) => page.items.find((item) => item.id === old.id) ?? old,
+            (old) => page.items.find((item) => sameId(item.id, old.id)) ?? old,
           ),
           ...page.items.filter(
-            (item) => !previous.some((old) => old.id === item.id),
+            (item) => !previous.some((old) => sameId(old.id, item.id)),
           ),
         ];
       });
       setSelected((previous) => {
         if (!previous) return previous;
-        const fresh = page.items.find((item) => item.id === previous.id);
+        const fresh = page.items.find((item) => sameId(item.id, previous.id));
         return fresh
           ? {
               ...previous,
@@ -499,7 +562,8 @@ export function Conversations({
       ...result.conversation,
       peer:
         result.conversation.type === 'direct'
-          ? (people.find((member) => member.user.id !== user.id)?.user ?? null)
+          ? (people.find((member) => !sameId(member.user.id, user.id))?.user ??
+            null)
           : null,
     });
     setMembers(people);
@@ -534,10 +598,12 @@ export function Conversations({
     clearedAfterSequence: string,
   ) {
     const cutoff = BigInt(clearedAfterSequence || '0');
-    clearConversationHistoryCache(`${user.id}:${conversationId}`);
+    clearConversationHistoryCache(
+      `${normalizeId(user.id)}:${normalizeId(conversationId)}`,
+    );
     setItems((previous) =>
       previous.map((item) => {
-        if (item.id !== conversationId) return item;
+        if (!sameId(item.id, conversationId)) return item;
         const clearsPreview =
           item.lastMessage && BigInt(item.lastMessage.sequence) <= cutoff;
         return {
@@ -552,7 +618,7 @@ export function Conversations({
       }),
     );
     setSelected((previous) =>
-      previous && previous.id === conversationId
+      previous && sameId(previous.id, conversationId)
         ? {
             ...previous,
             membership: {
@@ -565,18 +631,18 @@ export function Conversations({
     setSearchedMessages((previous) =>
       previous.filter(
         (hit) =>
-          hit.conversationId !== conversationId ||
+          !sameId(hit.conversationId, conversationId) ||
           BigInt(hit.sequence) > cutoff,
       ),
     );
-    if (selectedId.current === conversationId) {
+    if (sameId(selectedId.current, conversationId)) {
       setSharedMessages((previous) =>
         previous.filter((message) => BigInt(message.sequence) > cutoff),
       );
     }
     setIncomingNotice((previous) =>
-      previous?.conversationId === conversationId &&
-      BigInt(previous.sequence) <= cutoff
+      sameId(previous?.conversationId, conversationId) &&
+      BigInt(previous!.sequence) <= cutoff
         ? undefined
         : previous,
     );
@@ -620,21 +686,27 @@ export function Conversations({
       if (stopped) return;
       if (status === 'blocked')
         setSelected((old) =>
-          old?.type === 'direct' && old.peer?.id === userId ? undefined : old,
+          old?.type === 'direct' && sameId(old.peer?.id, userId)
+            ? undefined
+            : old,
         );
       void list(undefined, true).catch(() => {});
     };
     const onMessageCreated = (message: Message) => {
       if (stopped) return;
-      applyCachedMessage(`${user.id}:${message.conversationId}`, message);
-      const mine = message.senderId === user.id;
+      const normalizedConversationId = normalizeId(message.conversationId);
+      applyCachedMessage(
+        `${normalizeId(user.id)}:${normalizedConversationId}`,
+        message,
+      );
+      const mine = sameId(message.senderId, user.id);
       const visibleConversation =
         viewActive.current &&
-        selectedId.current === message.conversationId &&
+        sameId(selectedId.current, message.conversationId) &&
         document.visibilityState === 'visible' &&
         document.hasFocus();
-      const existingTarget = itemsRef.current.find(
-        (item) => item.id === message.conversationId,
+      const existingTarget = itemsRef.current.find((item) =>
+        sameId(item.id, message.conversationId),
       );
       const isIncomingRequest =
         !mine && existingTarget?.messageRequest?.direction === 'incoming';
@@ -645,33 +717,33 @@ export function Conversations({
         const fromPayload = (message as Message & { senderName?: string })
           .senderName;
         if (fromPayload) return fromPayload;
-        if (selectedId.current === item.id) {
-          const matchedMember = membersRef.current.find(
-            (member) => member.user.id === message.senderId,
+        if (sameId(selectedId.current, item.id)) {
+          const matchedMember = membersRef.current.find((member) =>
+            sameId(member.user.id, message.senderId),
           );
           if (matchedMember) return matchedMember.user.displayName;
         }
-        const matchedFriend = friendsRef.current.find(
-          (peer) => peer.id === message.senderId,
+        const matchedFriend = friendsRef.current.find((peer) =>
+          sameId(peer.id, message.senderId),
         );
         if (matchedFriend) return matchedFriend.displayName;
-        const matchedDirectPeer = itemsRef.current.find(
-          (thread) => thread.peer?.id === message.senderId,
+        const matchedDirectPeer = itemsRef.current.find((thread) =>
+          sameId(thread.peer?.id, message.senderId),
         )?.peer;
         if (matchedDirectPeer) return matchedDirectPeer.displayName;
-        if (item.lastMessage?.senderId === message.senderId) {
-          return item.lastMessage.senderName;
+        if (sameId(item.lastMessage?.senderId, message.senderId)) {
+          return item.lastMessage?.senderName;
         }
         return undefined;
       };
       setItems((previous) => {
-        const target = previous.find(
-          (item) => item.id === message.conversationId,
+        const target = previous.find((item) =>
+          sameId(item.id, message.conversationId),
         );
         if (!target) return previous;
         return previous
           .map((item) =>
-            item.id === message.conversationId
+            sameId(item.id, message.conversationId)
               ? {
                   ...item,
                   messageRequest:
@@ -706,12 +778,12 @@ export function Conversations({
         !mine &&
         !isIncomingRequest &&
         !visibleConversation &&
-        !mutedRef.current[message.conversationId]
+        !mutedRef.current[normalizedConversationId]
       ) {
         void playMessageSound();
         setIncomingNotice(message);
       }
-      if (!conversationIds.current.includes(message.conversationId))
+      if (!conversationIds.current.includes(normalizedConversationId))
         void list(undefined, true).catch(() => {});
       if (!mine)
         void api
@@ -734,9 +806,9 @@ export function Conversations({
     const onConversationDissolved = (event: { conversationId: string }) => {
       if (stopped) return;
       setItems((previous) =>
-        previous.filter((item) => item.id !== event.conversationId),
+        previous.filter((item) => !sameId(item.id, event.conversationId)),
       );
-      if (selectedId.current === event.conversationId) {
+      if (sameId(selectedId.current, event.conversationId)) {
         setSelected(undefined);
         setMembers([]);
         setShowInfo(false);
@@ -788,21 +860,39 @@ export function Conversations({
       setListLoading(false);
       handleBackgroundListFailure(failure);
     });
-    const refresh = () => {
-      if (document.visibilityState === 'visible') {
-        void list(undefined, true).catch(handleBackgroundListFailure);
-        refreshFriends();
-      }
+    let lastResumeRefreshAt = Date.now();
+    const refresh = (force = false) => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (!force && now - lastResumeRefreshAt < 2500) return;
+      lastResumeRefreshAt = now;
+      void list(undefined, true).catch(handleBackgroundListFailure);
+      refreshFriends();
     };
-    window.addEventListener('focus', refresh);
+    const onFocus = () => refresh(false);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refresh(false);
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh(true);
+    };
+    const onOnline = () => refresh(true);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
+        lastResumeRefreshAt = Date.now();
         void list(undefined, true).catch(handleBackgroundListFailure);
         refreshFriends();
       }
     }, 30000);
     return () => {
-      window.removeEventListener('focus', refresh);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       clearInterval(interval);
     };
   }, [active]);
@@ -813,8 +903,8 @@ export function Conversations({
     setConfirmation(undefined);
     setError('');
     setNotice('');
-    const existing = itemsRef.current.find(
-      (item) => item.id === conversationId,
+    const existing = itemsRef.current.find((item) =>
+      sameId(item.id, conversationId),
     );
     if (existing) {
       if (isIncomingMessageRequest(existing)) setCategory('requests');
@@ -864,17 +954,19 @@ export function Conversations({
             .toLocaleLowerCase('vi')
             .includes(filter.toLocaleLowerCase('vi').trim()) &&
           !visibleThreads.some(
-            (thread) => thread.type === 'direct' && thread.peer?.id === peer.id,
+            (thread) =>
+              thread.type === 'direct' && sameId(thread.peer?.id, peer.id),
           ),
       )
     : [];
   const matchingNonFriends = filter.trim()
     ? searchedUsers.filter(
         (peer) =>
-          peer.id !== user.id &&
-          !friends.some((f) => f.id === peer.id) &&
+          !sameId(peer.id, user.id) &&
+          !friends.some((f) => sameId(f.id, peer.id)) &&
           !visibleThreads.some(
-            (thread) => thread.type === 'direct' && thread.peer?.id === peer.id,
+            (thread) =>
+              thread.type === 'direct' && sameId(thread.peer?.id, peer.id),
           ),
       )
     : [];
@@ -890,7 +982,7 @@ export function Conversations({
     (req) =>
       req.direction !== 'outgoing' &&
       !items.some(
-        (item) => item.type === 'direct' && item.peer?.id === req.user.id,
+        (item) => item.type === 'direct' && sameId(item.peer?.id, req.user.id),
       ) &&
       req.user.displayName
         .toLocaleLowerCase('vi')
@@ -901,12 +993,12 @@ export function Conversations({
   const manager = isGroup && selected.membership.role !== 'member';
   const selectedPeer =
     selected?.type === 'direct'
-      ? (items.find((item) => item.id === selected.id)?.peer ??
+      ? (items.find((item) => sameId(item.id, selected.id))?.peer ??
         selected.peer ??
-        members.find((member) => member.user.id !== user.id)?.user)
+        members.find((member) => !sameId(member.user.id, user.id))?.user)
       : undefined;
   const selectedLiveItem = selected
-    ? items.find((item) => item.id === selected.id)
+    ? items.find((item) => sameId(item.id, selected.id))
     : undefined;
   const selectedMessageRequest = selected
     ? selectedLiveItem && selectedLiveItem.messageRequest !== undefined
@@ -916,7 +1008,7 @@ export function Conversations({
   const heading = selected
     ? selected.type === 'group'
       ? selected.title
-      : ((selectedPeer && selected.nicknames?.[selectedPeer.id]) ??
+      : (getNickname(selected.nicknames, selectedPeer?.id) ??
         selectedPeer?.displayName ??
         'Trò chuyện riêng')
     : 'Hội thoại';
@@ -961,7 +1053,7 @@ export function Conversations({
       return;
     }
     const chosenNames = chosen
-      .map((id) => friends.find((f) => f.id === id)?.displayName)
+      .map((id) => friends.find((f) => sameId(f.id, id))?.displayName)
       .filter((n): n is string => !!n);
     const resolvedTitle =
       title.trim() ||
@@ -998,7 +1090,7 @@ export function Conversations({
   }
   async function startDirect(recipientId: string) {
     const existing = items.find(
-      (item) => item.type === 'direct' && item.peer?.id === recipientId,
+      (item) => item.type === 'direct' && sameId(item.peer?.id, recipientId),
     );
     if (existing) {
       setCreating(false);
@@ -1018,9 +1110,9 @@ export function Conversations({
       return;
     }
     const knownPeer =
-      hydratedFriends.find((peer) => peer.id === recipientId) ??
-      searchedUsers.find((peer) => peer.id === recipientId) ??
-      messageRequests.find((req) => req.user.id === recipientId)?.user;
+      hydratedFriends.find((peer) => sameId(peer.id, recipientId)) ??
+      searchedUsers.find((peer) => sameId(peer.id, recipientId)) ??
+      messageRequests.find((req) => sameId(req.user.id, recipientId))?.user;
     await run(async () => {
       const result = await api.authenticated<{ conversation: Conversation }>(
         '/conversations',
@@ -1069,7 +1161,7 @@ export function Conversations({
     if (!selected) return;
     const reqId =
       selected.messageRequest?.id ??
-      messageRequests.find((req) => req.user.id === selectedPeer?.id)?.id;
+      messageRequests.find((req) => sameId(req.user.id, selectedPeer?.id))?.id;
     await run(async () => {
       if (reqId) {
         await api.authenticated(
@@ -1081,7 +1173,9 @@ export function Conversations({
       setSelected((prev) => (prev ? { ...prev, messageRequest: null } : prev));
       setItems((prev) =>
         prev.map((item) =>
-          item.id === selected.id ? { ...item, messageRequest: null } : item,
+          sameId(item.id, selected.id)
+            ? { ...item, messageRequest: null }
+            : item,
         ),
       );
       setCategory('all');
@@ -1094,7 +1188,7 @@ export function Conversations({
     const targetConvId = selected.id;
     const reqId =
       selected.messageRequest?.id ??
-      messageRequests.find((req) => req.user.id === selectedPeer?.id)?.id;
+      messageRequests.find((req) => sameId(req.user.id, selectedPeer?.id))?.id;
     await run(async () => {
       if (reqId) {
         await api.authenticated(
@@ -1110,7 +1204,7 @@ export function Conversations({
         );
       }
       setSelected(undefined);
-      setItems((prev) => prev.filter((item) => item.id !== targetConvId));
+      setItems((prev) => prev.filter((item) => !sameId(item.id, targetConvId)));
       await Promise.all([loadFriends(), list(undefined, true)]);
     }, 'Đã xóa tin nhắn chờ.');
   }
@@ -1118,8 +1212,8 @@ export function Conversations({
   function confirmationAt(slot: string) {
     if (
       !selected ||
-      confirmation?.conversationId !== selected.id ||
-      confirmation.slot !== slot
+      !sameId(confirmation?.conversationId, selected.id) ||
+      confirmation?.slot !== slot
     )
       return null;
     return (
@@ -1195,7 +1289,7 @@ export function Conversations({
                   cancelConfirmation();
                   if (wasLeave) {
                     setItems((previous) =>
-                      previous.filter((item) => item.id !== targetId),
+                      previous.filter((item) => !sameId(item.id, targetId)),
                     );
                     setSelected(undefined);
                     setMembers([]);
@@ -1267,6 +1361,18 @@ export function Conversations({
         )}
         <div className="thread-sidebar-heading">
           <h2>Đoạn chat</h2>
+          {onToggleAiChat && (
+            <button
+              type="button"
+              className={`thread-ai-btn${aiChatOpen ? ' is-on' : ''}`}
+              aria-label="Trợ lý PingPong AI"
+              title="Trợ lý PingPong AI"
+              aria-pressed={aiChatOpen}
+              onClick={onToggleAiChat}
+            >
+              <Sparkles size={18} strokeWidth={2} aria-hidden="true" />
+            </button>
+          )}
           {onOpenAutoReply && (
             <button
               type="button"
@@ -1324,7 +1430,7 @@ export function Conversations({
           onRetry={() => void run(loadFriends)}
           onPreload={(peerId) => {
             const existing = items.find(
-              (item) => item.type === 'direct' && item.peer?.id === peerId,
+              (item) => item.type === 'direct' && sameId(item.peer?.id, peerId),
             );
             if (existing) preload(existing.id);
           }}
@@ -1332,7 +1438,7 @@ export function Conversations({
           onNoteChange={(note) =>
             setNotes((previous) => [
               ...(note ? [note] : []),
-              ...previous.filter((item) => item.user.id !== user.id),
+              ...previous.filter((item) => !sameId(item.user.id, user.id)),
             ])
           }
         />
@@ -1389,7 +1495,7 @@ export function Conversations({
                   key={item.id}
                   item={item}
                   currentUserId={user.id}
-                  selected={selected?.id === item.id}
+                  selected={sameId(selected?.id, item.id)}
                   busy={busy}
                   directNames={directNames}
                   presence={presence}
@@ -1451,7 +1557,7 @@ export function Conversations({
                   key={item.id}
                   item={item}
                   currentUserId={user.id}
-                  selected={selected?.id === item.id}
+                  selected={sameId(selected?.id, item.id)}
                   busy={busy}
                   directNames={directNames}
                   presence={presence}
@@ -1491,7 +1597,7 @@ export function Conversations({
                         onClick={() => void startDirect(peer.id)}
                       >
                         <span className="peer-avatar presence-avatar">
-                          {presence[peer.id]?.online && (
+                          {getPresence(peer.id)?.online && (
                             <span
                               className="presence-dot"
                               aria-label="Đang hoạt động"
@@ -1503,7 +1609,7 @@ export function Conversations({
                           <strong>{peer.displayName}</strong>
                           <div className="thread-preview-row">
                             <small>
-                              {presenceLabel(presence[peer.id]) ||
+                              {presenceLabel(getPresence(peer.id)) ||
                                 'Nhấn để bắt đầu trò chuyện'}
                             </small>
                           </div>
@@ -1556,12 +1662,12 @@ export function Conversations({
                   )}
                   <ul className="thread-list">
                     {searchedMessages.map((hit) => {
-                      const thread = items.find(
-                        (item) => item.id === hit.conversationId,
+                      const thread = items.find((item) =>
+                        sameId(item.id, hit.conversationId),
                       );
                       const title = thread
                         ? conversationTitle(thread, directNames)
-                        : (friends.find((f) => f.id === hit.senderId)
+                        : (friends.find((f) => sameId(f.id, hit.senderId))
                             ?.displayName ?? 'Cuộc trò chuyện');
                       return (
                         <li key={hit.id}>
@@ -1679,12 +1785,12 @@ export function Conversations({
                   <small>
                     {selected.type === 'group' ? (
                       'Trò chuyện nhóm'
-                    ) : selectedPeer && presence[selectedPeer.id] ? (
+                    ) : selectedPeer && getPresence(selectedPeer.id) ? (
                       <span
-                        className={`presence-status${selectedPeer && presence[selectedPeer.id]?.online ? ' is-online' : ''}`}
+                        className={`presence-status${getPresence(selectedPeer.id)?.online ? ' is-online' : ''}`}
                       >
                         <span aria-hidden="true" />
-                        {presenceLabel(presence[selectedPeer.id])}
+                        {presenceLabel(getPresence(selectedPeer.id))}
                       </span>
                     ) : null}
                   </small>
@@ -1775,10 +1881,27 @@ export function Conversations({
             canToggleAi={!!onToggleAiChat}
             workspacePanel={workspacePanel}
             showInfo={showInfo}
+            muted={!!muted[normalizeId(selected.id)]}
+            canReportPeer={!isGroup && !!selectedPeer}
+            reportPeerLabel="Báo cáo người dùng"
             onClose={() => setHeaderMenuOpen(false)}
             onToggleAi={() => onToggleAiChat?.()}
             onToggleSearch={() => toggleWorkspacePanel('search')}
             onTogglePins={() => toggleWorkspacePanel('group')}
+            onToggleMute={() => toggleMute(selected.id)}
+            onOpenSharedMedia={(mediaType) =>
+              setMediaView({ id: selected.id, type: mediaType })
+            }
+            onReportPeer={
+              !isGroup && selectedPeer
+                ? () =>
+                    setReportTarget({
+                      targetType: 'user',
+                      targetId: selectedPeer.id,
+                      label: `Báo cáo ${selectedPeer.displayName}`,
+                    })
+                : undefined
+            }
             onToggleInfo={toggleConversationInfo}
           />
         )}
@@ -1839,8 +1962,8 @@ export function Conversations({
             chosen={chosen}
             onToggleChosen={(peerId) =>
               setChosen((previous) =>
-                previous.includes(peerId)
-                  ? previous.filter((id) => id !== peerId)
+                previous.some((id) => sameId(id, peerId))
+                  ? previous.filter((id) => !sameId(id, peerId))
                   : [...previous, peerId],
               )
             }
@@ -1875,7 +1998,9 @@ export function Conversations({
             peers={members.map((member) => ({
               ...member.user,
               displayName:
-                selected.nicknames?.[member.id] ?? member.user.displayName,
+                getNickname(selected.nicknames, member.user.id) ??
+                getNickname(selected.nicknames, member.id) ??
+                member.user.displayName,
             }))}
             background={selected.background}
             active={active}
@@ -1891,7 +2016,7 @@ export function Conversations({
             onReadSequence={(sequence, loaded) =>
               setItems((previous) =>
                 previous.map((item) =>
-                  item.id === selected.id &&
+                  sameId(item.id, selected.id) &&
                   BigInt(sequence) >
                     BigInt(item.membership.lastReadSequence ?? '0')
                     ? {
@@ -1910,7 +2035,7 @@ export function Conversations({
                                   loaded.filter(
                                     (message) =>
                                       !message.deletedAt &&
-                                      message.senderId !== user.id &&
+                                      !sameId(message.senderId, user.id) &&
                                       BigInt(message.sequence) >
                                         BigInt(
                                           item.membership.lastReadSequence ??
@@ -1926,15 +2051,15 @@ export function Conversations({
               )
             }
             onLatestMessage={(message) => {
-              const mine = message.senderId === user.id;
+              const mine = sameId(message.senderId, user.id);
               const autoAccepted =
                 mine &&
                 (selected.messageRequest?.direction === 'incoming' ||
-                  items.find((i) => i.id === message.conversationId)
+                  items.find((i) => sameId(i.id, message.conversationId))
                     ?.messageRequest?.direction === 'incoming');
               if (autoAccepted) {
                 setSelected((prev) =>
-                  prev && prev.id === message.conversationId
+                  prev && sameId(prev.id, message.conversationId)
                     ? { ...prev, messageRequest: null }
                     : prev,
                 );
@@ -1945,14 +2070,17 @@ export function Conversations({
                 const preview = {
                   ...message,
                   body: message.body?.slice(0, 200) ?? null,
-                  senderName: members.find(
-                    (member) => member.user.id === message.senderId,
+                  senderName: members.find((member) =>
+                    sameId(member.user.id, message.senderId),
                   )?.user.displayName,
                 };
                 if (
-                  !previous.some((item) => item.id === message.conversationId)
+                  !previous.some((item) =>
+                    sameId(item.id, message.conversationId),
+                  )
                 ) {
-                  if (selected?.id !== message.conversationId) return previous;
+                  if (!sameId(selected?.id, message.conversationId))
+                    return previous;
                   void list(undefined, true).catch(() => {});
                   void loadFriends().catch(() => {});
                   return [
@@ -1970,7 +2098,7 @@ export function Conversations({
                   ];
                 }
                 return previous.map((item) =>
-                  item.id === message.conversationId &&
+                  sameId(item.id, message.conversationId) &&
                   (!item.lastMessage ||
                     BigInt(message.sequence) >=
                       BigInt(item.lastMessage.sequence))
@@ -2169,30 +2297,35 @@ export function Conversations({
                           </span>
                           <div>
                             <strong>
-                              {selected.nicknames?.[member.user.id] ??
-                                member.user.displayName}
-                              {member.user.id === user.id ? ' (bạn)' : ''}
+                              {getNickname(
+                                selected.nicknames,
+                                member.user.id,
+                              ) ?? member.user.displayName}
+                              {sameId(member.user.id, user.id) ? ' (bạn)' : ''}
                             </strong>
                             <p className="hint">
                               {isGroup ? roles[member.role] : 'Thành viên'}
-                              {member.user.id !== user.id &&
-                                presence[member.user.id] !== undefined &&
-                                ` · ${presenceLabel(presence[member.user.id])}`}
+                              {!sameId(member.user.id, user.id) &&
+                                getPresence(member.user.id) !== undefined &&
+                                ` · ${presenceLabel(getPresence(member.user.id))}`}
                             </p>
                           </div>
                           {manager &&
-                            member.user.id !== user.id &&
+                            !sameId(member.user.id, user.id) &&
                             (owner || member.role === 'member') && (
                               <button
                                 type="button"
                                 className="secondary group-member-toggle"
                                 aria-label={`Quản lý ${member.user.displayName}`}
-                                aria-expanded={expandedMember === member.id}
+                                aria-expanded={sameId(
+                                  expandedMember,
+                                  member.id,
+                                )}
                                 disabled={busy}
                                 onClick={() => {
                                   setConfirmation(undefined);
                                   setExpandedMember(
-                                    expandedMember === member.id
+                                    sameId(expandedMember, member.id)
                                       ? undefined
                                       : member.id,
                                   );
@@ -2201,9 +2334,9 @@ export function Conversations({
                                 Quản lý
                               </button>
                             )}
-                          {expandedMember === member.id && (
+                          {sameId(expandedMember, member.id) && (
                             <div className="peer-actions group-member-actions">
-                              {owner && member.user.id !== user.id && (
+                              {owner && !sameId(member.user.id, user.id) && (
                                 <>
                                   <button
                                     className="secondary"
@@ -2258,7 +2391,7 @@ export function Conversations({
                                 </>
                               )}
                               {manager &&
-                                member.user.id !== user.id &&
+                                !sameId(member.user.id, user.id) &&
                                 (owner
                                   ? member.role !== 'owner'
                                   : member.role === 'member') && (
@@ -2535,12 +2668,12 @@ export function Conversations({
           peer={selectedPeer ?? undefined}
           memberCount={members.length}
           presence={presence}
-          muted={!!muted[selected.id]}
+          muted={!!muted[normalizeId(selected.id)]}
           clearingHistory={busy}
           searchActive={workspacePanel === 'search'}
           pinsActive={workspacePanel === 'group'}
           sharedMessages={sharedMessages}
-          timelineReady={readyTimeline === selected.id}
+          timelineReady={sameId(readyTimeline, selected.id)}
           onToggleSearch={() => toggleWorkspacePanel('search')}
           onTogglePins={() => toggleWorkspacePanel('group')}
           onToggleMute={() => toggleMute(selected.id)}
@@ -2560,28 +2693,38 @@ export function Conversations({
           onClose={() => setMediaView(undefined)}
         />
       )}
-      {incomingNotice && (
-        <div className="incoming-message-toast" role="status">
-          <button
-            type="button"
-            onClick={() => {
-              const targetId = incomingNotice.conversationId;
-              setIncomingNotice(undefined);
-              openConversationById(targetId);
-            }}
-          >
-            <strong>Tin nhắn mới</strong>
-            <span>{messageSummary(incomingNotice)}</span>
-          </button>
-          <button
-            type="button"
-            aria-label="Đóng thông báo"
-            onClick={() => setIncomingNotice(undefined)}
-          >
-            ×
-          </button>
-        </div>
+      {reportTarget && (
+        <ReportDialog
+          target={reportTarget}
+          onClose={() => setReportTarget(undefined)}
+        />
       )}
+      {incomingNotice &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="incoming-message-toast" role="status">
+            <button
+              type="button"
+              onClick={() => {
+                const targetId = incomingNotice.conversationId;
+                setIncomingNotice(undefined);
+                onActivateConversations?.();
+                openConversationById(targetId);
+              }}
+            >
+              <strong>Tin nhắn mới</strong>
+              <span>{messageSummary(incomingNotice)}</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Đóng thông báo"
+              onClick={() => setIncomingNotice(undefined)}
+            >
+              ×
+            </button>
+          </div>,
+          document.body,
+        )}
       <CallExperience
         user={user}
         onExpired={onExpired}

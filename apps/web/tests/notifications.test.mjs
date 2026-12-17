@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import ts from 'typescript';
 import {
   formatNoticeContent,
   formatRelativeNoticeTime,
@@ -123,4 +125,58 @@ test('relative notice timestamps format Vietnamese Facebook-style intervals clea
     formatRelativeNoticeTime('2026-11-12T16:00:00.000Z', now),
     '3 ngày trước',
   );
+});
+
+async function loadComputeNotificationPanelTop() {
+  const source = await readFile(
+    new URL(
+      '../src/features/notifications/NotificationCenter.tsx',
+      import.meta.url,
+    ),
+    'utf8',
+  );
+  const sf = ts.createSourceFile(
+    'NotificationCenter.tsx',
+    source,
+    ts.ScriptTarget.ES2022,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  let helperCode = '';
+  sf.forEachChild((node) => {
+    if (
+      ts.isFunctionDeclaration(node) &&
+      node.name?.text === 'computeNotificationPanelTop'
+    ) {
+      helperCode = node.getText(sf);
+    }
+  });
+  assert.ok(helperCode, 'computeNotificationPanelTop should be exported');
+  const compiled = ts.transpileModule(helperCode, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+    },
+  }).outputText;
+  const mod = await import(
+    `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}#${crypto.randomUUID()}`
+  );
+  return mod.computeNotificationPanelTop;
+}
+
+test('computeNotificationPanelTop anchors notification panel directly below trigger with safe clamping', async () => {
+  const computeNotificationPanelTop = await loadComputeNotificationPanelTop();
+
+  // Normal mobile header with notch safe area: bell bottom at 96.4px -> 104px
+  assert.equal(computeNotificationPanelTop(96.4), 104);
+  // Compact header without notch: bell bottom at 56px -> 64px
+  assert.equal(computeNotificationPanelTop(56), 64);
+  // Clamps to minimum 56px if trigger rect is near top or negative
+  assert.equal(computeNotificationPanelTop(20), 56);
+  assert.equal(computeNotificationPanelTop(-12), 56);
+  // Non-finite or missing measurements fall back to CSS default (null)
+  assert.equal(computeNotificationPanelTop(null), null);
+  assert.equal(computeNotificationPanelTop(undefined), null);
+  assert.equal(computeNotificationPanelTop(Number.NaN), null);
+  assert.equal(computeNotificationPanelTop(Number.POSITIVE_INFINITY), null);
 });

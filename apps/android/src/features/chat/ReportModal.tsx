@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import {
   Image,
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
@@ -9,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { launchImageLibrary } from 'react-native-image-picker';
 import * as api from '../../api';
 import { UiGlyph } from '../../components/Icons';
@@ -28,13 +30,18 @@ const CATEGORIES = [
   'Khác',
 ] as const;
 
+const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+
 export function ReportModal({
   target,
   onClose,
+  onExpired,
 }: {
   target?: ReportTarget;
   onClose: () => void;
+  onExpired?: () => void;
 }) {
+  const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
   const [category, setCategory] = useState('');
   const [detail, setDetail] = useState('');
   const [evidence, setEvidence] = useState<{
@@ -64,6 +71,7 @@ export function ReportModal({
         maxWidth: 1800,
         maxHeight: 1800,
         quality: 0.8,
+        assetRepresentationMode: 'compatible',
       });
       if (res.didCancel) return;
       if (res.errorCode) {
@@ -126,6 +134,10 @@ export function ReportModal({
           : 'Đã gửi báo cáo đến quản trị viên. Cảm ơn bạn đã phản ánh.',
       );
     } catch (e) {
+      if (e instanceof api.ApiError && e.status === 401 && onExpired) {
+        onExpired();
+        return;
+      }
       setError(api.errorMessage(e));
     } finally {
       setBusy(false);
@@ -139,141 +151,152 @@ export function ReportModal({
       visible={!!target}
       onRequestClose={resetAndClose}
     >
-      <Pressable style={repStyles.backdrop} onPress={resetAndClose}>
-        <Pressable style={repStyles.card} onPress={() => {}}>
-          <View style={repStyles.header}>
-            <View style={{ flex: 1 }}>
-              <Text style={repStyles.title}>Báo cáo vi phạm</Text>
-              {!!target && (
-                <Text numberOfLines={1} style={repStyles.subtitle}>
-                  Đối tượng: {target.label}
-                </Text>
-              )}
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <Pressable
+          style={[
+            repStyles.backdrop,
+            {
+              paddingTop: Math.max(insets.top, 16),
+              paddingBottom: Math.max(insets.bottom, 16),
+            },
+          ]}
+          onPress={resetAndClose}
+        >
+          <Pressable style={repStyles.card} onPress={() => {}}>
+            <View style={repStyles.header}>
+              <View style={{ flex: 1 }}>
+                <Text style={repStyles.title}>Báo cáo vi phạm</Text>
+                {!!target && (
+                  <Text numberOfLines={1} style={repStyles.subtitle}>
+                    Đối tượng: {target.label}
+                  </Text>
+                )}
+              </View>
+              <Pressable
+                accessibilityLabel="Đóng"
+                onPress={resetAndClose}
+                style={repStyles.closeBtn}
+              >
+                <UiGlyph name="close" color="#5d493f" size={16} />
+              </Pressable>
             </View>
-            <Pressable
-              accessibilityLabel="Đóng"
-              onPress={resetAndClose}
-              style={repStyles.closeBtn}
+
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={repStyles.body}
             >
-              <UiGlyph name="close" color="#5d493f" size={16} />
-            </Pressable>
-          </View>
+              {success ? (
+                <Text style={repStyles.okText}>✓ {success}</Text>
+              ) : (
+                <>
+                  <Text style={repStyles.privacyHint}>
+                    {target?.targetType === 'user'
+                      ? 'Để bảo vệ quyền riêng tư, hệ thống không tự ý đọc lịch sử tin nhắn cá nhân. Hãy đính kèm ảnh chụp bằng chứng (nếu có) để Quản trị viên xác minh.'
+                      : 'Quản trị viên sẽ chỉ xem đúng nội dung bạn báo cáo để xác minh.'}
+                  </Text>
 
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={repStyles.body}
-          >
-            {success ? (
-              <Text style={repStyles.okText}>✓ {success}</Text>
-            ) : (
-              <>
-                <Text style={repStyles.privacyHint}>
-                  {target?.targetType === 'user'
-                    ? 'Để bảo vệ quyền riêng tư, hệ thống không tự ý đọc lịch sử tin nhắn cá nhân. Hãy đính kèm ảnh chụp bằng chứng (nếu có) để Quản trị viên xác minh.'
-                    : 'Quản trị viên sẽ chỉ xem đúng nội dung bạn báo cáo để xác minh.'}
-                </Text>
-
-                <Text style={repStyles.label}>Chọn lý do báo cáo</Text>
-                {CATEGORIES.map(cat => (
-                  <Pressable
-                    key={cat}
-                    onPress={() => {
-                      setCategory(cat);
-                      setError('');
-                    }}
-                    style={[
-                      repStyles.choice,
-                      category === cat && repStyles.choiceActive,
-                    ]}
-                  >
-                    <Text style={repStyles.choiceText}>{cat}</Text>
-                    {category === cat && (
-                      <Text style={{ color: '#b75020', fontWeight: '800' }}>
-                        ✓
-                      </Text>
-                    )}
-                  </Pressable>
-                ))}
-
-                <Text style={repStyles.label}>
-                  Mô tả sự việc{' '}
-                  {category === 'Khác' ? '(bắt buộc)' : '(khuyên dùng)'}
-                </Text>
-                <TextInput
-                  editable={!busy}
-                  maxLength={1800}
-                  multiline
-                  onChangeText={setDetail}
-                  placeholder="Mô tả cụ thể hành vi vi phạm…"
-                  placeholderTextColor="#8c7662"
-                  style={repStyles.input}
-                  textAlignVertical="top"
-                  value={detail}
-                />
-
-                <Text style={repStyles.label}>
-                  Ảnh chụp màn hình bằng chứng (tùy chọn)
-                </Text>
-                {!evidence ? (
-                  <Pressable
-                    disabled={busy}
-                    onPress={() => void pickScreenshot()}
-                    style={repStyles.uploadBox}
-                  >
-                    <UiGlyph name="plus" color="#8c4e26" size={16} />
-                    <Text style={repStyles.uploadBoxText}>
-                      Chọn ảnh chụp bằng chứng từ thư viện
-                    </Text>
-                  </Pressable>
-                ) : (
-                  <View style={repStyles.uploadPreview}>
-                    <Image
-                      source={{ uri: evidence.uri }}
-                      style={repStyles.uploadThumb}
-                    />
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text numberOfLines={1} style={repStyles.uploadName}>
-                        {evidence.name}
-                      </Text>
-                      {!!evidence.size && (
-                        <Text style={repStyles.uploadSize}>
-                          {Math.max(1, Math.round(evidence.size / 1024))} KB
+                  <Text style={repStyles.label}>Chọn lý do báo cáo</Text>
+                  {CATEGORIES.map(cat => (
+                    <Pressable
+                      key={cat}
+                      onPress={() => {
+                        setCategory(cat);
+                        setError('');
+                      }}
+                      style={[
+                        repStyles.choice,
+                        category === cat && repStyles.choiceActive,
+                      ]}
+                    >
+                      <Text style={repStyles.choiceText}>{cat}</Text>
+                      {category === cat && (
+                        <Text style={{ color: '#b75020', fontWeight: '800' }}>
+                          ✓
                         </Text>
                       )}
-                    </View>
+                    </Pressable>
+                  ))}
+
+                  <Text style={repStyles.label}>
+                    Mô tả sự việc{' '}
+                    {category === 'Khác' ? '(bắt buộc)' : '(khuyên dùng)'}
+                  </Text>
+                  <TextInput
+                    editable={!busy}
+                    maxLength={1800}
+                    multiline
+                    onChangeText={setDetail}
+                    placeholder="Mô tả cụ thể hành vi vi phạm…"
+                    placeholderTextColor="#8c7662"
+                    style={repStyles.input}
+                    textAlignVertical="top"
+                    value={detail}
+                  />
+
+                  <Text style={repStyles.label}>
+                    Ảnh chụp màn hình bằng chứng (tùy chọn)
+                  </Text>
+                  {!evidence ? (
                     <Pressable
                       disabled={busy}
-                      onPress={() => setEvidence(null)}
-                      style={repStyles.uploadRemoveBtn}
+                      onPress={() => void pickScreenshot()}
+                      style={repStyles.uploadBox}
                     >
-                      <UiGlyph name="trash" color="#a12d2d" size={14} />
+                      <UiGlyph name="plus" color="#8c4e26" size={16} />
+                      <Text style={repStyles.uploadBoxText}>
+                        Chọn ảnh chụp bằng chứng từ thư viện
+                      </Text>
                     </Pressable>
-                  </View>
-                )}
+                  ) : (
+                    <View style={repStyles.uploadPreview}>
+                      <Image
+                        source={{ uri: evidence.uri }}
+                        style={repStyles.uploadThumb}
+                      />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text numberOfLines={1} style={repStyles.uploadName}>
+                          {evidence.name}
+                        </Text>
+                        {!!evidence.size && (
+                          <Text style={repStyles.uploadSize}>
+                            {Math.max(1, Math.round(evidence.size / 1024))} KB
+                          </Text>
+                        )}
+                      </View>
+                      <Pressable
+                        disabled={busy}
+                        onPress={() => setEvidence(null)}
+                        style={repStyles.uploadRemoveBtn}
+                      >
+                        <UiGlyph name="trash" color="#a12d2d" size={14} />
+                      </Pressable>
+                    </View>
+                  )}
 
-                {!!error && <Text style={repStyles.errorText}>{error}</Text>}
-              </>
-            )}
-          </ScrollView>
+                  {!!error && <Text style={repStyles.errorText}>{error}</Text>}
+                </>
+              )}
+            </ScrollView>
 
-          <View style={repStyles.footer}>
-            <Pressable onPress={resetAndClose} style={repStyles.secondaryBtn}>
-              <Text style={repStyles.secondaryBtnText}>Đóng</Text>
-            </Pressable>
-            {!success && (
-              <Pressable
-                disabled={busy}
-                onPress={() => void submit()}
-                style={[repStyles.primaryBtn, busy && { opacity: 0.55 }]}
-              >
-                <Text style={repStyles.primaryBtnText}>
-                  {busy ? 'Đang gửi…' : 'Gửi báo cáo'}
-                </Text>
+            <View style={repStyles.footer}>
+              <Pressable onPress={resetAndClose} style={repStyles.secondaryBtn}>
+                <Text style={repStyles.secondaryBtnText}>Đóng</Text>
               </Pressable>
-            )}
-          </View>
+              {!success && (
+                <Pressable
+                  disabled={busy}
+                  onPress={() => void submit()}
+                  style={[repStyles.primaryBtn, busy && { opacity: 0.55 }]}
+                >
+                  <Text style={repStyles.primaryBtnText}>
+                    {busy ? 'Đang gửi…' : 'Gửi báo cáo'}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import {
   Bell,
   MessageCircle,
@@ -37,6 +43,17 @@ function noticeVisual(type: string): NoticeVisual {
   return NOTICE_VISUALS[type] ?? { Icon: Bell, tone: 'default' };
 }
 
+export function computeNotificationPanelTop(
+  triggerBottom: number | null | undefined,
+  minTop = 56,
+  gap = 8,
+): number | null {
+  if (typeof triggerBottom !== 'number' || !Number.isFinite(triggerBottom)) {
+    return null;
+  }
+  return Math.max(minTop, Math.round(triggerBottom + gap));
+}
+
 interface NoticePage {
   items: Notice[];
   nextCursor: string | null;
@@ -51,6 +68,7 @@ export function NotificationCenter({
   onNavigate?: (destination: NotificationDestination, notice: Notice) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [panelTop, setPanelTop] = useState<number | null>(null);
   const [items, setItems] = useState<Notice[]>([]);
   const [count, setCount] = useState(0);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -133,15 +151,36 @@ export function NotificationCenter({
       window.removeEventListener('focus', refresh);
     };
   }, [load, open]);
+  const syncPanelTop = useCallback(() => {
+    const rect = trigger.current?.getBoundingClientRect();
+    setPanelTop(computeNotificationPanelTop(rect?.bottom));
+  }, []);
+
   useEffect(() => {
     if (!open) return;
-    close.current?.focus();
+    close.current?.focus({ preventScroll: true });
     const dismiss = (event: PointerEvent) => {
       if (!area.current?.contains(event.target as Node)) setOpen(false);
     };
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    syncPanelTop();
+    const viewport = window.visualViewport;
+    window.addEventListener('resize', syncPanelTop);
+    window.addEventListener('orientationchange', syncPanelTop);
+    viewport?.addEventListener('resize', syncPanelTop);
+    viewport?.addEventListener('scroll', syncPanelTop);
+    return () => {
+      window.removeEventListener('resize', syncPanelTop);
+      window.removeEventListener('orientationchange', syncPanelTop);
+      viewport?.removeEventListener('resize', syncPanelTop);
+      viewport?.removeEventListener('scroll', syncPanelTop);
+    };
+  }, [open, syncPanelTop]);
 
   function handleSelectNotice(
     item: Notice,
@@ -165,7 +204,10 @@ export function NotificationCenter({
         }
       }}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+        if (
+          event.relatedTarget !== null &&
+          !event.currentTarget.contains(event.relatedTarget as Node)
+        )
           setOpen(false);
       }}
     >
@@ -177,6 +219,9 @@ export function NotificationCenter({
         aria-controls="notification-panel"
         onClick={() => {
           const nextOpen = !open;
+          if (nextOpen) {
+            syncPanelTop();
+          }
           setOpen(nextOpen);
           if (nextOpen) {
             void load(
@@ -198,6 +243,13 @@ export function NotificationCenter({
           id="notification-panel"
           className="notification-panel"
           aria-label="Trung tâm thông báo"
+          style={
+            panelTop !== null
+              ? ({
+                  '--notification-panel-top': `${panelTop}px`,
+                } as CSSProperties)
+              : undefined
+          }
         >
           <div className="notification-heading">
             <div>

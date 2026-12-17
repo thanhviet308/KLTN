@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BackHandler, StatusBar, View } from 'react-native';
+import { BackHandler, Pressable, StatusBar, Text, View } from 'react-native';
 import {
   SafeAreaProvider,
   useSafeAreaInsets,
@@ -28,6 +28,7 @@ function App() {
 function Root() {
   const insets = useSafeAreaInsets();
   const [booting, setBooting] = useState(true);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const [user, setUser] = useState<api.User>();
   const userId = user?.id;
   const history = React.useMemo(
@@ -85,33 +86,108 @@ function Root() {
     return () => sub.remove();
   }, [conversation]);
 
-  useEffect(() => {
-    let active = true;
+  const restoreSeqRef = React.useRef(0);
+  const runRestore = useCallback(() => {
+    const seq = ++restoreSeqRef.current;
+    setBooting(true);
+    setRestoreError(null);
     void api
       .restore()
       .then(session => {
-        if (active) setUser(session?.user);
+        if (restoreSeqRef.current !== seq) return;
+        setUser(session?.user);
+        setRestoreError(null);
       })
-      .catch(() => undefined)
+      .catch(error => {
+        if (restoreSeqRef.current !== seq) return;
+        if (
+          error instanceof api.ApiError &&
+          (error.status === 401 || error.code === 'SESSION_EXPIRED')
+        ) {
+          setUser(undefined);
+          setRestoreError(null);
+          return;
+        }
+        setRestoreError(
+          'Không thể kết nối máy chủ. Kiểm tra mạng rồi thử lại.',
+        );
+      })
       .finally(() => {
-        if (active) setBooting(false);
+        if (restoreSeqRef.current === seq) setBooting(false);
       });
-    return () => {
-      active = false;
-    };
   }, []);
+
+  const logoutFromRestoreError = useCallback(async () => {
+    restoreSeqRef.current += 1;
+    setBooting(true);
+    try {
+      await api.logout();
+    } catch {
+      /* Local token is cleared in api.logout() finally block. */
+    } finally {
+      setRestoreError(null);
+      setConversation(undefined);
+      setJumpTarget(undefined);
+      setUser(undefined);
+      setBooting(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    runRestore();
+    return () => {
+      restoreSeqRef.current += 1;
+    };
+  }, [runRestore]);
 
   return (
     <View
       style={[
         styles.app,
-        !booting && !user && styles.appLogin,
+        !booting && !user && !restoreError && styles.appLogin,
         { paddingTop: insets.top, paddingBottom: insets.bottom },
       ]}
     >
       <StatusBar barStyle="dark-content" />
       {booting ? (
         <Centered label="Đang khôi phục phiên…" />
+      ) : !user && restoreError ? (
+        <View style={[styles.centered, { paddingHorizontal: 24 }]}>
+          <View
+            style={[
+              styles.emptyCard,
+              { width: '100%', maxWidth: 360, marginTop: 0, gap: 10 },
+            ]}
+          >
+            <View style={styles.emptySymbol}>
+              <Text style={styles.emptySymbolText}>!</Text>
+            </View>
+            <Text style={styles.emptyTitle}>Mất kết nối máy chủ</Text>
+            <Text style={styles.empty}>{restoreError}</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={runRestore}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                { width: '100%', marginTop: 8 },
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.primaryButtonText}>Thử lại</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void logoutFromRestoreError()}
+              style={({ pressed }) => [
+                styles.smallSecondary,
+                { width: '100%', minHeight: 42, alignItems: 'center' },
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.smallSecondaryText}>Đăng xuất</Text>
+            </Pressable>
+          </View>
+        </View>
       ) : !user ? (
         <Login onLogin={setUser} />
       ) : (
@@ -168,6 +244,7 @@ function SignedInShell({
       >
         <Home
           active={!conversation}
+          activeConversationId={conversation?.id ?? null}
           presence={presence}
           user={user}
           openBusinessToken={openBusinessToken}

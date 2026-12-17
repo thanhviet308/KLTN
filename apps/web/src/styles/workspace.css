@@ -572,6 +572,19 @@
   color: #a2342f;
   font-size: 12px;
 }
+@media (max-width: 900px) {
+  .note-composer-scrim {
+    top: var(--app-top, 0px);
+    right: 0;
+    bottom: auto;
+    left: 0;
+    height: var(--app-h, 100dvh);
+    max-height: var(--app-h, 100dvh);
+  }
+  .note-composer {
+    max-height: calc(var(--app-h, 100dvh) - 24px);
+  }
+}
 @media (max-width: 520px) {
   .note-composer-scrim {
     align-items: end;
@@ -2109,9 +2122,11 @@
 }
 .location-preview {
   width: min(560px, calc(100vw - 24px));
-  max-height: calc(var(--app-h, 100dvh) - 24px);
+  max-height: calc(
+    var(--app-h, 100dvh) - 24px - env(safe-area-inset-bottom, 0px)
+  );
   margin: auto;
-  padding: 20px;
+  padding: 20px 20px calc(20px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid #dce7e6;

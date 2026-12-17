@@ -749,8 +749,12 @@
 /* Smart Auto-Reply Modal Dialog */
 .autoreply-dialog {
   width: min(470px, calc(100vw - 28px));
-  max-height: 88dvh;
+  max-height: min(
+    calc(var(--app-h, 100dvh) * 0.88),
+    calc(var(--app-h, 100dvh) - 24px - env(safe-area-inset-bottom, 0px))
+  );
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 0;
   border: 1px solid #dfd1c0;
   border-radius: 22px;
@@ -861,7 +865,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 12px 22px 18px;
+  padding: 12px 22px calc(18px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid #efe6da;
 }
 

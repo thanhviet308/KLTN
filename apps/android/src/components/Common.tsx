@@ -18,17 +18,11 @@ export function Centered({ label }: { label: string }) {
 export function Brand({ inverse = false }: { inverse?: boolean }) {
   return (
     <View style={styles.brand}>
-      <View style={[styles.brandIcon, inverse && styles.brandIconInverse]}>
-        <Text
-          style={[styles.brandIconText, inverse && styles.brandIconTextInverse]}
-        >
-          P
-        </Text>
-      </View>
       <Image
         source={{ uri: BRAND_LOGO_URI }}
         resizeMode="contain"
         style={styles.brandLogoImage}
+        accessibilityElementsHidden
       />
       <Text style={[styles.brandName, inverse && styles.brandNameInverse]}>
         PingPong<Text style={styles.brandPeriod}>.</Text>

@@ -12,10 +12,34 @@ export {
   type RealtimeReconnectPolicy,
 };
 
+export const REALTIME_RESUME_PROBE_MS = 5_000;
+export const REALTIME_RESUME_RECONNECT_MS = 15_000;
+
+export type RealtimeResumeAction = 'none' | 'connect' | 'probe' | 'reconnect';
+
+export function classifyRealtimeResumeAction({
+  connected,
+  hiddenDurationMs,
+  persisted = false,
+}: {
+  connected: boolean;
+  hiddenDurationMs: number;
+  persisted?: boolean;
+}): RealtimeResumeAction {
+  if (persisted) return 'reconnect';
+  if (!connected) return 'connect';
+  if (hiddenDurationMs > REALTIME_RESUME_RECONNECT_MS) return 'reconnect';
+  if (hiddenDurationMs > REALTIME_RESUME_PROBE_MS) return 'probe';
+  return 'none';
+}
+
 export interface ChatSocketHandle {
   readonly socket: Socket;
   readonly getLastErrorCode: () => string;
-  readonly reconnectNow: (forceRefresh?: boolean) => void;
+  readonly reconnectNow: (
+    forceRefresh?: boolean,
+    forceReconnect?: boolean,
+  ) => void;
   readonly subscribeError: (listener: (code: string) => void) => () => void;
   readonly release: () => void;
 }
@@ -30,7 +54,7 @@ interface HubState {
   retryTimer?: ReturnType<typeof setTimeout>;
   refreshTimer: ReturnType<typeof setInterval>;
   errorListeners: Set<(code: string) => void>;
-  connect: (forceRefresh?: boolean) => Promise<void>;
+  connect: (forceRefresh?: boolean, forceReconnect?: boolean) => Promise<void>;
   schedule: (delayMs: number, forceRefresh?: boolean) => void;
   teardown: () => void;
 }
@@ -60,9 +84,9 @@ function createHub(userId: string): HubState {
         void state.connect(forceRefresh);
       }, delayMs);
     },
-    async connect(forceRefresh = false) {
+    async connect(forceRefresh = false, forceReconnect = false) {
       if (state.refCount <= 0 || state.connecting) return;
-      if (socket.connected && !forceRefresh) return;
+      if (socket.connected && !forceRefresh && !forceReconnect) return;
       state.connecting = true;
       try {
         if (forceRefresh) await api.refresh();
@@ -74,8 +98,12 @@ function createHub(userId: string): HubState {
           accessToken !== state.currentToken;
         state.currentToken = accessToken;
         socket.auth = { accessToken };
-        if (rotated) socket.disconnect();
-        if (!socket.connected) socket.connect();
+        if (rotated || (forceReconnect && socket.connected)) {
+          socket.disconnect();
+          socket.connect();
+        } else if (!socket.connected) {
+          socket.connect();
+        }
       } catch {
         if (state.refCount > 0 && activeHub === state) {
           state.schedule(3000, false);
@@ -87,16 +115,25 @@ function createHub(userId: string): HubState {
     teardown() {
       clearInterval(state.refreshTimer);
       if (state.retryTimer) clearTimeout(state.retryTimer);
-      window.removeEventListener('focus', onResume);
+      window.removeEventListener('focus', onFocus);
       window.removeEventListener('online', onOnline);
-      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       socket.removeAllListeners();
       socket.disconnect();
       state.errorListeners.clear();
     },
   };
 
+  let hiddenAt: number | null =
+    typeof document !== 'undefined' && document.visibilityState === 'hidden'
+      ? Date.now()
+      : null;
+  let probeInFlight = false;
+
   socket.on('connect', () => {
+    probeInFlight = false;
     state.lastErrorCode = '';
     if (state.retryTimer) {
       clearTimeout(state.retryTimer);
@@ -106,6 +143,7 @@ function createHub(userId: string): HubState {
   });
 
   socket.on('disconnect', (reason) => {
+    probeInFlight = false;
     if (
       reason !== 'io client disconnect' &&
       state.refCount > 0 &&
@@ -124,29 +162,113 @@ function createHub(userId: string): HubState {
     state.schedule(policy.delayMs, policy.refreshAuth);
   });
 
-  const onOnline = () => {
-    if (state.refCount > 0 && !socket.connected) {
-      if (state.retryTimer) {
-        clearTimeout(state.retryTimer);
-        state.retryTimer = undefined;
-      }
-      void state.connect(false);
-    }
-  };
-
-  const onResume = () => {
+  const probeConnection = () => {
     if (
-      document.visibilityState === 'visible' &&
-      state.refCount > 0 &&
-      !socket.connected
+      probeInFlight ||
+      state.connecting ||
+      state.refCount <= 0 ||
+      activeHub !== state
     ) {
-      onOnline();
+      return;
+    }
+    if (!socket.connected) {
+      void state.connect(false, false);
+      return;
+    }
+    if (typeof socket.timeout !== 'function') {
+      void state.connect(false, true);
+      return;
+    }
+    probeInFlight = true;
+    socket
+      .timeout(4000)
+      .emit(
+        'presence:sync',
+        {},
+        (err: Error | null, ack?: { ok?: boolean; code?: string }) => {
+          probeInFlight = false;
+          if (state.refCount <= 0 || activeHub !== state) return;
+          if (err || ack?.ok === false) {
+            const forceRefresh =
+              typeof ack?.code === 'string' &&
+              classifyRealtimeErrorDelay(ack.code).refreshAuth;
+            void state.connect(forceRefresh, true);
+          }
+        },
+      );
+  };
+
+  const handleResume = (persisted: boolean) => {
+    if (state.refCount <= 0 || activeHub !== state) {
+      hiddenAt = null;
+      return;
+    }
+    const hiddenDurationMs =
+      hiddenAt !== null ? Math.max(0, Date.now() - hiddenAt) : 0;
+    hiddenAt = null;
+    const action = classifyRealtimeResumeAction({
+      connected: socket.connected,
+      hiddenDurationMs,
+      persisted,
+    });
+    if (action === 'none') return;
+    if (state.retryTimer) {
+      clearTimeout(state.retryTimer);
+      state.retryTimer = undefined;
+    }
+    if (action === 'connect') {
+      void state.connect(false, false);
+    } else if (action === 'reconnect') {
+      void state.connect(false, true);
+    } else if (action === 'probe') {
+      probeConnection();
     }
   };
 
-  window.addEventListener('focus', onResume);
+  const onPageHide = () => {
+    if (hiddenAt === null) hiddenAt = Date.now();
+  };
+
+  const onVisibilityChange = () => {
+    if (document.visibilityState === 'hidden') {
+      if (hiddenAt === null) hiddenAt = Date.now();
+      return;
+    }
+    if (document.visibilityState === 'visible') {
+      handleResume(false);
+    }
+  };
+
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted || document.visibilityState === 'visible') {
+      handleResume(Boolean(event.persisted));
+    }
+  };
+
+  const onFocus = () => {
+    if (document.visibilityState === 'visible') {
+      handleResume(false);
+    }
+  };
+
+  const onOnline = () => {
+    if (state.refCount <= 0 || activeHub !== state) return;
+    if (state.retryTimer) {
+      clearTimeout(state.retryTimer);
+      state.retryTimer = undefined;
+    }
+    if (!socket.connected) {
+      void state.connect(false, false);
+    } else {
+      probeConnection();
+    }
+  };
+
+  window.addEventListener('focus', onFocus);
   window.addEventListener('online', onOnline);
-  document.addEventListener('visibilitychange', onResume);
+  window.addEventListener('pageshow', onPageShow);
+  window.addEventListener('pagehide', onPageHide);
+  document.addEventListener('visibilitychange', onVisibilityChange);
 
   state.refreshTimer = setInterval(() => {
     if (state.refCount <= 0 || activeHub !== state) return;
@@ -174,7 +296,7 @@ function createHub(userId: string): HubState {
 }
 
 export function acquireChatSocket(userId: string): ChatSocketHandle {
-  if (activeHub && activeHub.userId !== userId) {
+  if (activeHub && activeHub.userId.toLowerCase() !== userId.toLowerCase()) {
     activeHub.teardown();
     activeHub = undefined;
   }
@@ -190,12 +312,12 @@ export function acquireChatSocket(userId: string): ChatSocketHandle {
   return {
     socket: hub.socket,
     getLastErrorCode: () => hub.lastErrorCode,
-    reconnectNow: (forceRefresh = false) => {
+    reconnectNow: (forceRefresh = false, forceReconnect = false) => {
       if (hub.retryTimer) {
         clearTimeout(hub.retryTimer);
         hub.retryTimer = undefined;
       }
-      void hub.connect(forceRefresh);
+      void hub.connect(forceRefresh, forceReconnect);
     },
     subscribeError: (listener) => {
       hub.errorListeners.add(listener);

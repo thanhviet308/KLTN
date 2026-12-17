@@ -1,5 +1,6 @@
 import React, {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -13,6 +14,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import * as api from '../../api';
 import { acquireChatSocket } from '../../realtime';
 import {
@@ -41,12 +43,31 @@ import {
 } from './GameStages';
 import { gameStyles as s } from './gameStyles';
 
+const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+
+export function canDeclineGameInvite(
+  game: Pick<CaroSession, 'xUserId' | 'oUserId'>,
+  userId: string,
+  isGroupGame: boolean,
+  memberRole: 'owner' | 'admin' | 'member' = 'member',
+): boolean {
+  if (isGroupGame) {
+    return (
+      game.xUserId === userId ||
+      memberRole === 'owner' ||
+      memberRole === 'admin'
+    );
+  }
+  return game.oUserId === userId || game.xUserId === userId;
+}
+
 export function GameModal({
   visible,
   conversationId,
   userId,
   names,
   isGroup = false,
+  memberRole = 'member',
   onClose,
   onExpired,
   onGameChange,
@@ -56,10 +77,12 @@ export function GameModal({
   userId: string;
   names: (id: string) => string;
   isGroup?: boolean;
+  memberRole?: 'owner' | 'admin' | 'member';
   onClose: () => void;
   onExpired: () => void;
   onGameChange?: (game: CaroSession | null) => void;
 }) {
+  const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
   const [game, setGame] = useState<CaroSession | null>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -401,8 +424,10 @@ export function GameModal({
 
   return (
     <Modal animationType="slide" onRequestClose={onClose} visible={visible}>
-      <View style={s.modalPage}>
-        <View style={s.header}>
+      <View
+        style={[s.modalPage, { paddingBottom: Math.max(insets.bottom, 12) }]}
+      >
+        <View style={[s.header, { paddingTop: Math.max(insets.top, 12) }]}>
           <View style={s.headerLeft}>
             {!showCatalog && isFinished && (
               <Pressable
@@ -430,7 +455,13 @@ export function GameModal({
           </Pressable>
         </View>
 
-        <ScrollView contentContainerStyle={s.bodyContent} style={s.bodyScroll}>
+        <ScrollView
+          contentContainerStyle={[
+            s.bodyContent,
+            { paddingBottom: Math.max(insets.bottom, 12) + 16 },
+          ]}
+          style={s.bodyScroll}
+        >
           {!!error && (
             <View style={s.errorBox}>
               <Text style={s.errorText}>{error}</Text>
@@ -608,17 +639,28 @@ export function GameModal({
                       : game.oUserId === userId
                   ) ? (
                     <View style={s.actionRow}>
-                      <Pressable
-                        disabled={busy}
-                        onPress={() => void action(`/games/${game.id}/decline`)}
-                        style={[
-                          s.secondaryBtn,
-                          s.actionFlex,
-                          busy && s.disabledBtn,
-                        ]}
-                      >
-                        <Text style={s.secondaryBtnText}>Từ chối</Text>
-                      </Pressable>
+                      {canDeclineGameInvite(
+                        game,
+                        userId,
+                        Boolean(info?.groupOnly),
+                        memberRole,
+                      ) && (
+                        <Pressable
+                          disabled={busy}
+                          onPress={() =>
+                            void action(`/games/${game.id}/decline`)
+                          }
+                          style={[
+                            s.secondaryBtn,
+                            s.actionFlex,
+                            busy && s.disabledBtn,
+                          ]}
+                        >
+                          <Text style={s.secondaryBtnText}>
+                            {info?.groupOnly ? 'Hủy lời mời' : 'Từ chối'}
+                          </Text>
+                        </Pressable>
+                      )}
                       <Pressable
                         disabled={busy}
                         onPress={() => void action(`/games/${game.id}/accept`)}
@@ -633,7 +675,12 @@ export function GameModal({
                         </Text>
                       </Pressable>
                     </View>
-                  ) : (
+                  ) : canDeclineGameInvite(
+                      game,
+                      userId,
+                      Boolean(info?.groupOnly),
+                      memberRole,
+                    ) ? (
                     <Pressable
                       disabled={busy}
                       onPress={() => void action(`/games/${game.id}/decline`)}
@@ -647,7 +694,7 @@ export function GameModal({
                         Hủy lời mời / Đổi trò chơi
                       </Text>
                     </Pressable>
-                  )}
+                  ) : null}
                 </View>
               )}
 
@@ -848,6 +895,7 @@ export function GameModal({
                     )}
 
                   {game.status === 'active' &&
+                    (game.xUserId === userId || game.oUserId === userId) &&
                     (!confirmForfeit ? (
                       <Pressable
                         disabled={busy}

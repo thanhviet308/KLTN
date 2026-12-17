@@ -1,8 +1,15 @@
 .pp-billing {
   width: min(500px, 94vw);
-  max-height: 90dvh;
+  max-height: min(
+    calc(var(--app-h, 100dvh) * 0.9),
+    calc(var(--app-h, 100dvh) - 24px - env(safe-area-inset-bottom, 0px))
+  );
   overflow: auto;
+  overscroll-behavior: contain;
   padding: clamp(16px, 4vw, 26px);
+  padding-bottom: calc(
+    clamp(16px, 4vw, 26px) + env(safe-area-inset-bottom, 0px)
+  );
   margin: auto;
   background: #fffdf9;
   border: 1px solid #e8dbce;
@@ -127,10 +134,17 @@
 }
 .pp-invoice {
   width: min(95vw, 790px);
-  max-height: 92dvh;
+  max-height: min(
+    calc(var(--app-h, 100dvh) * 0.92),
+    calc(var(--app-h, 100dvh) - 24px - env(safe-area-inset-bottom, 0px))
+  );
   overflow: auto;
+  overscroll-behavior: contain;
   margin: auto;
   padding: clamp(14px, 3vw, 24px);
+  padding-bottom: calc(
+    clamp(14px, 3vw, 24px) + env(safe-area-inset-bottom, 0px)
+  );
   border: none;
   border-radius: 18px;
   background: #f5f2ed;

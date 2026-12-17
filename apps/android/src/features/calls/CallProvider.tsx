@@ -21,9 +21,12 @@ import { AudioRoute } from './audio-route';
 import {
   applyCall,
   canJoin,
-  hangupAction,
+  findParticipant,
   isInvited,
   isOpen,
+  normalizeId,
+  resolveHangupAction,
+  sameId,
   type Call,
   type CallType,
 } from './call-model';
@@ -93,18 +96,32 @@ export function CallProvider({
   const [connection, setConnection] =
     useState<CallConnectionState>('disconnected');
   const [busy, setBusy] = useState(false);
+  const [ending, setEnding] = useState(false);
   const [error, setError] = useState('');
   const [title, setTitle] = useState('Cuộc gọi');
   const current = useRef<Call | undefined>(undefined);
   const media = useRef<WebRtcRoom | undefined>(undefined);
   const mediaSocketRelease = useRef<(() => void) | undefined>(undefined);
   const operation = useRef<symbol | undefined>(undefined);
-  const ending = useRef(false);
+  const endingRef = useRef(false);
+  const hangupRequestedForCallId = useRef<string | null>(null);
+  const cancelPendingStart = useRef(false);
   const alive = useRef(true);
   const generation = useRef(0);
   const closed = useRef(new Set<string>());
   const cleanup = useRef(Promise.resolve());
   const titleConversationRef = useRef<string | undefined>(undefined);
+  const titleRef = useRef(title);
+  titleRef.current = title;
+
+  const markClosed = useCallback((callId: string) => {
+    const key = normalizeId(callId);
+    closed.current.add(key);
+    if (closed.current.size > 100) {
+      const oldest = closed.current.values().next().value;
+      if (oldest) closed.current.delete(oldest);
+    }
+  }, []);
 
   const prepareAudio = useCallback(async () => {
     await Promise.allSettled([Sound.stopRecorder(), Sound.stopPlayer()]);
@@ -132,6 +149,7 @@ export function CallProvider({
           await old?.disconnect();
         } finally {
           releaseSocket?.();
+          await AudioRoute.stopCallService?.().catch(() => {});
           await AudioRoute.stop();
         }
       })
@@ -142,25 +160,30 @@ export function CallProvider({
   const receive = useCallback(
     (next: Call) => {
       if (!alive.current) return;
-      if (closed.current.has(next.id) && isOpen(next)) return;
+      const nextIdKey = normalizeId(next.id);
+      if (
+        (closed.current.has(nextIdKey) ||
+          hangupRequestedForCallId.current === nextIdKey) &&
+        isOpen(next)
+      ) {
+        return;
+      }
       const previous = current.current;
-      const myStatus = next.participants.find(
-        peer => peer.userId === user.id,
-      )?.status;
-      const leftCall = myStatus === 'left' || myStatus === 'rejected';
+      const myStatus = findParticipant(next, user.id)?.status;
+      const leftCall =
+        myStatus === 'left' ||
+        myStatus === 'rejected' ||
+        myStatus === 'cancelled' ||
+        myStatus === 'missed';
       if (!isOpen(next) || leftCall) {
         if (
-          previous?.id === next.id &&
+          sameId(previous?.id, next.id) &&
           applyCall(previous, next) === previous &&
           previous !== next
         )
           return;
-        closed.current.add(next.id);
-        if (closed.current.size > 100) {
-          const oldest = closed.current.values().next().value;
-          if (oldest) closed.current.delete(oldest);
-        }
-        if (previous?.id !== next.id) return;
+        markClosed(next.id);
+        if (!sameId(previous?.id, next.id)) return;
         if (leftCall && isOpen(next)) {
           current.current = undefined;
           setCall(undefined);
@@ -181,7 +204,7 @@ export function CallProvider({
         void closeMedia();
       }
     },
-    [closeMedia, user.id],
+    [closeMedia, markClosed, user.id],
   );
 
   const connectMedia = useCallback(
@@ -192,10 +215,14 @@ export function CallProvider({
     ) => {
       await closeMedia(false);
       const attempt = generation.current;
+      const nextIdKey = normalizeId(next.id);
       const valid = () =>
         alive.current &&
         generation.current === attempt &&
-        current.current?.id === next.id &&
+        !closed.current.has(nextIdKey) &&
+        hangupRequestedForCallId.current !== nextIdKey &&
+        sameId(current.current?.id, next.id) &&
+        !!current.current &&
         canJoin(current.current, user.id);
       if (!valid()) return;
       // Prepare audio while fetching ICE config (or reuse bundled config).
@@ -226,6 +253,7 @@ export function CallProvider({
           setError(
             'Đã ngắt kết nối âm thanh/video. Bạn có thể kết nối lại hoặc kết thúc cuộc gọi.',
           );
+          void AudioRoute.stopCallService?.().catch(() => {});
           void AudioRoute.stop();
         }
       });
@@ -246,14 +274,13 @@ export function CallProvider({
         }
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-          const mediaTasks: Promise<unknown>[] = [
-            activeRoom.setMicrophoneEnabled(true),
-          ];
-          if (next.type === 'video') {
-            mediaTasks.push(activeRoom.setCameraEnabled(true));
-          }
           await Promise.race([
-            Promise.all(mediaTasks),
+            (async () => {
+              await activeRoom.setMicrophoneEnabled(true);
+              if (next.type === 'video' && valid()) {
+                await activeRoom.setCameraEnabled(true);
+              }
+            })(),
             new Promise<never>((_, reject) => {
               timer = setTimeout(() => {
                 reject(
@@ -275,6 +302,15 @@ export function CallProvider({
           throw new Error(
             'Kết nối âm thanh/video đã bị ngắt. Hãy thử kết nối lại.',
           );
+        await AudioRoute.startCallService?.(
+          titleRef.current || 'Cuộc gọi',
+          next.type === 'video',
+        )?.catch(() => {});
+        if (!valid()) {
+          await activeRoom.disconnect();
+          await AudioRoute.stopCallService?.().catch(() => {});
+          return;
+        }
         setRoom(activeRoom);
         setConnection(activeRoom.state);
       } catch (failure) {
@@ -318,40 +354,61 @@ export function CallProvider({
       titleConversationRef.current = conversation.id;
       setTitle(knownTitle);
       void run(async () => {
+        cancelPendingStart.current = false;
         await permissions(type);
-        if (!alive.current || (current.current && isOpen(current.current)))
+        if (
+          !alive.current ||
+          cancelPendingStart.current ||
+          (current.current && isOpen(current.current))
+        )
           return;
         const audioPrep = prepareAudio();
         const result = await api.authenticated<CallResponse>(
           `/conversations/${conversation.id}/calls`,
           { type, clientRequestId: clientMessageId() },
         );
+        const createdKey = normalizeId(result.call.id);
         if (
           !alive.current ||
+          cancelPendingStart.current ||
+          closed.current.has(createdKey) ||
+          hangupRequestedForCallId.current === createdKey ||
           (current.current &&
             isOpen(current.current) &&
-            current.current.id !== result.call.id)
+            !sameId(current.current.id, result.call.id))
         ) {
           void audioPrep.catch(() => {});
-          await api.authenticated(`/calls/${result.call.id}/end`, {});
+          markClosed(result.call.id);
+          await api
+            .authenticated(`/calls/${result.call.id}/end`, {})
+            .catch(() => {});
           return;
         }
         receive(result.call);
         await connectMedia(result.call, result.media, audioPrep);
       });
     },
-    [connectMedia, prepareAudio, receive, run],
+    [connectMedia, markClosed, prepareAudio, receive, run],
   );
 
   const join = () =>
     run(async () => {
       const next = current.current;
       if (!next || !isOpen(next)) return;
+      const targetKey = normalizeId(next.id);
+      if (
+        closed.current.has(targetKey) ||
+        hangupRequestedForCallId.current === targetKey
+      )
+        return;
       // Ask before accepting, so denied permissions do not accept the remote call.
       await permissions(next.type);
       if (
         !alive.current ||
-        current.current?.id !== next.id ||
+        closed.current.has(targetKey) ||
+        hangupRequestedForCallId.current === targetKey ||
+        !sameId(current.current?.id, next.id) ||
+        !current.current ||
         !isOpen(current.current)
       )
         return;
@@ -359,13 +416,19 @@ export function CallProvider({
       const result = isInvited(current.current, user.id)
         ? await api.authenticated<CallResponse>(`/calls/${next.id}/accept`, {})
         : await api.authenticated<CallResponse>(`/calls/${next.id}`);
-      if (!alive.current) {
+      if (
+        !alive.current ||
+        closed.current.has(targetKey) ||
+        hangupRequestedForCallId.current === targetKey
+      ) {
         void audioPrep.catch(() => {});
         if (canJoin(result.call, user.id)) {
-          await api.authenticated(
-            `/calls/${next.id}/${hangupAction(result.call, user.id)}`,
-            {},
-          );
+          const exitAction = resolveHangupAction(result.call, user.id);
+          if (exitAction) {
+            await api
+              .authenticated(`/calls/${next.id}/${exitAction}`, {})
+              .catch(() => {});
+          }
         }
         return;
       }
@@ -375,26 +438,98 @@ export function CallProvider({
     });
 
   const hangup = async () => {
-    if (ending.current || (operation.current && !media.current)) return;
-    ending.current = true;
+    if (endingRef.current) return;
+    const next = current.current;
+    if (!next) {
+      cancelPendingStart.current = true;
+      operation.current = undefined;
+      if (alive.current) {
+        setBusy(false);
+        setError('');
+      }
+      void closeMedia();
+      return;
+    }
+    const targetIdKey = normalizeId(next.id);
+    endingRef.current = true;
+    hangupRequestedForCallId.current = targetIdKey;
+    markClosed(next.id);
+    if (alive.current) setEnding(true);
     try {
       await run(async () => {
-        const next = current.current;
-        if (!next) return;
-        // Release hardware immediately; retain server state if the request fails.
+        // Release hardware immediately; never block hang-up on in-flight setup.
         void closeMedia();
-        const result = await api.authenticated<CallResponse>(
-          `/calls/${next.id}/${hangupAction(next, user.id)}`,
-          {},
-        );
-        receive(result.call);
-        if (alive.current && current.current?.id === next.id) {
-          current.current = undefined;
-          setCall(undefined);
+        const action = resolveHangupAction(next, user.id);
+        if (!action) {
+          if (alive.current && sameId(current.current?.id, next.id)) {
+            current.current = undefined;
+            setCall(undefined);
+          }
+          return;
+        }
+        try {
+          const result = await api.authenticated<CallResponse>(
+            `/calls/${next.id}/${action}`,
+            {},
+          );
+          markClosed(result.call.id);
+          if (alive.current && sameId(current.current?.id, next.id)) {
+            current.current = undefined;
+            setCall(undefined);
+          }
+        } catch (failure) {
+          if (
+            failure instanceof api.ApiError &&
+            (failure.status === 409 ||
+              failure.status === 403 ||
+              failure.status === 404)
+          ) {
+            // Best-effort re-sync handles stale state transitions (e.g. ringing -> active).
+            if (failure.status === 409 || failure.status === 403) {
+              try {
+                const latest = await api.authenticated<CallResponse>(
+                  `/calls/${next.id}`,
+                );
+                const fallbackAction = resolveHangupAction(
+                  latest.call,
+                  user.id,
+                );
+                if (fallbackAction && fallbackAction !== action) {
+                  await api
+                    .authenticated<CallResponse>(
+                      `/calls/${next.id}/${fallbackAction}`,
+                      {},
+                    )
+                    .catch(() => {});
+                }
+              } catch {
+                // Best-effort only; never trap the user in a dead modal.
+              }
+            }
+            markClosed(next.id);
+            void closeMedia();
+            if (alive.current && sameId(current.current?.id, next.id)) {
+              current.current = undefined;
+              setCall(undefined);
+            }
+            return;
+          }
+          if (failure instanceof api.ApiError && failure.status === 401) {
+            if (alive.current && sameId(current.current?.id, next.id)) {
+              current.current = undefined;
+              setCall(undefined);
+            }
+            throw failure;
+          }
+          throw failure;
         }
       }, true);
     } finally {
-      ending.current = false;
+      if (hangupRequestedForCallId.current === targetIdKey) {
+        hangupRequestedForCallId.current = null;
+      }
+      endingRef.current = false;
+      if (alive.current) setEnding(false);
     }
   };
 
@@ -412,18 +547,32 @@ export function CallProvider({
         }
         const snapshot = current.current;
         if (snapshot && isOpen(snapshot)) {
+          const snapshotKey = normalizeId(snapshot.id);
+          if (
+            hangupRequestedForCallId.current === snapshotKey ||
+            closed.current.has(snapshotKey)
+          ) {
+            return;
+          }
           const response = await api.authenticated<CallResponse>(
             `/calls/${snapshot.id}`,
           );
-          if (!disposed && current.current?.id === snapshot.id)
+          if (!disposed && sameId(current.current?.id, snapshot.id))
             receive(response.call);
         } else {
           const page =
             await api.authenticated<api.Page<Call>>('/calls?limit=50');
           if (disposed || (current.current && isOpen(current.current))) return;
-          const pending = page.items.find(
-            item => isInvited(item, user.id) || canJoin(item, user.id),
-          );
+          const pending = page.items.find(item => {
+            const key = normalizeId(item.id);
+            if (
+              closed.current.has(key) ||
+              hangupRequestedForCallId.current === key
+            ) {
+              return false;
+            }
+            return isInvited(item, user.id) || canJoin(item, user.id);
+          });
           if (pending) receive(pending);
         }
       } catch (failure) {
@@ -468,9 +617,12 @@ export function CallProvider({
       socket.release();
       const next = current.current;
       if (next && canJoin(next, user.id)) {
-        void api
-          .authenticated(`/calls/${next.id}/${hangupAction(next, user.id)}`, {})
-          .catch(() => {});
+        const action = resolveHangupAction(next, user.id);
+        if (action) {
+          void api
+            .authenticated(`/calls/${next.id}/${action}`, {})
+            .catch(() => {});
+        }
       }
       void closeMedia(false);
     };
@@ -482,7 +634,7 @@ export function CallProvider({
       titleConversationRef.current = undefined;
       return;
     }
-    if (titleConversationRef.current === conversationId) return;
+    if (sameId(titleConversationRef.current, conversationId)) return;
     let disposed = false;
     setTitle('Cuộc gọi');
     async function loadTitle() {
@@ -496,7 +648,7 @@ export function CallProvider({
           `/conversations/${conversationId}/members?limit=2`,
         );
         name =
-          members.items.find(member => member.user.id !== user.id)?.user
+          members.items.find(member => !sameId(member.user.id, user.id))?.user
             .displayName ?? 'Cuộc gọi';
       }
       if (!disposed) {
@@ -509,6 +661,14 @@ export function CallProvider({
       disposed = true;
     };
   }, [conversationId, user.id]);
+
+  useEffect(() => {
+    if (!room || !call || !isOpen(call)) return;
+    void AudioRoute.startCallService?.(
+      title || 'Cuộc gọi',
+      call.type === 'video',
+    )?.catch(() => {});
+  }, [call, room, title]);
 
   const incoming = !!call && isInvited(call, user.id);
   const ringDeadline =
@@ -526,15 +686,29 @@ export function CallProvider({
   }, [ringDeadline, call?.id]);
 
   const dismiss = () => {
-    if (
-      call &&
-      isOpen(call) &&
-      (canJoin(call, user.id) || isInvited(call, user.id))
-    )
+    const activeCall = current.current;
+    if (!activeCall) {
+      cancelPendingStart.current = true;
+      operation.current = undefined;
+      setBusy(false);
+      setError('');
+      void closeMedia();
       return;
+    }
+    const hangupAttempted = closed.current.has(normalizeId(activeCall.id));
+    if (
+      isOpen(activeCall) &&
+      !error &&
+      !hangupAttempted &&
+      (canJoin(activeCall, user.id) || isInvited(activeCall, user.id))
+    ) {
+      return;
+    }
+    markClosed(activeCall.id);
     current.current = undefined;
     setCall(undefined);
     setError('');
+    void closeMedia();
   };
 
   return (
@@ -548,7 +722,8 @@ export function CallProvider({
         title={title}
         incoming={incoming}
         busy={busy}
-        canHangupWhileBusy={connection !== 'disconnected' && !ending.current}
+        ending={ending}
+        canHangupWhileBusy={!ending}
         connection={connection}
         error={error}
         onJoin={() => {

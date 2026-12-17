@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Plus, Sparkles } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Download, Plus, Share2, Sparkles, X } from 'lucide-react';
 import { UiIcon } from '../../components/UiIcon';
+import { isCoarseTouchDevice } from './touch-message-gestures';
 
 const LocationMap = lazy(() =>
   import('./LocationMap').then((m) => ({ default: m.LocationMap })),
@@ -31,6 +33,133 @@ export interface MediaDraft {
   file?: File;
   durationSeconds?: number;
   location?: { latitude: number; longitude: number };
+}
+
+/**
+ * Triggers a browser download via a DOM-attached anchor because detached
+ * anchor.click() is ignored in several iOS Safari and mobile WebView builds.
+ */
+export function triggerAnchorDownload(url: string, fileName: string) {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.rel = 'noopener noreferrer';
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  window.setTimeout(() => {
+    anchor.remove();
+  }, 150);
+}
+
+function canNativeShareFile(file: File): boolean {
+  if (
+    typeof navigator === 'undefined' ||
+    typeof navigator.share !== 'function' ||
+    typeof navigator.canShare !== 'function'
+  ) {
+    return false;
+  }
+  try {
+    return navigator.canShare({ files: [file] });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Saves or shares a downloaded chat attachment. On touch browsers that support
+ * Web Share with files (iOS Safari, Android Chrome), opens the native share/save
+ * sheet and falls back cleanly to an attached <a download> click.
+ */
+export async function saveChatAttachment({
+  blob,
+  url,
+  fileName,
+  preferShare = false,
+}: {
+  blob?: Blob;
+  url: string;
+  fileName: string;
+  preferShare?: boolean;
+}): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const shouldTryShare = preferShare || isCoarseTouchDevice();
+  if (shouldTryShare && blob && typeof File !== 'undefined') {
+    const shareFile = new File([blob], fileName, {
+      type: blob.type || 'application/octet-stream',
+    });
+    if (canNativeShareFile(shareFile)) {
+      try {
+        await navigator.share({
+          files: [shareFile],
+          title: fileName,
+        });
+        return 'shared';
+      } catch (cause) {
+        if (cause instanceof DOMException && cause.name === 'AbortError') {
+          return 'cancelled';
+        }
+        /* Fall back to DOM-attached anchor download below. */
+      }
+    }
+  }
+  triggerAnchorDownload(url, fileName);
+  return 'downloaded';
+}
+
+const VOICE_MIME_CANDIDATES = [
+  'audio/webm;codecs=opus',
+  'audio/webm',
+  'audio/mp4;codecs=mp4a.40.2',
+  'audio/mp4',
+  'audio/aac',
+  'audio/ogg;codecs=opus',
+] as const;
+
+function selectVoiceRecorderMimeType(): string | undefined {
+  if (
+    typeof MediaRecorder === 'undefined' ||
+    typeof MediaRecorder.isTypeSupported !== 'function'
+  ) {
+    return undefined;
+  }
+  return VOICE_MIME_CANDIDATES.find((candidate) => {
+    try {
+      return MediaRecorder.isTypeSupported(candidate);
+    } catch {
+      return false;
+    }
+  });
+}
+
+function voiceFileExtension(mime: string): string {
+  const normalized = mime.toLowerCase();
+  if (normalized.startsWith('audio/mp4')) return 'm4a';
+  if (normalized.startsWith('audio/aac')) return 'aac';
+  if (normalized.startsWith('audio/ogg')) return 'ogg';
+  return 'webm';
+}
+
+function stopMediaRecorder(target: MediaRecorder | undefined) {
+  if (!target) return;
+  if (target.state === 'recording' || target.state === 'paused') {
+    try {
+      target.stop();
+    } catch {
+      /* Recorder may have already transitioned to inactive. */
+    }
+  }
+}
+
+function stopMediaStream(target: MediaStream | undefined) {
+  if (!target) return;
+  target.getTracks().forEach((track) => {
+    try {
+      track.stop();
+    } catch {
+      /* Ignore tracks that are already stopped. */
+    }
+  });
 }
 
 export function MediaTools({
@@ -92,10 +221,32 @@ export function MediaTools({
   const stream = useRef<MediaStream | undefined>(undefined);
   const alive = useRef(true);
   const generation = useRef(0);
+  const recordingTokenRef = useRef(0);
+  const recordingCancelledRef = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const locationWatchdog = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
+  function stopRecording() {
+    if (recorder.current) {
+      stopMediaRecorder(recorder.current);
+      return;
+    }
+    if (starting) cancelRecording();
+  }
+  function cancelRecording() {
+    recordingCancelledRef.current = true;
+    recordingTokenRef.current++;
+    clearTimeout(timer.current);
+    const activeRecorder = recorder.current;
+    recorder.current = undefined;
+    stopMediaRecorder(activeRecorder);
+    stopMediaStream(stream.current);
+    stream.current = undefined;
+    setRecording(false);
+    setStarting(false);
+    setBusy(false);
+  }
   useEffect(() => {
     if (!recording) return;
     const startedAt = Date.now();
@@ -110,20 +261,31 @@ export function MediaTools({
     return () => {
       alive.current = false;
       generation.current++;
+      recordingCancelledRef.current = true;
+      recordingTokenRef.current++;
       clearTimeout(timer.current);
       clearTimeout(locationWatchdog.current);
-      if (recorder.current?.state === 'recording') recorder.current.stop();
-      stream.current?.getTracks().forEach((track) => track.stop());
+      const activeRecorder = recorder.current;
+      recorder.current = undefined;
+      stopMediaRecorder(activeRecorder);
+      stopMediaStream(stream.current);
+      stream.current = undefined;
     };
   }, []);
   useEffect(() => {
     if (!disabled) return;
     generation.current++;
+    recordingCancelledRef.current = true;
+    recordingTokenRef.current++;
     clearTimeout(timer.current);
     clearTimeout(locationWatchdog.current);
-    if (recorder.current?.state === 'recording') recorder.current.stop();
-    stream.current?.getTracks().forEach((track) => track.stop());
+    const activeRecorder = recorder.current;
+    recorder.current = undefined;
+    stopMediaRecorder(activeRecorder);
+    stopMediaStream(stream.current);
+    stream.current = undefined;
     setRecording(false);
+    setStarting(false);
     setBusy(false);
     setLocation(undefined);
     setManualLocation(false);
@@ -166,6 +328,7 @@ export function MediaTools({
     }
   };
   async function record() {
+    if (disabled || starting || recording) return;
     if (
       !navigator.mediaDevices?.getUserMedia ||
       typeof MediaRecorder === 'undefined'
@@ -175,23 +338,25 @@ export function MediaTools({
       );
       return;
     }
+    const token = ++recordingTokenRef.current;
+    recordingCancelledRef.current = false;
     setBusy(true);
-    const version = generation.current;
     setStarting(true);
     try {
       const media = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!alive.current || version !== generation.current) {
-        media.getTracks().forEach((track) => track.stop());
+      if (
+        !alive.current ||
+        recordingCancelledRef.current ||
+        token !== recordingTokenRef.current
+      ) {
+        stopMediaStream(media);
         return;
       }
       stream.current = media;
-      const mime = [
-        'audio/webm;codecs=opus',
-        'audio/ogg;codecs=opus',
-        'audio/mp4',
-      ].find((value) => MediaRecorder.isTypeSupported(value));
-      if (!mime) throw new Error('Unsupported recorder');
-      const next = new MediaRecorder(media, { mimeType: mime });
+      const mime = selectVoiceRecorderMimeType();
+      const next = mime
+        ? new MediaRecorder(media, { mimeType: mime })
+        : new MediaRecorder(media);
       const chunks: Blob[] = [];
       let size = 0;
       let startedAt = 0;
@@ -199,13 +364,18 @@ export function MediaTools({
         startedAt = Date.now();
       };
       next.ondataavailable = (event) => {
-        chunks.push(event.data);
-        size += event.data.size;
-        if (size > 10 * 1024 * 1024 && next.state === 'recording') next.stop();
+        if (event.data && event.data.size > 0) {
+          chunks.push(event.data);
+          size += event.data.size;
+        }
+        if (size > 10 * 1024 * 1024) stopMediaRecorder(next);
       };
       next.onerror = () => {
-        generation.current++;
-        media.getTracks().forEach((track) => track.stop());
+        recordingCancelledRef.current = true;
+        recordingTokenRef.current++;
+        stopMediaStream(media);
+        if (stream.current === media) stream.current = undefined;
+        if (recorder.current === next) recorder.current = undefined;
         clearTimeout(timer.current);
         if (alive.current) {
           setRecording(false);
@@ -214,42 +384,68 @@ export function MediaTools({
       };
       next.onstop = () => {
         clearTimeout(timer.current);
-        media.getTracks().forEach((track) => track.stop());
-        if (!alive.current || version !== generation.current) return;
+        stopMediaStream(media);
+        if (stream.current === media) stream.current = undefined;
+        if (recorder.current === next) recorder.current = undefined;
+        if (
+          !alive.current ||
+          recordingCancelledRef.current ||
+          token !== recordingTokenRef.current
+        ) {
+          return;
+        }
         setRecording(false);
+        if (chunks.length === 0 || size === 0) {
+          onError('Bản ghi âm quá ngắn. Hãy thử lại.');
+          return;
+        }
         const durationSeconds = startedAt
           ? Math.min(
               60,
               Math.max(1, Math.round((Date.now() - startedAt) / 1000)),
             )
           : undefined;
-        const extension = mime.startsWith('audio/mp4')
-          ? 'm4a'
-          : mime.startsWith('audio/ogg')
-            ? 'ogg'
-            : 'webm';
+        const resolvedMime =
+          next.mimeType || mime || chunks[0]?.type || 'audio/webm';
+        const extension = voiceFileExtension(resolvedMime);
         void send({
           type: 'voice',
           durationSeconds,
           file: new File(chunks, `voice-${Date.now()}.${extension}`, {
-            type: mime,
+            type: resolvedMime,
           }),
         });
       };
+      if (
+        !alive.current ||
+        recordingCancelledRef.current ||
+        token !== recordingTokenRef.current
+      ) {
+        stopMediaStream(media);
+        if (stream.current === media) stream.current = undefined;
+        return;
+      }
       recorder.current = next;
       startedAt = Date.now();
       next.start(1000);
       setSeconds(0);
       setRecording(true);
       timer.current = setTimeout(() => {
-        if (next.state === 'recording') next.stop();
+        stopMediaRecorder(next);
       }, 60000);
     } catch {
-      stream.current?.getTracks().forEach((track) => track.stop());
-      if (alive.current)
+      stopMediaStream(stream.current);
+      stream.current = undefined;
+      recorder.current = undefined;
+      if (
+        alive.current &&
+        !recordingCancelledRef.current &&
+        token === recordingTokenRef.current
+      ) {
         onError('Không thể ghi âm. Kiểm tra quyền truy cập micro.');
+      }
     } finally {
-      if (alive.current) {
+      if (alive.current && token === recordingTokenRef.current) {
         setBusy(false);
         setStarting(false);
       }
@@ -501,7 +697,7 @@ export function MediaTools({
             type="button"
             aria-label="Dừng và gửi bản ghi âm"
             title="Dừng và gửi bản ghi âm"
-            onClick={() => recorder.current?.stop()}
+            onClick={stopRecording}
           >
             <UiIcon name="stop" />
             <span>Dừng và gửi</span>
@@ -511,13 +707,7 @@ export function MediaTools({
             type="button"
             aria-label="Hủy ghi âm"
             title="Hủy ghi âm"
-            onClick={() => {
-              generation.current++;
-              recorder.current?.stop();
-              clearTimeout(timer.current);
-              stream.current?.getTracks().forEach((track) => track.stop());
-              setRecording(false);
-            }}
+            onClick={cancelRecording}
           >
             <UiIcon name="close" />
             <span>Hủy</span>
@@ -541,11 +731,14 @@ export function MediaTools({
       ) : (
         <button
           type="button"
-          disabled={disabled || busy}
-          onClick={() => void record()}
+          disabled={disabled || (busy && !starting)}
+          onClick={() => {
+            if (starting) cancelRecording();
+            else void record();
+          }}
           className="record-button"
-          aria-label="Ghi âm"
-          title="Ghi âm"
+          aria-label={starting ? 'Hủy yêu cầu truy cập micro' : 'Ghi âm'}
+          title={starting ? 'Hủy yêu cầu truy cập micro' : 'Ghi âm'}
         >
           <UiIcon name="microphone" />
         </button>
@@ -745,40 +938,81 @@ function VoicePlayer({
     }
     refreshDuration(element);
   }
+
+  function assignVoiceSource(element: HTMLAudioElement, source: string) {
+    if (element.getAttribute('src') !== source) {
+      durationRequest.current?.abort();
+      durationRequest.current = null;
+      decodedSrc.current = '';
+      decodedDuration.current = 0;
+      decodeFinished.current = false;
+      setDuration(storedDurationRef.current);
+      element.src = source;
+      if (pendingSeek.current !== null) {
+        element.currentTime = pendingSeek.current;
+        setCurrent(pendingSeek.current);
+        pendingSeek.current = null;
+      } else {
+        setCurrent(0);
+      }
+    } else if (pendingSeek.current !== null) {
+      element.currentTime = pendingSeek.current;
+      pendingSeek.current = null;
+    }
+    ensureDecoded(element, source);
+    if (element.ended) element.currentTime = 0;
+  }
+
+  useEffect(() => {
+    const element = audio.current;
+    if (!url || !element) return;
+    if (!element.getAttribute('src')) {
+      element.src = url;
+      ensureDecoded(element, url);
+    }
+  }, [url]);
+
   async function toggle() {
-    if (!audio.current || loading) return;
+    const element = audio.current;
+    if (!element || loading) return;
     if (playing) {
-      audio.current.pause();
+      element.pause();
       return;
     }
     setError('');
+    // Fast path: voice blob URL is already preloaded, so invoke play()
+    // synchronously inside the tap gesture without an intervening await.
+    if (url) {
+      assignVoiceSource(element, url);
+      setLoading(true);
+      try {
+        await element.play();
+      } catch (cause) {
+        if (audio.current)
+          setError(
+            cause instanceof DOMException && cause.name === 'NotAllowedError'
+              ? 'Trình duyệt chưa cho phát âm thanh. Bấm phát lại.'
+              : 'Không phát được bản ghi âm. Hãy thử lại.',
+          );
+      } finally {
+        if (audio.current) setLoading(false);
+      }
+      return;
+    }
     setLoading(true);
+    // Prime the media element synchronously within the user gesture before
+    // fetching the audio blob so iOS Safari unlocks playback on this tap.
     try {
-      const source = url || (await onLoad());
+      element.load();
+    } catch {
+      /* Ignore browsers that reject load() before src is assigned. */
+    }
+    try {
+      const source = await onLoad();
       if (!source || !audio.current) return;
       // Keep source assignment imperative: a React src update after loading
       // would restart the element and interrupt the pending play() promise.
-      if (audio.current.getAttribute('src') !== source) {
-        durationRequest.current?.abort();
-        durationRequest.current = null;
-        decodedSrc.current = '';
-        decodedDuration.current = 0;
-        decodeFinished.current = false;
-        setDuration(storedDurationRef.current);
-        audio.current.src = source;
-        if (pendingSeek.current !== null) {
-          audio.current.currentTime = pendingSeek.current;
-          setCurrent(pendingSeek.current);
-          pendingSeek.current = null;
-        } else {
-          setCurrent(0);
-        }
-      } else if (pendingSeek.current !== null) {
-        audio.current.currentTime = pendingSeek.current;
-        pendingSeek.current = null;
-      }
-      ensureDecoded(audio.current, source);
-      if (audio.current.ended) audio.current.currentTime = 0;
+      assignVoiceSource(audio.current, source);
       await audio.current.play();
     } catch (cause) {
       if (audio.current)
@@ -893,6 +1127,149 @@ function VoicePlayer({
   );
 }
 
+function ImageLightbox({
+  url,
+  fileName,
+  conversationId,
+  messageId,
+  portalTarget,
+  onClose,
+}: {
+  url: string;
+  fileName: string;
+  conversationId: string;
+  messageId: string;
+  portalTarget: Element;
+  onClose: () => void;
+}) {
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const preferShare =
+    isCoarseTouchDevice() &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function';
+
+  useEffect(() => {
+    closeBtnRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    const onDialogCancel = (event: Event) => {
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    if (
+      typeof HTMLDialogElement !== 'undefined' &&
+      portalTarget instanceof HTMLDialogElement
+    ) {
+      portalTarget.addEventListener('cancel', onDialogCancel);
+    }
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      if (
+        typeof HTMLDialogElement !== 'undefined' &&
+        portalTarget instanceof HTMLDialogElement
+      ) {
+        portalTarget.removeEventListener('cancel', onDialogCancel);
+      }
+    };
+  }, [onClose, portalTarget]);
+
+  async function handleSave() {
+    if (saving) return;
+    setSaving(true);
+    setSaveError('');
+    try {
+      const blob = await api
+        .chatFile(conversationId, messageId)
+        .catch(() => undefined);
+      await saveChatAttachment({
+        blob,
+        url,
+        fileName,
+        preferShare,
+      });
+    } catch (cause) {
+      setSaveError(api.errorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return createPortal(
+    <div
+      className="chat-image-lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Xem ảnh ${fileName}`}
+      onClick={onClose}
+    >
+      <div
+        className="chat-image-lightbox-bar"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <span className="chat-image-lightbox-caption" title={fileName}>
+          {fileName}
+        </span>
+        <div className="chat-image-lightbox-actions">
+          <button
+            type="button"
+            className="chat-image-lightbox-action"
+            disabled={saving}
+            onClick={() => void handleSave()}
+          >
+            {preferShare ? (
+              <Share2 size={16} aria-hidden="true" />
+            ) : (
+              <Download size={16} aria-hidden="true" />
+            )}
+            <span>
+              {saving
+                ? 'Đang xử lý…'
+                : preferShare
+                  ? 'Chia sẻ / Lưu'
+                  : 'Tải xuống'}
+            </span>
+          </button>
+          <button
+            ref={closeBtnRef}
+            type="button"
+            className="chat-image-lightbox-close"
+            aria-label="Đóng xem ảnh"
+            title="Đóng (Esc)"
+            onClick={onClose}
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      <div className="chat-image-lightbox-stage">
+        <img
+          src={url}
+          alt={fileName}
+          onClick={(event) => event.stopPropagation()}
+        />
+      </div>
+      {saveError && (
+        <p
+          className="chat-image-lightbox-error"
+          role="alert"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {saveError}
+        </p>
+      )}
+    </div>,
+    portalTarget,
+  );
+}
+
 export function MessageMedia({
   message,
   transcribing = false,
@@ -959,6 +1336,7 @@ export function MessageMedia({
   );
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const holder = useRef<HTMLDivElement>(null);
   const ephemeralUrl = useRef('');
   const alive = useRef(true);
@@ -973,41 +1351,69 @@ export function MessageMedia({
     setLoading(true);
     setError('');
     try {
-      const result = await api.chatFileUrl(
-        message.conversationId,
-        message.id,
-        automatic,
-      );
+      let resolvedUrl: string;
+      let isEphemeral = false;
+      let downloadedBlob: Blob | undefined;
+      if (download) {
+        downloadedBlob = await api.chatFile(message.conversationId, message.id);
+        const cachedUrl = api.peekChatFileUrl(
+          message.conversationId,
+          message.id,
+        );
+        if (cachedUrl) {
+          resolvedUrl = cachedUrl;
+        } else {
+          resolvedUrl = URL.createObjectURL(downloadedBlob);
+          isEphemeral = true;
+        }
+      } else {
+        const result = await api.chatFileUrl(
+          message.conversationId,
+          message.id,
+          automatic,
+        );
+        resolvedUrl = result.url;
+        isEphemeral = result.ephemeral;
+      }
       if (!alive.current) {
-        if (result.ephemeral) URL.revokeObjectURL(result.url);
+        if (isEphemeral) URL.revokeObjectURL(resolvedUrl);
         return;
       }
-      if (ephemeralUrl.current && ephemeralUrl.current !== result.url) {
+      if (ephemeralUrl.current && ephemeralUrl.current !== resolvedUrl) {
         URL.revokeObjectURL(ephemeralUrl.current);
         ephemeralUrl.current = '';
       }
-      if (result.ephemeral) ephemeralUrl.current = result.url;
-      setUrl(result.url);
+      if (isEphemeral) ephemeralUrl.current = resolvedUrl;
+      setUrl(resolvedUrl);
       if (download) {
-        const anchor = document.createElement('a');
-        anchor.href = result.url;
-        anchor.download = message.content?.fileName ?? 'file';
-        anchor.click();
+        await saveChatAttachment({
+          blob: downloadedBlob,
+          url: resolvedUrl,
+          fileName: message.content?.fileName ?? 'file',
+        });
       }
-      return result.url;
+      return resolvedUrl;
     } catch (error) {
-      if (alive.current) setError(api.errorMessage(error));
+      if (alive.current && !(automatic && message.type === 'voice')) {
+        setError(api.errorMessage(error));
+      }
     } finally {
       if (alive.current) setLoading(false);
     }
   }
   useEffect(() => {
-    if (message.type !== 'image' || !holder.current) return;
+    if (
+      (message.type !== 'image' && message.type !== 'voice') ||
+      !holder.current
+    ) {
+      return;
+    }
     const cached = api.peekChatFileUrl(message.conversationId, message.id);
     if (cached) {
       setUrl(cached);
       return;
     }
+    if (typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
         observer.disconnect();
@@ -1016,7 +1422,7 @@ export function MessageMedia({
     });
     observer.observe(holder.current);
     return () => observer.disconnect();
-    // A message's file is immutable; fetch only when the image is visible.
+    // A message's file is immutable; preload images and voice notes when visible.
   }, [message.id]);
   if (message.type === 'location') {
     const lat = message.content?.latitude;
@@ -1038,15 +1444,37 @@ export function MessageMedia({
       </a>
     );
   }
+  const imageFileName = message.content?.fileName ?? 'Ảnh được gửi';
+  const lightboxPortalTarget =
+    typeof document !== 'undefined'
+      ? (holder.current?.closest('dialog[open]') ?? document.body)
+      : null;
   return (
     <div
       ref={holder}
       className={`message-media${message.type === 'voice' ? ' voice-message' : ''}`}
     >
       {message.type === 'image' && url ? (
-        <a href={url} target="_blank" rel="noopener noreferrer">
-          <img src={url} alt={message.content?.fileName ?? 'Ảnh được gửi'} />
-        </a>
+        <>
+          <button
+            type="button"
+            className="message-media-image-trigger"
+            aria-label={`Xem toàn màn hình ${imageFileName}`}
+            onClick={() => setLightboxOpen(true)}
+          >
+            <img src={url} alt={imageFileName} />
+          </button>
+          {lightboxOpen && lightboxPortalTarget && (
+            <ImageLightbox
+              url={url}
+              fileName={imageFileName}
+              conversationId={message.conversationId}
+              messageId={message.id}
+              portalTarget={lightboxPortalTarget}
+              onClose={() => setLightboxOpen(false)}
+            />
+          )}
+        </>
       ) : message.type === 'voice' ? (
         <>
           <VoicePlayer

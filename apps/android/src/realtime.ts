@@ -4,12 +4,15 @@ import * as api from './api';
 
 type EventHandler = (...args: unknown[]) => void;
 
+const DOZE_RECONNECT_THRESHOLD_MS = 5000;
+
 class SharedChatSocket {
   private socket: Socket | undefined;
   private refCount = 0;
   private connecting = false;
   private refreshing = false;
   private serverDisconnectAttempts = 0;
+  private backgroundedAt: number | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private appStateSub: { remove: () => void } | undefined;
   private readonly listeners = new Map<string, Set<EventHandler>>();
@@ -120,8 +123,23 @@ class SharedChatSocket {
     }
 
     this.appStateSub = AppState.addEventListener('change', state => {
-      if (state === 'active' && this.refCount > 0 && !this.socket?.connected) {
-        this.reconnectNow(false);
+      if (state === 'background' || state === 'inactive') {
+        if (this.backgroundedAt === undefined) {
+          this.backgroundedAt = Date.now();
+        }
+        return;
+      }
+      if (state === 'active' && this.refCount > 0) {
+        const awayMs =
+          this.backgroundedAt !== undefined
+            ? Date.now() - this.backgroundedAt
+            : 0;
+        this.backgroundedAt = undefined;
+        if (!this.socket?.connected) {
+          this.reconnectNow(false);
+        } else if (awayMs >= DOZE_RECONNECT_THRESHOLD_MS) {
+          this.reconnectNow(false, true);
+        }
       }
     });
   }
@@ -162,19 +180,23 @@ class SharedChatSocket {
     if (set.size === 0) this.listeners.delete(event);
   }
 
-  reconnectNow(forceRefresh = false) {
+  reconnectNow(forceRefresh = false, forceReconnect = false) {
     if (this.retryTimer) {
       clearTimeout(this.retryTimer);
       this.retryTimer = undefined;
     }
-    void this.connect(forceRefresh);
+    void this.connect(forceRefresh, forceReconnect);
   }
 
-  private scheduleReconnect(delayMs: number, forceRefresh = false) {
+  private scheduleReconnect(
+    delayMs: number,
+    forceRefresh = false,
+    forceReconnect = false,
+  ) {
     if (this.refCount === 0 || this.retryTimer) return;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
-      void this.connect(forceRefresh);
+      void this.connect(forceRefresh, forceReconnect);
     }, delayMs);
   }
 
@@ -186,7 +208,10 @@ class SharedChatSocket {
       const token = await api.accessToken();
       if (this.refCount === 0 || !this.socket) return;
       this.socket.auth = { accessToken: token };
-      if (!this.socket.connected) this.socket.connect();
+      if (this.socket.connected) {
+        this.socket.disconnect();
+      }
+      this.socket.connect();
     } catch (error) {
       if (error instanceof api.ApiError && error.status === 401) {
         for (const handler of [...this.authExpiredHandlers]) handler();
@@ -198,13 +223,13 @@ class SharedChatSocket {
     }
   }
 
-  private async connect(forceRefresh = false) {
+  private async connect(forceRefresh = false, forceReconnect = false) {
     if (
       this.refCount === 0 ||
       this.connecting ||
       this.refreshing ||
       !this.socket ||
-      (this.socket.connected && !forceRefresh)
+      (this.socket.connected && !forceRefresh && !forceReconnect)
     ) {
       return;
     }
@@ -213,13 +238,24 @@ class SharedChatSocket {
       if (forceRefresh) await api.refresh();
       const token = await api.accessToken();
       if (this.refCount === 0 || !this.socket) return;
+      const previousToken = (
+        this.socket.auth as { accessToken?: string } | undefined
+      )?.accessToken;
+      const tokenChanged = previousToken !== token;
       this.socket.auth = { accessToken: token };
-      if (!this.socket.connected) this.socket.connect();
+      if (this.socket.connected) {
+        if (forceRefresh || forceReconnect || tokenChanged) {
+          this.socket.disconnect();
+          this.socket.connect();
+        }
+      } else {
+        this.socket.connect();
+      }
     } catch (error) {
       if (error instanceof api.ApiError && error.status === 401) {
         for (const handler of [...this.authExpiredHandlers]) handler();
       } else {
-        this.scheduleReconnect(2500, forceRefresh);
+        this.scheduleReconnect(2500, forceRefresh, forceReconnect);
       }
     } finally {
       this.connecting = false;
@@ -242,6 +278,7 @@ class SharedChatSocket {
     this.connecting = false;
     this.refreshing = false;
     this.serverDisconnectAttempts = 0;
+    this.backgroundedAt = undefined;
   }
 }
 

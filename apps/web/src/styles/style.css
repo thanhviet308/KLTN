@@ -1488,6 +1488,7 @@ a:focus-visible {
   border: 1px solid #e1e7e5;
   border-radius: 16px;
   box-shadow: 0 1px 2px rgb(15 23 42 / 5%);
+  cursor: pointer;
 }
 
 .call-message {
@@ -2078,6 +2079,7 @@ a:focus-visible {
 
 .message-body-anchor:hover > .message-tools,
 .message-body-anchor:has(:focus-visible) > .message-tools,
+.message-body-anchor.call-action-open > .message-tools.call-report-tools,
 .chat-message:has(> .message-sender-avatar:hover)
   .message-body-anchor
   > .message-tools,
@@ -2199,9 +2201,9 @@ a:focus-visible {
   }
 
   .message-body-anchor:has(> .call-report-tools):is(
+      .call-action-open,
       :hover,
-      :focus-within,
-      :active
+      :focus-within
     ) {
     padding-top: 46px;
   }
@@ -2230,17 +2232,48 @@ a:focus-visible {
     height: 36px;
   }
 
-  .message-body-anchor:is(:hover, :focus-within, :active)
-    > .message-tools.call-report-tools {
+  .message-body-anchor:is(.call-action-open, :hover, :focus-within)
+    > .message-tools.call-report-tools,
+  .message-body-anchor > .message-tools.call-report-tools.is-open {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
   }
 }
 
+@media (max-width: 900px) {
+  .message-body-anchor.call-action-open:has(> .call-report-tools) {
+    padding-top: 46px;
+  }
+
+  .message-body-anchor.call-action-open > .message-tools.call-report-tools {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    top: 4px;
+    transform: none;
+    z-index: 5;
+  }
+
+  .chat-message.mine
+    .message-body-anchor.call-action-open
+    > .call-report-tools {
+    left: auto;
+    right: 0;
+  }
+
+  .chat-message:not(.mine)
+    .message-body-anchor.call-action-open
+    > .call-report-tools {
+    left: 0;
+    right: auto;
+  }
+}
+
 @media (max-width: 680px) and (hover: hover) and (pointer: fine) {
   /* Keep mouse hover actions inside space owned by the message on narrow desktop windows. */
   .message-body-anchor:has(> .message-tools):is(:hover, :has(:focus-visible)),
+  .message-body-anchor.call-action-open:has(> .call-report-tools),
   .message-body-anchor:has(> .message-tools.menu-open) {
     padding-top: 44px;
   }
@@ -2481,6 +2514,22 @@ a:focus-visible {
   border-top: 1px solid #eadfd2;
   box-shadow: 0 -10px 36px rgba(42, 30, 21, 0.22);
   animation: messageSheetSlideUp 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (max-width: 900px) {
+  .message-sheet-backdrop,
+  .message-modal-backdrop {
+    top: var(--app-top, 0px);
+    left: 0;
+    right: 0;
+    bottom: auto;
+    height: var(--app-h, 100dvh);
+    max-height: var(--app-h, 100dvh);
+  }
+
+  .message-bottom-sheet {
+    max-height: min(82%, calc(var(--app-h, 100dvh) - 24px));
+  }
 }
 
 .message-sheet-handle {
@@ -3784,4 +3833,238 @@ a:focus-visible {
   .home-nav button {
     height: 100%;
   }
+}
+
+/* Portaled incoming-message toast (renders on document.body across all tabs). */
+.incoming-message-toast {
+  position: fixed;
+  z-index: 1200;
+  right: calc(24px + env(safe-area-inset-right, 0px));
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: min(360px, calc(100vw - 32px));
+  border: 1px solid #dec9b1;
+  background: #fffdf8;
+  color: #2c1e14;
+  border-radius: 15px;
+  box-shadow: 0 12px 40px #3c281f30;
+  padding: 12px;
+}
+
+.incoming-message-toast button {
+  border: 0;
+  background: transparent;
+  color: #6e401e;
+  padding: 6px;
+  text-align: left;
+}
+
+.incoming-message-toast button:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.incoming-message-toast strong,
+.incoming-message-toast span {
+  display: block;
+}
+
+.incoming-message-toast span {
+  margin-top: 5px;
+  font-size: 13px;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .incoming-message-toast {
+    top: calc(var(--app-top, 0px) + 12px + env(safe-area-inset-top, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    bottom: auto;
+    max-width: none;
+  }
+
+  .incoming-message-toast span {
+    max-width: 100%;
+  }
+}
+
+/* Mobile composer expand-tools toggle fallback (W-H3). */
+.composer-expand-tools-btn {
+  display: none;
+}
+
+/* Mobile inbox AI Chatbox button (W-H11). */
+.home-shell .thread-sidebar-heading > button.thread-ai-btn,
+.thread-sidebar-heading > button.thread-ai-btn {
+  display: none;
+}
+
+@media (max-width: 680px) {
+  .home-shell .thread-sidebar-heading > button.thread-ai-btn,
+  .thread-sidebar-heading > button.thread-ai-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    background: #faf3ea;
+    border: 1px solid #e6d8c7;
+    color: #b75020;
+  }
+
+  .home-shell .thread-sidebar-heading > button.thread-ai-btn.is-on,
+  .thread-sidebar-heading > button.thread-ai-btn.is-on {
+    background: #f6dec8;
+    border-color: #dfae86;
+    color: #9e4217;
+  }
+}
+
+/* In-app chat image trigger & full-screen Lightbox (W-H8). */
+.home-shell .summary-section .message-media button.message-media-image-trigger,
+.shared-media-dialog .message-media button.message-media-image-trigger,
+.message-media button.message-media-image-trigger {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  cursor: zoom-in;
+  line-height: 0;
+}
+
+.home-shell
+  .summary-media-grid
+  .message-media
+  button.message-media-image-trigger,
+.shared-gallery-grid .message-media button.message-media-image-trigger {
+  width: 100%;
+}
+
+.chat-image-lightbox {
+  position: fixed;
+  top: var(--app-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--app-h, 100dvh);
+  max-height: var(--app-h, 100dvh);
+  z-index: 2500;
+  display: flex;
+  flex-direction: column;
+  background: rgba(12, 10, 9, 0.94);
+  color: #fffdf9;
+  overscroll-behavior: contain;
+}
+
+.chat-image-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: 0 0 auto;
+  padding: max(12px, env(safe-area-inset-top, 0px)) 14px 10px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0));
+}
+
+.chat-image-lightbox-caption {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f7efe6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-image-lightbox-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.chat-image-lightbox-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 253, 249, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 253, 249, 0.14);
+  color: #fffdf9;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chat-image-lightbox-action:hover:not(:disabled) {
+  background: rgba(255, 253, 249, 0.24);
+}
+
+.chat-image-lightbox-close {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 1px solid rgba(255, 253, 249, 0.34);
+  border-radius: 50%;
+  background: rgba(255, 253, 249, 0.18);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.chat-image-lightbox-close:hover {
+  background: rgba(255, 253, 249, 0.3);
+}
+
+.chat-image-lightbox-close:focus-visible,
+.chat-image-lightbox-action:focus-visible {
+  outline: 2px solid #f7c59f;
+  outline-offset: 2px;
+}
+
+.chat-image-lightbox-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px max(16px, env(safe-area-inset-bottom, 0px));
+  touch-action: pinch-zoom;
+}
+
+.chat-image-lightbox-stage img {
+  display: block;
+  max-width: 100%;
+  max-height: min(100%, calc(var(--app-h, 100dvh) - 96px));
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 12px 44px rgba(0, 0, 0, 0.5);
+}
+
+.chat-image-lightbox-error {
+  margin: 0 16px max(14px, env(safe-area-inset-bottom, 0px));
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(180, 35, 24, 0.92);
+  color: #fff;
+  font-size: 12.5px;
+  text-align: center;
 }

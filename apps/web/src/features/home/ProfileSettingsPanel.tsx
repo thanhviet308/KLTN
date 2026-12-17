@@ -29,6 +29,7 @@ import {
   MAX_AVATAR_SOURCE_BYTES,
   prepareAvatarDataUrl,
 } from '../chat/image-upload';
+import { copyPlainText } from '../chat/touch-message-gestures';
 import { BusinessPanel } from './BusinessPanel';
 
 export type ProfileSection =
@@ -783,16 +784,16 @@ export function ProfileSettingsPanel({
                   type="button"
                   className="secondary account-copy-btn"
                   onClick={() => {
-                    void navigator.clipboard
-                      ?.writeText(user.id)
-                      .then(() => {
-                        setCopiedAccountId(true);
-                        window.setTimeout(
-                          () => setCopiedAccountId(false),
-                          2000,
+                    void copyPlainText(user.id).then((copied) => {
+                      if (!copied) {
+                        onError(
+                          'Không thể sao chép tự động. Bạn có thể chọn và sao chép mã tài khoản trực tiếp.',
                         );
-                      })
-                      .catch(() => {});
+                        return;
+                      }
+                      setCopiedAccountId(true);
+                      window.setTimeout(() => setCopiedAccountId(false), 2000);
+                    });
                   }}
                 >
                   {copiedAccountId ? (

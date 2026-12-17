@@ -125,7 +125,7 @@ export function Home({
     if (!accountOpen) return;
     accountArea.current
       ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
-      ?.focus();
+      ?.focus({ preventScroll: true });
     const dismiss = (event: PointerEvent) => {
       if (!accountArea.current?.contains(event.target as Node))
         setAccountOpen(false);
@@ -544,7 +544,8 @@ export function Home({
           ref={accountArea}
           onBlur={(event) => {
             if (
-              !event.currentTarget.contains(event.relatedTarget as Node | null)
+              event.relatedTarget !== null &&
+              !event.currentTarget.contains(event.relatedTarget as Node)
             )
               setAccountOpen(false);
           }}
@@ -771,6 +772,7 @@ export function Home({
               recipient={chatRecipient}
               openConversationId={openConversationId}
               onUnreadCount={setUnreadCount}
+              onActivateConversations={() => setTab('conversations')}
               aiChatOpen={aiChatOpen}
               onToggleAiChat={() => setAiChatOpen((prev) => !prev)}
               onOpenBusiness={() => {

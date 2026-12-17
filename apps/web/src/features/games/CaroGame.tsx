@@ -43,6 +43,15 @@ import {
 } from './GameBoardVisuals';
 
 export { GAME_INFO, type CaroSession, type GameType };
+
+function sameId(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  if (!a || !b) return false;
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
 export function CaroGame({
   conversationId,
   userId,
@@ -102,7 +111,7 @@ export function CaroGame({
       }
       if (next) {
         const prev = prevBoardRef.current;
-        if (prev && prev.gameId === next.id) {
+        if (prev && sameId(prev.gameId, next.id)) {
           const maxLen = Math.max(prev.board.length, next.board.length);
           const changed = new Set<number>();
           for (let i = 0; i < maxLen; i++) {
@@ -144,7 +153,7 @@ export function CaroGame({
     const externalUpdated = Date.parse(externalGame.updatedAt ?? '');
     if (
       !current ||
-      current.id !== externalGame.id ||
+      !sameId(current.id, externalGame.id) ||
       (Number.isFinite(externalUpdated) &&
         (!Number.isFinite(currentUpdated) ||
           externalUpdated > currentUpdated)) ||
@@ -166,7 +175,7 @@ export function CaroGame({
       if (
         existing &&
         current &&
-        existing.id === current.id &&
+        sameId(existing.id, current.id) &&
         (Date.parse(existing.updatedAt ?? '') >
           Date.parse(current.updatedAt ?? '') ||
           (existing.status !== 'invited' && current.status === 'invited'))
@@ -190,7 +199,7 @@ export function CaroGame({
   useEffect(() => {
     if (!socket) return;
     const update = (result: { game: CaroSession }) => {
-      if (result.game.conversationId === conversationId) {
+      if (sameId(result.game.conversationId, conversationId)) {
         updateGameState(result.game);
       }
     };
@@ -236,11 +245,11 @@ export function CaroGame({
   }
 
   const isParticipant =
-    !!game && (game.xUserId === userId || game.oUserId === userId);
-  const myMark = game?.xUserId === userId ? 'X' : 'O';
+    !!game && (sameId(game.xUserId, userId) || sameId(game.oUserId, userId));
+  const myMark = sameId(game?.xUserId, userId) ? 'X' : 'O';
   const info = game ? GAME_INFO[game.gameType] : undefined;
   const opponentId = game
-    ? game.xUserId === userId
+    ? sameId(game.xUserId, userId)
       ? game.oUserId
       : game.xUserId
     : '';
@@ -454,11 +463,11 @@ export function CaroGame({
     if (!game) return '';
     if (game.status === 'invited') {
       if (info?.groupOnly) {
-        return game.xUserId === userId
+        return sameId(game.xUserId, userId)
           ? 'Đang chờ các thành viên trong nhóm tham gia bàn chơi…'
           : `${names(game.xUserId)} vừa mở bàn ${info?.name} cho cả nhóm!`;
       }
-      return game.xUserId === userId
+      return sameId(game.xUserId, userId)
         ? `Đang chờ ${names(game.oUserId)} chấp nhận lời mời…`
         : `${names(game.xUserId)} mời bạn chơi ${info?.name}`;
     }
@@ -539,11 +548,11 @@ export function CaroGame({
     const isTimeoutForfeit =
       game.status === 'forfeited' && game.forfeitReason === 'timeout';
     const loserId = game.winnerId
-      ? game.winnerId === game.xUserId
+      ? sameId(game.winnerId, game.xUserId)
         ? game.oUserId
         : game.xUserId
       : opponentId;
-    if (game.winnerId === userId) {
+    if (sameId(game.winnerId, userId)) {
       if (isTimeoutForfeit)
         return `Hết giờ! ${names(opponentId)} đã quá thời gian suy nghĩ — Bạn thắng!`;
       if (game.status === 'forfeited')
@@ -574,12 +583,12 @@ export function CaroGame({
   ]);
 
   const xPlayerName = game
-    ? game.xUserId === userId
+    ? sameId(game.xUserId, userId)
       ? 'Bạn'
       : names(game.xUserId)
     : '';
   const oPlayerName = game
-    ? game.oUserId === userId
+    ? sameId(game.oUserId, userId)
       ? 'Bạn'
       : names(game.oUserId)
     : '';
@@ -714,9 +723,7 @@ export function CaroGame({
                         ? ' is-active-turn'
                         : ''
                     }${
-                      game.winnerId && game.winnerId === game.xUserId
-                        ? ' is-winner'
-                        : ''
+                      sameId(game.winnerId, game.xUserId) ? ' is-winner' : ''
                     }`}
                   >
                     <span
@@ -728,7 +735,7 @@ export function CaroGame({
                     <div className="game-player-meta">
                       <strong>
                         {xPlayerName}
-                        {game.winnerId === game.xUserId && (
+                        {sameId(game.winnerId, game.xUserId) && (
                           <Crown
                             size={14}
                             className="winner-crown"
@@ -745,7 +752,7 @@ export function CaroGame({
                             }`
                           : game.status === 'active' && game.turn === 'X'
                             ? 'Đang tới lượt'
-                            : game.xUserId === userId
+                            : sameId(game.xUserId, userId)
                               ? 'Quân của bạn'
                               : 'Đối thủ'}
                       </small>
@@ -765,14 +772,12 @@ export function CaroGame({
                         ? ' is-active-turn'
                         : ''
                     }${
-                      game.winnerId && game.winnerId === game.oUserId
-                        ? ' is-winner'
-                        : ''
+                      sameId(game.winnerId, game.oUserId) ? ' is-winner' : ''
                     }`}
                   >
                     <div className="game-player-meta align-right">
                       <strong>
-                        {game.winnerId === game.oUserId && (
+                        {sameId(game.winnerId, game.oUserId) && (
                           <Crown
                             size={14}
                             className="winner-crown"
@@ -790,7 +795,7 @@ export function CaroGame({
                             }`
                           : game.status === 'active' && game.turn === 'O'
                             ? 'Đang tới lượt'
-                            : game.oUserId === userId
+                            : sameId(game.oUserId, userId)
                               ? 'Quân của bạn'
                               : 'Đối thủ'}
                       </small>
@@ -852,7 +857,7 @@ export function CaroGame({
                 <div
                   className={`game-status status-${game.status}${
                     myTurn ? ' is-my-turn' : ''
-                  }${game.winnerId === userId ? ' is-victory' : ''}`}
+                  }${sameId(game.winnerId, userId) ? ' is-victory' : ''}`}
                   role="status"
                   aria-live="polite"
                 >
@@ -1053,11 +1058,12 @@ export function CaroGame({
                     </div>
                     {(() => {
                       const canAcceptInvite = info?.groupOnly
-                        ? game.xUserId !== userId
-                        : game.oUserId === userId;
+                        ? !sameId(game.xUserId, userId)
+                        : sameId(game.oUserId, userId);
                       const canDeclineInvite = info?.groupOnly
-                        ? game.xUserId === userId || canManageGroup
-                        : game.xUserId === userId || game.oUserId === userId;
+                        ? sameId(game.xUserId, userId) || canManageGroup
+                        : sameId(game.xUserId, userId) ||
+                          sameId(game.oUserId, userId);
                       if (canAcceptInvite) {
                         return (
                           <div className="game-actions">
@@ -1234,128 +1240,146 @@ export function CaroGame({
                       }}
                     >
                       <div
-                        className={`caro-board board-${game.gameType}${
-                          myTurn ? ' is-interactive' : ''
-                        }`}
-                        role="grid"
-                        aria-label={`Bàn chơi ${info.name}`}
-                        style={{
-                          gridTemplateColumns: `repeat(${info.columns}, minmax(0, 1fr))`,
-                          gridTemplateRows: `repeat(${info.rows}, minmax(0, 1fr))`,
-                        }}
+                        className={
+                          game.gameType === 'caro'
+                            ? 'caro-board-wrap'
+                            : 'game-board-stage'
+                        }
                       >
-                        {game.gameType === 'xiangqi' && <XiangqiBoardOverlay />}
-                        {game.gameType === 'co_ganh' && <CoGanhBoardOverlay />}
+                        <div
+                          className={`caro-board board-${game.gameType}${
+                            myTurn ? ' is-interactive' : ''
+                          }`}
+                          role="grid"
+                          aria-label={`Bàn chơi ${info.name}`}
+                          style={{
+                            gridTemplateColumns:
+                              game.gameType === 'caro'
+                                ? `repeat(${info.columns}, minmax(28px, 1fr))`
+                                : `repeat(${info.columns}, minmax(0, 1fr))`,
+                            gridTemplateRows:
+                              game.gameType === 'caro'
+                                ? `repeat(${info.rows}, minmax(28px, 1fr))`
+                                : `repeat(${info.rows}, minmax(0, 1fr))`,
+                          }}
+                        >
+                          {game.gameType === 'xiangqi' && (
+                            <XiangqiBoardOverlay />
+                          )}
+                          {game.gameType === 'co_ganh' && (
+                            <CoGanhBoardOverlay />
+                          )}
 
-                        {Array.from(
-                          { length: info.rows * info.columns },
-                          (_, cell) => {
-                            const value = game.board[cell] ?? 0;
-                            const row = Math.floor(cell / info.columns);
-                            const col = cell % info.columns;
-                            const isDarkSquare = (row + col) % 2 === 1;
-                            const isWinning = winningCells.has(cell);
-                            const isLastMove = lastMoveCells.has(cell);
-                            const isSelected = selectedFrom === cell;
-                            const isValidTarget = validStepTargets.has(cell);
-                            const ownPiece = isOwnCell(
-                              game.gameType,
-                              value,
-                              myMark,
-                            );
-                            const isOthelloValid = othelloValidMap.has(cell);
-                            const isOthelloFlip = othelloHoverFlips.has(cell);
+                          {Array.from(
+                            { length: info.rows * info.columns },
+                            (_, cell) => {
+                              const value = game.board[cell] ?? 0;
+                              const row = Math.floor(cell / info.columns);
+                              const col = cell % info.columns;
+                              const isDarkSquare = (row + col) % 2 === 1;
+                              const isWinning = winningCells.has(cell);
+                              const isLastMove = lastMoveCells.has(cell);
+                              const isSelected = selectedFrom === cell;
+                              const isValidTarget = validStepTargets.has(cell);
+                              const ownPiece = isOwnCell(
+                                game.gameType,
+                                value,
+                                myMark,
+                              );
+                              const isOthelloValid = othelloValidMap.has(cell);
+                              const isOthelloFlip = othelloHoverFlips.has(cell);
 
-                            const isColHover =
-                              game.gameType === 'connect_four' &&
-                              myTurn &&
-                              hoverColumn === col;
-                            const isDropTarget =
-                              game.gameType === 'connect_four' &&
-                              dropTargetCell === cell;
+                              const isColHover =
+                                game.gameType === 'connect_four' &&
+                                myTurn &&
+                                hoverColumn === col;
+                              const isDropTarget =
+                                game.gameType === 'connect_four' &&
+                                dropTargetCell === cell;
 
-                            const canClick =
-                              !busy &&
-                              myTurn &&
-                              (info.stepMove
-                                ? ownPiece || isValidTarget
-                                : game.gameType === 'connect_four'
-                                  ? !game.board[col]
-                                  : game.gameType === 'othello'
-                                    ? isOthelloValid
-                                    : game.gameType === 'memory_match' ||
-                                        game.gameType === 'treasure_hunt' ||
-                                        game.gameType === 'sudoku_duel'
-                                      ? value === 0 ||
-                                        (game.gameType === 'memory_match' &&
-                                          (game.board[18] ?? -1) === -1 &&
-                                          ((game.board[19] ?? -1) === cell ||
-                                            (game.board[20] ?? -1) === cell))
-                                      : !value);
+                              const canClick =
+                                !busy &&
+                                myTurn &&
+                                (info.stepMove
+                                  ? ownPiece || isValidTarget
+                                  : game.gameType === 'connect_four'
+                                    ? !game.board[col]
+                                    : game.gameType === 'othello'
+                                      ? isOthelloValid
+                                      : game.gameType === 'memory_match' ||
+                                          game.gameType === 'treasure_hunt' ||
+                                          game.gameType === 'sudoku_duel'
+                                        ? value === 0 ||
+                                          (game.gameType === 'memory_match' &&
+                                            (game.board[18] ?? -1) === -1 &&
+                                            ((game.board[19] ?? -1) === cell ||
+                                              (game.board[20] ?? -1) === cell))
+                                        : !value);
 
-                            return (
-                              <button
-                                key={cell}
-                                type="button"
-                                role="gridcell"
-                                className={[
-                                  value
-                                    ? value > 0
-                                      ? `mark-${value} side-x`
-                                      : `mark-neg-${Math.abs(value)} side-o`
-                                    : 'is-empty',
-                                  (game.gameType === 'chess' ||
-                                    game.gameType === 'checkers') &&
-                                  isDarkSquare
-                                    ? 'sq-dark'
-                                    : 'sq-light',
-                                  game.gameType === 'sudoku_duel' &&
-                                  ((row < 2 && col < 2) ||
-                                    (row >= 2 && col >= 2))
-                                    ? 'sudoku-box-alt'
-                                    : '',
-                                  isWinning ? 'is-winning-cell' : '',
-                                  isLastMove ? 'is-last-move' : '',
-                                  isSelected ? 'is-selected-piece' : '',
-                                  isValidTarget
-                                    ? value
-                                      ? 'is-capture-target'
-                                      : 'is-move-target'
-                                    : '',
-                                  isOthelloValid ? 'is-othello-valid' : '',
-                                  isOthelloFlip ? 'is-othello-flip' : '',
-                                  isColHover ? 'is-col-hover' : '',
-                                  isDropTarget
-                                    ? `is-drop-target preview-${myMark.toLowerCase()}`
-                                    : '',
-                                  !value &&
-                                  myTurn &&
-                                  (game.gameType === 'caro' ||
-                                    game.gameType === 'tic_tac_toe')
-                                    ? `hover-preview-${myMark.toLowerCase()}`
-                                    : '',
-                                ]
-                                  .filter(Boolean)
-                                  .join(' ')}
-                                aria-label={`Hàng ${row + 1}, cột ${col + 1}`}
-                                disabled={!canClick}
-                                onMouseEnter={() => {
-                                  setHoverCell(cell);
-                                  if (game.gameType === 'connect_four') {
-                                    setHoverColumn(col);
-                                  }
-                                }}
-                                onClick={() => handleCellClick(cell)}
-                              >
-                                {renderCellContent(
-                                  game.gameType,
-                                  value,
-                                  game.id,
-                                )}
-                              </button>
-                            );
-                          },
-                        )}
+                              return (
+                                <button
+                                  key={cell}
+                                  type="button"
+                                  role="gridcell"
+                                  className={[
+                                    value
+                                      ? value > 0
+                                        ? `mark-${value} side-x`
+                                        : `mark-neg-${Math.abs(value)} side-o`
+                                      : 'is-empty',
+                                    (game.gameType === 'chess' ||
+                                      game.gameType === 'checkers') &&
+                                    isDarkSquare
+                                      ? 'sq-dark'
+                                      : 'sq-light',
+                                    game.gameType === 'sudoku_duel' &&
+                                    ((row < 2 && col < 2) ||
+                                      (row >= 2 && col >= 2))
+                                      ? 'sudoku-box-alt'
+                                      : '',
+                                    isWinning ? 'is-winning-cell' : '',
+                                    isLastMove ? 'is-last-move' : '',
+                                    isSelected ? 'is-selected-piece' : '',
+                                    isValidTarget
+                                      ? value
+                                        ? 'is-capture-target'
+                                        : 'is-move-target'
+                                      : '',
+                                    isOthelloValid ? 'is-othello-valid' : '',
+                                    isOthelloFlip ? 'is-othello-flip' : '',
+                                    isColHover ? 'is-col-hover' : '',
+                                    isDropTarget
+                                      ? `is-drop-target preview-${myMark.toLowerCase()}`
+                                      : '',
+                                    !value &&
+                                    myTurn &&
+                                    (game.gameType === 'caro' ||
+                                      game.gameType === 'tic_tac_toe')
+                                      ? `hover-preview-${myMark.toLowerCase()}`
+                                      : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' ')}
+                                  aria-label={`Hàng ${row + 1}, cột ${col + 1}`}
+                                  disabled={!canClick}
+                                  onMouseEnter={() => {
+                                    setHoverCell(cell);
+                                    if (game.gameType === 'connect_four') {
+                                      setHoverColumn(col);
+                                    }
+                                  }}
+                                  onClick={() => handleCellClick(cell)}
+                                >
+                                  {renderCellContent(
+                                    game.gameType,
+                                    value,
+                                    game.id,
+                                  )}
+                                </button>
+                              );
+                            },
+                          )}
+                        </div>
                       </div>
                     </div>
                   )}

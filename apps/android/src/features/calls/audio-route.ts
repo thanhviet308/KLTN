@@ -6,6 +6,8 @@ interface NativeAudioRoute {
   start(output: AudioOutput): Promise<void>;
   selectOutput(output: AudioOutput): Promise<void>;
   stop(): Promise<void>;
+  startCallService?(title: string, hasVideo: boolean): Promise<void>;
+  stopCallService?(): Promise<void>;
 }
 
 const nativeModule = NativeModules.AudioRouteModule as
@@ -23,5 +25,13 @@ export const AudioRoute = {
   async stop() {
     if (Platform.OS !== 'android' || !nativeModule) return;
     await nativeModule.stop();
+  },
+  async startCallService(title: string, hasVideo: boolean) {
+    if (Platform.OS !== 'android' || !nativeModule?.startCallService) return;
+    await nativeModule.startCallService(title, hasVideo);
+  },
+  async stopCallService() {
+    if (Platform.OS !== 'android' || !nativeModule?.stopCallService) return;
+    await nativeModule.stopCallService();
   },
 };

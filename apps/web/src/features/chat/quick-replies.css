@@ -17,7 +17,11 @@
 .quick-replies-popover {
   position: fixed;
   z-index: 1200;
-  width: min(360px, calc(100vw - 24px));
+  width: min(340px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding: 14px;
   border-radius: 18px;
   background: #fffdf9;

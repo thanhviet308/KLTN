@@ -1,10 +1,13 @@
 .home-shell .unfriend-dialog {
   box-sizing: border-box;
   width: min(420px, calc(100vw - 32px));
-  max-height: calc(100dvh - 32px);
+  max-height: calc(
+    var(--app-h, 100dvh) - 32px - env(safe-area-inset-bottom, 0px)
+  );
   margin: auto;
-  padding: 28px 24px 24px;
+  padding: 28px 24px calc(24px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid #e8dfd3;
   border-radius: 24px;
   background: #fffdf9;
@@ -85,7 +88,7 @@
 }
 @media (max-width: 360px) {
   .home-shell .unfriend-dialog {
-    padding: 24px 20px 20px;
+    padding: 24px 20px calc(20px + env(safe-area-inset-bottom, 0px));
   }
   .unfriend-dialog-actions {
     grid-template-columns: 1fr;

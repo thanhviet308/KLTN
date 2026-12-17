@@ -1,4 +1,7 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+
+const NEAR_BOTTOM_THRESHOLD_PX = 80;
+const SCROLL_SETTLE_DELAY_MS = 160;
 
 /**
  * Keeps a message timeline pinned to the latest message until the reader
@@ -19,14 +22,62 @@ export function useTimelineScroll({
   const list = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const initialScrollPending = useRef(true);
-  const manualScrollUntil = useRef(0);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+
+  const syncNearBottom = () => {
+    const node = list.current;
+    if (
+      !activeRef.current ||
+      initialScrollPending.current ||
+      !node ||
+      node.clientHeight <= 0
+    ) {
+      return;
+    }
+    const distanceFromBottom =
+      node.scrollHeight - node.scrollTop - node.clientHeight;
+    nearBottom.current = distanceFromBottom <= NEAR_BOTTOM_THRESHOLD_PX;
+  };
+
+  const scheduleSettleCheck = () => {
+    if (settleTimer.current !== undefined) {
+      clearTimeout(settleTimer.current);
+    }
+    settleTimer.current = setTimeout(() => {
+      settleTimer.current = undefined;
+      syncNearBottom();
+    }, SCROLL_SETTLE_DELAY_MS);
+  };
 
   useLayoutEffect(() => {
     if (active) {
       nearBottom.current = true;
       initialScrollPending.current = true;
-      manualScrollUntil.current = 0;
     }
+  }, [active, conversationId]);
+
+  useEffect(() => {
+    const container = list.current;
+    if (!active || !container) return;
+    const onScrollEnd = () => {
+      if (settleTimer.current !== undefined) {
+        clearTimeout(settleTimer.current);
+        settleTimer.current = undefined;
+      }
+      syncNearBottom();
+    };
+    container.addEventListener('scrollend', onScrollEnd, { passive: true });
+    return () => {
+      container.removeEventListener('scrollend', onScrollEnd);
+      if (settleTimer.current !== undefined) {
+        clearTimeout(settleTimer.current);
+        settleTimer.current = undefined;
+      }
+    };
   }, [active, conversationId]);
 
   useLayoutEffect(() => {
@@ -69,30 +120,15 @@ export function useTimelineScroll({
 
   /** Event handlers to spread onto the scrollable timeline element. */
   const handlers = {
-    onWheel: () => {
-      manualScrollUntil.current = Date.now() + 1000;
-    },
-    onTouchMove: () => {
-      manualScrollUntil.current = Date.now() + 1000;
-    },
-    onPointerDown: (event: React.PointerEvent<HTMLDivElement>) => {
-      if (event.target === event.currentTarget)
-        manualScrollUntil.current = Date.now() + 2000;
-    },
-    onPointerMove: (event: React.PointerEvent<HTMLDivElement>) => {
-      if (event.buttons) manualScrollUntil.current = Date.now() + 2000;
-    },
     onScroll: () => {
-      const node = list.current;
-      if (
-        active &&
-        !initialScrollPending.current &&
-        Date.now() <= manualScrollUntil.current &&
-        node &&
-        node.clientHeight > 0
-      )
-        nearBottom.current =
-          node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+      syncNearBottom();
+      scheduleSettleCheck();
+    },
+    onTouchEnd: () => {
+      scheduleSettleCheck();
+    },
+    onTouchCancel: () => {
+      scheduleSettleCheck();
     },
   };
 

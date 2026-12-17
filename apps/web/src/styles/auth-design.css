@@ -419,7 +419,9 @@
   .page .auth-topbar {
     left: 24px;
     right: 24px;
-    top: 22px;
+    top: 0;
+    height: auto;
+    padding-top: calc(22px + env(safe-area-inset-top, 0px));
   }
   .page .brand {
     font-size: 24px;

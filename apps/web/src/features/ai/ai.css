@@ -62,10 +62,13 @@
 
 .ai-dialog {
   width: min(680px, calc(100vw - 32px));
-  max-height: calc(var(--app-h, 100dvh) - 40px);
+  max-height: calc(
+    var(--app-h, 100dvh) - 40px - env(safe-area-inset-bottom, 0px)
+  );
   box-sizing: border-box;
   overflow-y: auto;
-  padding: 24px;
+  overscroll-behavior: contain;
+  padding: 24px 24px calc(24px + env(safe-area-inset-bottom, 0px));
   border: 1px solid #e8dfd3;
   border-radius: 24px;
   background: #fffdf9;
@@ -678,9 +681,26 @@
   cursor: pointer;
 }
 
+@media (max-width: 900px), (pointer: coarse) {
+  .voice-transcript-translate {
+    height: auto;
+    min-height: 36px;
+    padding: 0 8px;
+  }
+
+  .voice-transcript .voice-transcript-select,
+  .conversations .voice-transcript .voice-transcript-select,
+  .home-shell .conversations .voice-transcript .voice-transcript-select {
+    max-width: 112px;
+    height: auto;
+    min-height: 36px;
+    font-size: 16px !important;
+  }
+}
+
 @media (max-width: 600px) {
   .ai-dialog {
-    padding: 18px;
+    padding: 18px 18px calc(18px + env(safe-area-inset-bottom, 0px));
     border-radius: 18px;
   }
 
@@ -948,6 +968,62 @@
   cursor: default;
 }
 
+@media (max-width: 900px) {
+  .ai-chatbox-root,
+  .ai-chatbox-root.above-composer {
+    top: calc(
+      var(--app-top, 0px) + var(--app-h, 100dvh) - 10px -
+        env(safe-area-inset-bottom, 0px)
+    );
+    bottom: auto;
+    right: 12px;
+    transform: translateY(-100%);
+  }
+
+  .ai-chatbox-panel {
+    height: min(
+      500px,
+      calc(
+        var(--app-h, 100dvh) - 20px - env(safe-area-inset-top, 0px) -
+          env(safe-area-inset-bottom, 0px)
+      )
+    );
+    max-height: calc(
+      var(--app-h, 100dvh) - 20px - env(safe-area-inset-top, 0px) -
+        env(safe-area-inset-bottom, 0px)
+    );
+  }
+}
+
+@media (max-width: 680px) {
+  .ai-chatbox-root,
+  .ai-chatbox-root.above-composer {
+    left: 10px;
+    right: 10px;
+    top: calc(
+      var(--app-top, 0px) + var(--app-h, 100dvh) - 10px -
+        env(safe-area-inset-bottom, 0px)
+    );
+    bottom: auto;
+    transform: translateY(-100%);
+  }
+
+  .ai-chatbox-panel {
+    width: 100%;
+    height: min(
+      480px,
+      calc(
+        var(--app-h, 100dvh) - 20px - env(safe-area-inset-top, 0px) -
+          env(safe-area-inset-bottom, 0px)
+      )
+    );
+    max-height: calc(
+      var(--app-h, 100dvh) - 20px - env(safe-area-inset-top, 0px) -
+        env(safe-area-inset-bottom, 0px)
+    );
+  }
+}
+
 @media (max-width: 600px) {
   .voice-transcript {
     padding: 6px 9px;
@@ -979,17 +1055,5 @@
   .ai-dialog .ai-setting select {
     flex: 1 1 140px;
     min-width: 140px;
-  }
-
-  .ai-chatbox-root,
-  .ai-chatbox-root.above-composer {
-    left: 10px;
-    right: 10px;
-    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .ai-chatbox-panel {
-    width: 100%;
-    height: min(460px, calc(var(--app-h, 100dvh) - 84px));
   }
 }

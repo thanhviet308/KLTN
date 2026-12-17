@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -23,6 +23,10 @@ const peopleSectionCache = new Map<
   { rows: PersonRow[]; loadedAt: number }
 >();
 
+export function clearPeopleSectionCache() {
+  peopleSectionCache.clear();
+}
+
 export function PeopleScreen({
   incomingCount = 0,
   onIncomingCount,
@@ -30,6 +34,8 @@ export function PeopleScreen({
   onOpen,
   onSearch,
   presence,
+  requestedSection,
+  requestedSectionSeq,
 }: {
   incomingCount?: number;
   onIncomingCount?: (count: number) => void;
@@ -37,36 +43,50 @@ export function PeopleScreen({
   onOpen: (conversation: api.Conversation) => void;
   onSearch: () => void;
   presence: Record<string, Presence>;
+  requestedSection?: 'friends' | 'incoming' | 'outgoing';
+  requestedSectionSeq?: number;
 }) {
+  const initialSection = requestedSection ?? 'friends';
   const [section, setSection] = useState<'friends' | 'incoming' | 'outgoing'>(
-    'friends',
+    initialSection,
   );
   const userKey = api.user()?.id ?? 'anon';
   const cacheKey = `${userKey}:${section}`;
   const [rows, setRows] = useState<PersonRow[]>(
-    () => peopleSectionCache.get(`${userKey}:friends`)?.rows ?? [],
+    () => peopleSectionCache.get(`${userKey}:${initialSection}`)?.rows ?? [],
   );
   const [loading, setLoading] = useState(
-    () => !peopleSectionCache.has(`${userKey}:friends`),
+    () => !peopleSectionCache.has(`${userKey}:${initialSection}`),
   );
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const loadSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      loadSeqRef.current += 1;
+    };
+  }, []);
 
   const load = useCallback(
     async (refresh = false) => {
+      const seq = ++loadSeqRef.current;
       const cached = peopleSectionCache.get(cacheKey);
       if (refresh) {
         setRefreshing(true);
       } else if (cached) {
         setRows(cached.rows);
+        setRefreshing(false);
         if (Date.now() - cached.loadedAt < 25000) {
           setLoading(false);
           return;
         }
       } else {
+        setRows([]);
         setLoading(true);
+        setRefreshing(false);
       }
       setError('');
       try {
@@ -75,6 +95,7 @@ export function PeopleScreen({
             ? '/friends'
             : `/friend-requests?direction=${section}`;
         const loaded = await allPages<PersonRow>(path);
+        if (seq !== loadSeqRef.current) return;
         peopleSectionCache.set(cacheKey, {
           rows: loaded,
           loadedAt: Date.now(),
@@ -82,11 +103,14 @@ export function PeopleScreen({
         setRows(loaded);
         if (section === 'incoming') onIncomingCount?.(loaded.length);
       } catch (next) {
+        if (seq !== loadSeqRef.current) return;
         if (next instanceof api.ApiError && next.status === 401) onExpired();
         else setError(api.errorMessage(next));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (seq === loadSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [cacheKey, onExpired, onIncomingCount, section],
@@ -95,6 +119,25 @@ export function PeopleScreen({
   useEffect(() => {
     void load();
   }, [load]);
+
+  const lastRequestedSeqRef = React.useRef(requestedSectionSeq ?? 0);
+  useEffect(() => {
+    if (
+      requestedSection &&
+      requestedSectionSeq !== undefined &&
+      requestedSectionSeq !== lastRequestedSeqRef.current
+    ) {
+      lastRequestedSeqRef.current = requestedSectionSeq;
+      if (requestedSection === 'incoming') {
+        peopleSectionCache.delete(`${userKey}:incoming`);
+      }
+      if (section === requestedSection) {
+        void load(true);
+      } else {
+        setSection(requestedSection);
+      }
+    }
+  }, [load, requestedSection, requestedSectionSeq, section, userKey]);
 
   async function act(
     row: PersonRow,

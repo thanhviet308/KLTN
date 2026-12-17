@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -72,7 +73,7 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
     return normalizedEmail;
   }
 
-  function reset(nextMode: 'login' | 'register' | 'forgot') {
+  const reset = useCallback((nextMode: 'login' | 'register' | 'forgot') => {
     setMode(nextMode);
     setStep(1);
     setPassword('');
@@ -84,7 +85,16 @@ export function Login({ onLogin }: { onLogin: (user: api.User) => void }) {
     setError('');
     setNotice('');
     setEmailError('');
-  }
+  }, []);
+
+  useEffect(() => {
+    if (mode === 'login') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!busy) reset('login');
+      return true;
+    });
+    return () => sub.remove();
+  }, [busy, mode, reset]);
 
   async function run(work: () => Promise<void>) {
     if (busy) return;

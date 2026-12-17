@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Sparkles, X, Send, RotateCcw, Copy, Check } from 'lucide-react';
 import * as api from '../../lib/api';
+import { copyPlainText } from '../chat/touch-message-gestures';
 import { cachedAiEnabled, clearAiCache, resolveAiEnabled } from './ai-model';
 
 api.onSessionClear(clearAiCache);
@@ -154,14 +155,16 @@ export function AiChatbox({
   }
 
   async function copyTurn(turn: ChatTurn) {
-    try {
-      await navigator.clipboard.writeText(turn.text);
+    const ok = await copyPlainText(turn.text);
+    if (!mounted.current) return;
+    if (ok) {
+      setError('');
       setCopiedId(turn.id);
       window.setTimeout(() => {
         if (mounted.current)
           setCopiedId((current) => (current === turn.id ? undefined : current));
       }, 2000);
-    } catch {
+    } else {
       setError('Không thể sao chép tự động. Hãy bôi đen văn bản để sao chép.');
     }
   }

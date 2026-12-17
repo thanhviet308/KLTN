@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
@@ -9,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import * as api from '../../api';
 import { UiGlyph } from '../../components/Icons';
 
@@ -225,6 +227,8 @@ export function selectAiSources(
   return { sources: textMsgs.slice(-25) };
 }
 
+const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+
 export function AiHelperModal({
   visible,
   initialMode,
@@ -232,6 +236,7 @@ export function AiHelperModal({
   messages,
   targetMessage,
   onClose,
+  onExpired,
   onUseReply,
 }: {
   visible: boolean;
@@ -240,8 +245,10 @@ export function AiHelperModal({
   messages: api.Message[];
   targetMessage?: api.Message;
   onClose: () => void;
+  onExpired?: () => void;
   onUseReply: (text: string) => void;
 }) {
+  const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
   const [mode, setMode] = useState<AiHelperMode>(initialMode);
   const [language, setLanguage] = useState<string>('en');
   const [busy, setBusy] = useState(false);
@@ -249,10 +256,25 @@ export function AiHelperModal({
   const [result, setResult] = useState<AiResult>();
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [draft, setDraft] = useState('');
+  const requestIdRef = useRef(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    if (!visible) return;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestIdRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    requestIdRef.current += 1;
+    if (!visible) {
+      setBusy(false);
+      return;
+    }
     setMode(initialMode);
+    setBusy(false);
     setError('');
     setResult(undefined);
   }, [visible, initialMode, targetMessage]);
@@ -267,6 +289,7 @@ export function AiHelperModal({
       setError('Chưa có tin nhắn văn bản nào để AI xử lý.');
       return;
     }
+    const reqId = ++requestIdRef.current;
     setBusy(true);
     setError('');
     setResult(undefined);
@@ -293,20 +316,30 @@ export function AiHelperModal({
         'POST',
         35000,
       );
+      if (!mountedRef.current || requestIdRef.current !== reqId) return;
       setResult(res.result);
     } catch (e) {
+      if (!mountedRef.current || requestIdRef.current !== reqId) return;
+      if (e instanceof api.ApiError && e.status === 401 && onExpired) {
+        onExpired();
+        return;
+      }
       setError(api.errorMessage(e));
     } finally {
-      setBusy(false);
+      if (mountedRef.current && requestIdRef.current === reqId) {
+        setBusy(false);
+      }
     }
   }
 
   async function sendAiChat(promptText = draft) {
     const clean = promptText.trim();
     if (!clean || busy) return;
+    const reqId = ++requestIdRef.current;
+    const turnId = `${Date.now()}-${reqId}-u`;
     const nextTurns: ChatTurn[] = [
       ...turns.slice(-18),
-      { id: `${Date.now()}-u`, role: 'user', text: clean },
+      { id: turnId, role: 'user', text: clean },
     ];
     setTurns(nextTurns);
     setDraft('');
@@ -326,19 +359,29 @@ export function AiHelperModal({
         'POST',
         35000,
       );
+      if (!mountedRef.current || requestIdRef.current !== reqId) return;
       setTurns([
         ...nextTurns,
         {
-          id: `${Date.now()}-m`,
+          id: `${Date.now()}-${reqId}-m`,
           role: 'model',
           text: res.result.reply,
           suggestions: res.result.suggestions,
         },
       ]);
     } catch (e) {
+      if (!mountedRef.current || requestIdRef.current !== reqId) return;
+      setTurns(prev => prev.filter(turn => turn.id !== turnId));
+      if (e instanceof api.ApiError && e.status === 401 && onExpired) {
+        onExpired();
+        return;
+      }
+      setDraft(current => (current.trim() ? current : clean));
       setError(api.errorMessage(e));
     } finally {
-      setBusy(false);
+      if (mountedRef.current && requestIdRef.current === reqId) {
+        setBusy(false);
+      }
     }
   }
 
@@ -349,215 +392,228 @@ export function AiHelperModal({
       visible={visible}
       onRequestClose={onClose}
     >
-      <Pressable style={aiStyles.backdrop} onPress={onClose}>
-        <Pressable style={aiStyles.card} onPress={() => {}}>
-          <View style={aiStyles.header}>
-            <View style={{ flex: 1 }}>
-              <Text style={aiStyles.title}>✦ Trợ lý AI PingPong</Text>
-              <Text style={aiStyles.subtitle}>
-                Tóm tắt, dịch thuật, gợi ý trả lời &amp; soạn tin nhắn
-              </Text>
-            </View>
-            <Pressable
-              accessibilityLabel="Đóng"
-              onPress={onClose}
-              style={aiStyles.closeBtn}
-            >
-              <UiGlyph name="close" color="#5d493f" size={16} />
-            </Pressable>
-          </View>
-
-          <View style={aiStyles.tabs}>
-            {(
-              [
-                ['summary', 'Tóm tắt'],
-                ['replies', 'Gợi ý đáp'],
-                ['translate', 'Dịch'],
-                ['chat', 'Hỏi AI'],
-              ] as const
-            ).map(([key, label]) => (
-              <Pressable
-                key={key}
-                onPress={() => {
-                  setMode(key);
-                  setError('');
-                  setResult(undefined);
-                }}
-                style={[aiStyles.tab, mode === key && aiStyles.tabActive]}
-              >
-                <Text
-                  style={[
-                    aiStyles.tabText,
-                    mode === key && aiStyles.tabTextActive,
-                  ]}
-                >
-                  {label}
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <Pressable
+          style={[
+            aiStyles.backdrop,
+            {
+              paddingTop: Math.max(insets.top, 16),
+              paddingBottom: Math.max(insets.bottom, 16),
+            },
+          ]}
+          onPress={onClose}
+        >
+          <Pressable style={aiStyles.card} onPress={() => {}}>
+            <View style={aiStyles.header}>
+              <View style={{ flex: 1 }}>
+                <Text style={aiStyles.title}>✦ Trợ lý AI PingPong</Text>
+                <Text style={aiStyles.subtitle}>
+                  Tóm tắt, dịch thuật, gợi ý trả lời &amp; soạn tin nhắn
                 </Text>
+              </View>
+              <Pressable
+                accessibilityLabel="Đóng"
+                onPress={onClose}
+                style={aiStyles.closeBtn}
+              >
+                <UiGlyph name="close" color="#5d493f" size={16} />
               </Pressable>
-            ))}
-          </View>
+            </View>
 
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={aiStyles.body}
-          >
-            {mode === 'chat' ? (
-              <>
-                {!turns.length && (
-                  <View style={{ gap: 6 }}>
-                    <Text style={aiStyles.hint}>Gợi ý câu hỏi nhanh:</Text>
-                    {STARTERS.map(s => (
-                      <Pressable
-                        key={s}
-                        onPress={() => void sendAiChat(s)}
-                        style={aiStyles.replyChip}
-                      >
-                        <Text style={aiStyles.replyChipText}>{s}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                )}
-                {turns.map(turn => (
-                  <View
-                    key={turn.id}
-                    style={[
-                      aiStyles.turnBubble,
-                      turn.role === 'user'
-                        ? aiStyles.turnUser
-                        : aiStyles.turnModel,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        aiStyles.turnText,
-                        turn.role === 'user' && { color: '#fffdf9' },
-                      ]}
-                    >
-                      {turn.text}
-                    </Text>
-                    {turn.role === 'model' && (
-                      <Pressable
-                        onPress={() => {
-                          onUseReply(turn.text);
-                          onClose();
-                        }}
-                        style={{ marginTop: 6 }}
-                      >
-                        <Text style={aiStyles.useLink}>
-                          Chèn vào ô tin nhắn ↗
-                        </Text>
-                      </Pressable>
-                    )}
-                  </View>
-                ))}
-                {busy && <ActivityIndicator color="#b75020" />}
-                <View style={aiStyles.chatInputRow}>
-                  <TextInput
-                    editable={!busy}
-                    maxLength={2000}
-                    onChangeText={setDraft}
-                    placeholder="Nhập yêu cầu cho AI…"
-                    placeholderTextColor="#8c7662"
-                    style={[aiStyles.input, { flex: 1 }]}
-                    value={draft}
-                  />
-                  <Pressable
-                    disabled={busy || !draft.trim()}
-                    onPress={() => void sendAiChat()}
-                    style={[
-                      aiStyles.primaryBtn,
-                      (busy || !draft.trim()) && { opacity: 0.55 },
-                    ]}
-                  >
-                    <Text style={aiStyles.primaryBtnText}>Gửi</Text>
-                  </Pressable>
-                </View>
-              </>
-            ) : (
-              <>
-                {mode === 'translate' && (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={{ gap: 6 }}
-                  >
-                    {LANGUAGES.map(([code, label]) => (
-                      <Pressable
-                        key={code}
-                        onPress={() => setLanguage(code)}
-                        style={[
-                          aiStyles.langChip,
-                          language === code && aiStyles.tabActive,
-                        ]}
-                      >
-                        <Text style={aiStyles.tabText}>{label}</Text>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                )}
-
+            <View style={aiStyles.tabs}>
+              {(
+                [
+                  ['summary', 'Tóm tắt'],
+                  ['replies', 'Gợi ý đáp'],
+                  ['translate', 'Dịch'],
+                  ['chat', 'Hỏi AI'],
+                ] as const
+              ).map(([key, label]) => (
                 <Pressable
-                  disabled={busy}
-                  onPress={() => void runConversationAi(mode)}
-                  style={[aiStyles.primaryBtn, busy && { opacity: 0.6 }]}
+                  key={key}
+                  onPress={() => {
+                    requestIdRef.current += 1;
+                    setMode(key);
+                    setBusy(false);
+                    setError('');
+                    setResult(undefined);
+                  }}
+                  style={[aiStyles.tab, mode === key && aiStyles.tabActive]}
                 >
-                  <Text style={aiStyles.primaryBtnText}>
-                    {busy
-                      ? 'AI đang xử lý…'
-                      : mode === 'summary'
-                        ? 'Tóm tắt 25 tin nhắn gần nhất'
-                        : mode === 'replies'
-                          ? targetMessage
-                            ? 'Gợi ý trả lời tin nhắn đã chọn'
-                            : 'Tạo gợi ý câu trả lời'
-                          : targetMessage
-                            ? 'Dịch tin nhắn đã chọn'
-                            : 'Dịch tin nhắn gần nhất'}
+                  <Text
+                    style={[
+                      aiStyles.tabText,
+                      mode === key && aiStyles.tabTextActive,
+                    ]}
+                  >
+                    {label}
                   </Text>
                 </Pressable>
+              ))}
+            </View>
 
-                {!!result && (
-                  <View style={aiStyles.resultBox}>
-                    {mode === 'summary' && !!result.summary && (
-                      <>
-                        <Text style={aiStyles.resultText}>
-                          {result.summary}
-                        </Text>
-                        {result.tasks.map((task, idx) => (
-                          <Text key={idx} style={aiStyles.bulletText}>
-                            • Việc cần làm: {task}
-                          </Text>
-                        ))}
-                      </>
-                    )}
-                    {mode === 'translate' && !!result.translation && (
-                      <Text style={aiStyles.resultText}>
-                        {result.translation}
-                      </Text>
-                    )}
-                    {mode === 'replies' &&
-                      result.replies.map((rep, idx) => (
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={aiStyles.body}
+            >
+              {mode === 'chat' ? (
+                <>
+                  {!turns.length && (
+                    <View style={{ gap: 6 }}>
+                      <Text style={aiStyles.hint}>Gợi ý câu hỏi nhanh:</Text>
+                      {STARTERS.map(s => (
                         <Pressable
-                          key={idx}
-                          onPress={() => {
-                            onUseReply(rep);
-                            onClose();
-                          }}
+                          key={s}
+                          onPress={() => void sendAiChat(s)}
                           style={aiStyles.replyChip}
                         >
-                          <Text style={aiStyles.replyChipText}>{rep}</Text>
-                          <Text style={aiStyles.useLink}>Dùng câu này ↗</Text>
+                          <Text style={aiStyles.replyChipText}>{s}</Text>
                         </Pressable>
                       ))}
+                    </View>
+                  )}
+                  {turns.map(turn => (
+                    <View
+                      key={turn.id}
+                      style={[
+                        aiStyles.turnBubble,
+                        turn.role === 'user'
+                          ? aiStyles.turnUser
+                          : aiStyles.turnModel,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          aiStyles.turnText,
+                          turn.role === 'user' && { color: '#fffdf9' },
+                        ]}
+                      >
+                        {turn.text}
+                      </Text>
+                      {turn.role === 'model' && (
+                        <Pressable
+                          onPress={() => {
+                            onUseReply(turn.text);
+                            onClose();
+                          }}
+                          style={{ marginTop: 6 }}
+                        >
+                          <Text style={aiStyles.useLink}>
+                            Chèn vào ô tin nhắn ↗
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  ))}
+                  {busy && <ActivityIndicator color="#b75020" />}
+                  <View style={aiStyles.chatInputRow}>
+                    <TextInput
+                      editable={!busy}
+                      maxLength={2000}
+                      onChangeText={setDraft}
+                      placeholder="Nhập yêu cầu cho AI…"
+                      placeholderTextColor="#8c7662"
+                      style={[aiStyles.input, { flex: 1 }]}
+                      value={draft}
+                    />
+                    <Pressable
+                      disabled={busy || !draft.trim()}
+                      onPress={() => void sendAiChat()}
+                      style={[
+                        aiStyles.primaryBtn,
+                        (busy || !draft.trim()) && { opacity: 0.55 },
+                      ]}
+                    >
+                      <Text style={aiStyles.primaryBtnText}>Gửi</Text>
+                    </Pressable>
                   </View>
-                )}
-              </>
-            )}
+                </>
+              ) : (
+                <>
+                  {mode === 'translate' && (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{ gap: 6 }}
+                    >
+                      {LANGUAGES.map(([code, label]) => (
+                        <Pressable
+                          key={code}
+                          onPress={() => setLanguage(code)}
+                          style={[
+                            aiStyles.langChip,
+                            language === code && aiStyles.tabActive,
+                          ]}
+                        >
+                          <Text style={aiStyles.tabText}>{label}</Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  )}
 
-            {!!error && <Text style={aiStyles.errorText}>{error}</Text>}
-          </ScrollView>
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => void runConversationAi(mode)}
+                    style={[aiStyles.primaryBtn, busy && { opacity: 0.6 }]}
+                  >
+                    <Text style={aiStyles.primaryBtnText}>
+                      {busy
+                        ? 'AI đang xử lý…'
+                        : mode === 'summary'
+                          ? 'Tóm tắt 25 tin nhắn gần nhất'
+                          : mode === 'replies'
+                            ? targetMessage
+                              ? 'Gợi ý trả lời tin nhắn đã chọn'
+                              : 'Tạo gợi ý câu trả lời'
+                            : targetMessage
+                              ? 'Dịch tin nhắn đã chọn'
+                              : 'Dịch tin nhắn gần nhất'}
+                    </Text>
+                  </Pressable>
+
+                  {!!result && (
+                    <View style={aiStyles.resultBox}>
+                      {mode === 'summary' && !!result.summary && (
+                        <>
+                          <Text style={aiStyles.resultText}>
+                            {result.summary}
+                          </Text>
+                          {result.tasks.map((task, idx) => (
+                            <Text key={idx} style={aiStyles.bulletText}>
+                              • Việc cần làm: {task}
+                            </Text>
+                          ))}
+                        </>
+                      )}
+                      {mode === 'translate' && !!result.translation && (
+                        <Text style={aiStyles.resultText}>
+                          {result.translation}
+                        </Text>
+                      )}
+                      {mode === 'replies' &&
+                        result.replies.map((rep, idx) => (
+                          <Pressable
+                            key={idx}
+                            onPress={() => {
+                              onUseReply(rep);
+                              onClose();
+                            }}
+                            style={aiStyles.replyChip}
+                          >
+                            <Text style={aiStyles.replyChipText}>{rep}</Text>
+                            <Text style={aiStyles.useLink}>Dùng câu này ↗</Text>
+                          </Pressable>
+                        ))}
+                    </View>
+                  )}
+                </>
+              )}
+
+              {!!error && <Text style={aiStyles.errorText}>{error}</Text>}
+            </ScrollView>
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

@@ -1,5 +1,11 @@
-import React, { useState } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import {
   CHESS_PIECES,
   GAME_INFO,
@@ -407,6 +413,8 @@ export function GroupQuizArenaStage({
   );
 }
 
+export const MIN_CARO_CELL_SIZE = 30;
+
 export function GridBoardStage({
   game,
   myMark,
@@ -432,21 +440,247 @@ export function GridBoardStage({
 }) {
   const { width } = useWindowDimensions();
   const info = GAME_INFO[game.gameType];
-  if (!info) return null;
+  const rows = info?.rows ?? 1;
+  const columns = info?.columns ?? 1;
+  const isCaro = game.gameType === 'caro';
 
   const maxBoardWidth = Math.min(width - 44, 380);
-  const gap = info.columns >= 9 ? 1 : info.columns >= 6 ? 2 : 4;
-  const cellSize = Math.floor(
-    (maxBoardWidth - 12 - gap * (info.columns - 1)) / info.columns,
+  const gap = columns >= 9 ? 1 : columns >= 6 ? 2 : 4;
+  const fitCellSize = Math.floor(
+    (maxBoardWidth - 12 - gap * (columns - 1)) / columns,
   );
+  const cellSize = isCaro
+    ? Math.max(fitCellSize, MIN_CARO_CELL_SIZE)
+    : fitCellSize;
   const cellHeight =
     game.gameType === 'group_truth_dare' || game.gameType === 'memory_match'
       ? Math.max(cellSize, 66)
       : cellSize;
 
+  const boardInnerWidth = columns * cellSize + gap * (columns - 1) + 12;
+  const boardInnerHeight = rows * cellHeight + gap * (rows - 1) + 12;
+  const scrollViewportWidth = Math.min(Math.max(width - 28, 260), 420);
+  const scrollViewportHeight = Math.min(scrollViewportWidth, 380);
+  const isScrollableBoard = Boolean(
+    info &&
+    isCaro &&
+    (boardInnerWidth > scrollViewportWidth ||
+      boardInnerHeight > scrollViewportHeight),
+  );
+
+  const hScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const vScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const didLayoutCenterRef = useRef<string | null>(null);
+
+  const centerCaroBoard = useCallback(
+    (animated = false) => {
+      if (!isScrollableBoard) return;
+      const focusCell =
+        lastMoveCells.size > 0
+          ? Array.from(lastMoveCells)[0]!
+          : Math.floor(rows / 2) * columns + Math.floor(columns / 2);
+      const focusRow = Math.floor(focusCell / columns);
+      const focusCol = focusCell % columns;
+      const cellPitch = cellSize + gap;
+      const targetX = Math.max(
+        0,
+        Math.min(
+          Math.max(0, boardInnerWidth - scrollViewportWidth),
+          6 + focusCol * cellPitch + cellSize / 2 - scrollViewportWidth / 2,
+        ),
+      );
+      const targetY = Math.max(
+        0,
+        Math.min(
+          Math.max(0, boardInnerHeight - scrollViewportHeight),
+          6 + focusRow * cellPitch + cellHeight / 2 - scrollViewportHeight / 2,
+        ),
+      );
+      hScrollRef.current?.scrollTo({ x: targetX, animated });
+      vScrollRef.current?.scrollTo({ y: targetY, animated });
+    },
+    [
+      boardInnerHeight,
+      boardInnerWidth,
+      cellHeight,
+      cellSize,
+      columns,
+      gap,
+      isScrollableBoard,
+      lastMoveCells,
+      rows,
+      scrollViewportHeight,
+      scrollViewportWidth,
+    ],
+  );
+
+  const centerCaroBoardRef = useRef(centerCaroBoard);
+  centerCaroBoardRef.current = centerCaroBoard;
+
+  useEffect(() => {
+    if (!isScrollableBoard) {
+      didLayoutCenterRef.current = null;
+      return;
+    }
+    const raf = requestAnimationFrame(() => centerCaroBoardRef.current(false));
+    return () => cancelAnimationFrame(raf);
+  }, [game.id, isScrollableBoard]);
+
+  if (!info) return null;
+
   const isConnectFour = game.gameType === 'connect_four';
   const isOthello = game.gameType === 'othello';
   const isChessLike = game.gameType === 'chess' || game.gameType === 'checkers';
+
+  const gridRows = Array.from({ length: info.rows }, (_, r) => (
+    <React.Fragment key={r}>
+      {game.gameType === 'xiangqi' && r === 5 && (
+        <View style={s.xiangqiRiver}>
+          <Text style={s.xiangqiRiverText}>楚 河 · SỞ HÀ</Text>
+          <Text style={s.xiangqiRiverText}>HÁN GIỚI · 漢 界</Text>
+        </View>
+      )}
+      <View
+        style={[
+          s.boardRow,
+          {
+            gap,
+            marginTop: r === 0 ? 0 : gap,
+          },
+        ]}
+      >
+        {Array.from({ length: info.columns }, (_, c) => {
+          const cell = r * info.columns + c;
+          const value = game.board[cell] ?? 0;
+          const isDark = (r + c) % 2 === 1;
+          const isWinning = winningCells.has(cell);
+          const isLastMove = lastMoveCells.has(cell);
+          const isSelected = selectedFrom === cell;
+          const isValidTarget = validStepTargets.has(cell);
+          const ownPiece = isOwnCell(game.gameType, value, myMark);
+          const isOthelloValid = othelloValidMap.has(cell);
+
+          const canClick =
+            !busy &&
+            myTurn &&
+            (info.stepMove
+              ? ownPiece || isValidTarget
+              : isConnectFour
+                ? !game.board[c]
+                : isOthello
+                  ? isOthelloValid
+                  : game.gameType === 'memory_match' ||
+                      game.gameType === 'treasure_hunt' ||
+                      game.gameType === 'sudoku_duel'
+                    ? value === 0 ||
+                      (game.gameType === 'memory_match' &&
+                        (game.board[18] ?? -1) === -1 &&
+                        ((game.board[19] ?? -1) === cell ||
+                          (game.board[20] ?? -1) === cell))
+                    : !value);
+
+          let bg = '#fbf4e8';
+          if (isChessLike) bg = isDark ? '#b58863' : '#f0d9b5';
+          else if (isOthello) bg = '#247d4f';
+          else if (isConnectFour) bg = '#153a5b';
+          else if (game.gameType === 'sudoku_duel') {
+            bg = (r < 2 && c < 2) || (r >= 2 && c >= 2) ? '#f5eadb' : '#fffdf9';
+          } else if (game.gameType === 'xiangqi') {
+            bg = '#ebd2ab';
+          }
+
+          if (isLastMove) bg = '#fde7b2';
+          if (isWinning) bg = '#ffd666';
+          if (isSelected) bg = '#f7c59f';
+
+          return (
+            <Pressable
+              key={cell}
+              disabled={!canClick}
+              onPress={() => onCellPress(cell)}
+              style={{
+                width: cellSize,
+                height: cellHeight,
+                backgroundColor: bg,
+                borderRadius: info.columns <= 6 ? 8 : info.columns <= 8 ? 4 : 2,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderWidth: isSelected || isValidTarget ? 2 : 0.5,
+                borderColor: isSelected
+                  ? '#b75020'
+                  : isValidTarget
+                    ? value
+                      ? '#dc2626'
+                      : '#16a34a'
+                    : isOthello
+                      ? '#185c38'
+                      : '#cdb497',
+              }}
+            >
+              {renderCellVisual(
+                game.gameType,
+                value,
+                cellSize,
+                isOthelloValid || (isValidTarget && !value),
+                game.id,
+              )}
+            </Pressable>
+          );
+        })}
+      </View>
+    </React.Fragment>
+  ));
+
+  if (isScrollableBoard) {
+    return (
+      <View style={s.boardOuter}>
+        <View
+          style={[
+            s.caroScrollFrame,
+            { width: scrollViewportWidth, height: scrollViewportHeight },
+          ]}
+        >
+          <ScrollView
+            ref={vScrollRef}
+            bounces={false}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator
+            onContentSizeChange={() => {
+              if (didLayoutCenterRef.current !== game.id) {
+                didLayoutCenterRef.current = game.id;
+                centerCaroBoardRef.current(false);
+              }
+            }}
+          >
+            <ScrollView
+              ref={hScrollRef}
+              bounces={false}
+              horizontal
+              nestedScrollEnabled
+              showsHorizontalScrollIndicator
+              contentContainerStyle={s.caroBoardContent}
+            >
+              <View>{gridRows}</View>
+            </ScrollView>
+          </ScrollView>
+        </View>
+        <View style={[s.caroScrollHintRow, { width: scrollViewportWidth }]}>
+          <Text style={s.caroScrollHintText}>
+            Vuốt ngang/dọc để xem toàn bàn 15×15
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => centerCaroBoard(true)}
+            style={s.caroCenterBtn}
+          >
+            <Text style={s.caroCenterBtnText}>
+              {lastMoveCells.size > 0 ? 'Về nước mới' : 'Về giữa bàn'}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={s.boardOuter}>
@@ -457,108 +691,7 @@ export function GridBoardStage({
           isOthello && s.boardFrameGreen,
         ]}
       >
-        {Array.from({ length: info.rows }, (_, r) => (
-          <React.Fragment key={r}>
-            {game.gameType === 'xiangqi' && r === 5 && (
-              <View style={s.xiangqiRiver}>
-                <Text style={s.xiangqiRiverText}>楚 河 · SỞ HÀ</Text>
-                <Text style={s.xiangqiRiverText}>HÁN GIỚI · 漢 界</Text>
-              </View>
-            )}
-            <View
-              style={[
-                s.boardRow,
-                {
-                  gap,
-                  marginTop: r === 0 ? 0 : gap,
-                },
-              ]}
-            >
-              {Array.from({ length: info.columns }, (_, c) => {
-                const cell = r * info.columns + c;
-                const value = game.board[cell] ?? 0;
-                const isDark = (r + c) % 2 === 1;
-                const isWinning = winningCells.has(cell);
-                const isLastMove = lastMoveCells.has(cell);
-                const isSelected = selectedFrom === cell;
-                const isValidTarget = validStepTargets.has(cell);
-                const ownPiece = isOwnCell(game.gameType, value, myMark);
-                const isOthelloValid = othelloValidMap.has(cell);
-
-                const canClick =
-                  !busy &&
-                  myTurn &&
-                  (info.stepMove
-                    ? ownPiece || isValidTarget
-                    : isConnectFour
-                      ? !game.board[c]
-                      : isOthello
-                        ? isOthelloValid
-                        : game.gameType === 'memory_match' ||
-                            game.gameType === 'treasure_hunt' ||
-                            game.gameType === 'sudoku_duel'
-                          ? value === 0 ||
-                            (game.gameType === 'memory_match' &&
-                              (game.board[18] ?? -1) === -1 &&
-                              ((game.board[19] ?? -1) === cell ||
-                                (game.board[20] ?? -1) === cell))
-                          : !value);
-
-                let bg = '#fbf4e8';
-                if (isChessLike) bg = isDark ? '#b58863' : '#f0d9b5';
-                else if (isOthello) bg = '#247d4f';
-                else if (isConnectFour) bg = '#153a5b';
-                else if (game.gameType === 'sudoku_duel') {
-                  bg =
-                    (r < 2 && c < 2) || (r >= 2 && c >= 2)
-                      ? '#f5eadb'
-                      : '#fffdf9';
-                } else if (game.gameType === 'xiangqi') {
-                  bg = '#ebd2ab';
-                }
-
-                if (isLastMove) bg = '#fde7b2';
-                if (isWinning) bg = '#ffd666';
-                if (isSelected) bg = '#f7c59f';
-
-                return (
-                  <Pressable
-                    key={cell}
-                    disabled={!canClick}
-                    onPress={() => onCellPress(cell)}
-                    style={{
-                      width: cellSize,
-                      height: cellHeight,
-                      backgroundColor: bg,
-                      borderRadius:
-                        info.columns <= 6 ? 8 : info.columns <= 8 ? 4 : 2,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      borderWidth: isSelected || isValidTarget ? 2 : 0.5,
-                      borderColor: isSelected
-                        ? '#b75020'
-                        : isValidTarget
-                          ? value
-                            ? '#dc2626'
-                            : '#16a34a'
-                          : isOthello
-                            ? '#185c38'
-                            : '#cdb497',
-                    }}
-                  >
-                    {renderCellVisual(
-                      game.gameType,
-                      value,
-                      cellSize,
-                      isOthelloValid || (isValidTarget && !value),
-                      game.id,
-                    )}
-                  </Pressable>
-                );
-              })}
-            </View>
-          </React.Fragment>
-        ))}
+        {gridRows}
       </View>
     </View>
   );

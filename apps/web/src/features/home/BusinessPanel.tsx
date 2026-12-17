@@ -25,6 +25,7 @@ import {
   type BusinessTier,
 } from '@chat/contracts';
 import './business-panel.css';
+import { copyPlainText } from '../chat/touch-message-gestures';
 import { InvoiceHistory, InvoiceOptions } from './DemoInvoiceView';
 import { PlanArtwork } from './PlanArtwork';
 
@@ -216,15 +217,12 @@ export function BusinessPanel({
   }, [checkout.paid, status, user.isBusiness, user.businessTier, onPaid]);
 
   async function copyValue(field: string, value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedField(field);
-      window.setTimeout(() => {
-        setCopiedField((current) => (current === field ? null : current));
-      }, 2000);
-    } catch {
-      // Clipboard may be unavailable in restricted contexts.
-    }
+    const copied = await copyPlainText(value);
+    if (!copied) return;
+    setCopiedField(field);
+    window.setTimeout(() => {
+      setCopiedField((current) => (current === field ? null : current));
+    }, 2000);
   }
 
   const litePlan = status?.plans.find(

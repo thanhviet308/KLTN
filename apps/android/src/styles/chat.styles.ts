@@ -674,4 +674,122 @@ export const chatStyles = {
   sheetOptionTextDanger: {
     color: '#b5473c',
   },
+  chatHidden: {
+    display: 'none',
+  },
+  darkPage: {
+    backgroundColor: '#1f2b40',
+  },
+  darkHeader: {
+    backgroundColor: '#162033',
+    borderBottomColor: '#2b3a55',
+  },
+  darkSearchBar: {
+    backgroundColor: '#162033',
+    borderBottomColor: '#2b3a55',
+  },
+  darkButtonActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  darkPrimaryText: {
+    color: '#f1f5f9',
+  },
+  darkSecondaryText: {
+    color: '#cbd5e1',
+  },
+  darkMutedText: {
+    color: '#94a3b8',
+  },
+  darkOnlineText: {
+    color: '#34d399',
+  },
+  darkAccentText: {
+    color: '#fdba74',
+  },
+  darkBannerCard: {
+    backgroundColor: '#25334a',
+    borderColor: '#3b4c6b',
+  },
+  darkEmptySymbol: {
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  darkLoadOlder: {
+    backgroundColor: 'rgba(148, 163, 184, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(203, 213, 225, 0.25)',
+  },
+  darkTimeDividerLine: {
+    backgroundColor: 'rgba(148, 163, 184, 0.28)',
+  },
+  darkBubblePeer: {
+    backgroundColor: '#2b3a55',
+    borderColor: '#3d4f6f',
+  },
+  darkBubblePeerMediaLight: {
+    backgroundColor: '#f1f5f9',
+    borderColor: '#cbd5e1',
+  },
+  darkBubbleHighlighted: {
+    borderWidth: 2,
+    borderColor: '#fbbf24',
+    backgroundColor: '#3b4a68',
+  },
+  darkReplyQuoteBox: {
+    backgroundColor: 'rgba(30, 41, 59, 0.92)',
+    borderColor: '#475569',
+    borderLeftColor: '#fdba74',
+  },
+  darkReplyQuoteText: {
+    color: '#e2e8f0',
+  },
+  darkGameInviteCard: {
+    backgroundColor: '#1e293b',
+    borderColor: '#475569',
+  },
+  darkGameInviteBadge: {
+    backgroundColor: 'rgba(253, 186, 116, 0.18)',
+  },
+  darkSearchJumpChip: {
+    backgroundColor: '#2b3a55',
+    borderColor: '#475569',
+  },
+  darkReactionChip: {
+    backgroundColor: '#2b3a55',
+    borderColor: '#475569',
+  },
+  darkReactionChipActive: {
+    backgroundColor: '#4a3228',
+    borderColor: '#e07b47',
+  },
+  darkScrollDownFab: {
+    backgroundColor: '#334155',
+    borderWidth: 1,
+    borderColor: '#64748b',
+  },
+  darkTypingNote: {
+    backgroundColor: '#1f2b40',
+  },
+  darkTypingBubble: {
+    backgroundColor: '#2b3a55',
+    borderColor: '#3d4f6f',
+  },
+  darkTypingDot: {
+    backgroundColor: '#cbd5e1',
+  },
+  darkComposerContext: {
+    backgroundColor: '#1b273c',
+    borderTopColor: '#2b3a55',
+  },
+  darkComposerShell: {
+    backgroundColor: '#162033',
+    borderTopColor: '#2b3a55',
+  },
+  darkComposer: {
+    backgroundColor: '#25334a',
+    borderColor: '#3b4c6b',
+  },
+  darkEmojiPickerCard: {
+    backgroundColor: '#25334a',
+    borderColor: '#3b4c6b',
+  },
 } satisfies Record<string, ViewStyle | TextStyle | ImageStyle>;

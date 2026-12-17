@@ -159,4 +159,90 @@ describe('SharedChatSocket server-initiated disconnect recovery', () => {
 
     handle.release();
   });
+
+  test('connect(true) disconnects and reconnects with refreshed token even when already connected', async () => {
+    const refreshSpy = jest.spyOn(api, 'refresh').mockResolvedValue({
+      accessToken: 'rotated-token',
+      refreshToken: 'rotated-refresh',
+      expiresIn: 900,
+      user: { id: 'me', email: 'me@test.local', displayName: 'Me' },
+    });
+    jest
+      .spyOn(api, 'accessToken')
+      .mockResolvedValueOnce('initial-token')
+      .mockResolvedValueOnce('rotated-token');
+
+    const handle = acquireChatSocket();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockSocket.connected).toBe(true);
+    expect(mockSocket.auth).toEqual({ accessToken: 'initial-token' });
+
+    mockSocket.connect.mockClear();
+    mockSocket.disconnect.mockClear();
+
+    await handle.connect(true);
+
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(mockSocket.auth).toEqual({ accessToken: 'rotated-token' });
+    expect(mockSocket.disconnect).toHaveBeenCalledTimes(1);
+    expect(mockSocket.connect).toHaveBeenCalledTimes(1);
+    expect(mockSocket.connected).toBe(true);
+
+    handle.release();
+  });
+
+  test('AppState resume resets Doze zombie socket after >5s in background but skips brief pauses', async () => {
+    let appStateHandler: ((state: string) => void) | undefined;
+    jest
+      .spyOn(AppState, 'addEventListener')
+      .mockImplementation((_event, handler) => {
+        appStateHandler = handler as (state: string) => void;
+        return { remove: jest.fn() } as unknown as ReturnType<
+          typeof AppState.addEventListener
+        >;
+      });
+    jest.spyOn(api, 'accessToken').mockResolvedValue('live-token');
+
+    const handle = acquireChatSocket();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockSocket.connected).toBe(true);
+    expect(appStateHandler).toBeDefined();
+
+    mockSocket.disconnect.mockClear();
+    mockSocket.connect.mockClear();
+
+    // Brief 1s background switch while connected: no unnecessary reset.
+    appStateHandler!('background');
+    jest.advanceTimersByTime(1000);
+    appStateHandler!('active');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockSocket.disconnect).not.toHaveBeenCalled();
+    expect(mockSocket.connect).not.toHaveBeenCalled();
+
+    // Longer 6s background (Android Doze window) while socket still claims connected: force clean reconnect.
+    appStateHandler!('background');
+    jest.advanceTimersByTime(6000);
+    appStateHandler!('active');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockSocket.disconnect).toHaveBeenCalledTimes(1);
+    expect(mockSocket.connect).toHaveBeenCalledTimes(1);
+
+    // Disconnected socket reconnects immediately even after a short pause.
+    mockSocket.connected = false;
+    mockSocket.disconnect.mockClear();
+    mockSocket.connect.mockClear();
+    appStateHandler!('inactive');
+    jest.advanceTimersByTime(500);
+    appStateHandler!('active');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockSocket.disconnect).not.toHaveBeenCalled();
+    expect(mockSocket.connect).toHaveBeenCalledTimes(1);
+
+    handle.release();
+  });
 });

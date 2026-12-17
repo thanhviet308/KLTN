@@ -15,12 +15,24 @@ interface CachedHistory {
 const HISTORY_CACHE_TTL_MS = 10 * 60 * 1000;
 const FRESH_HISTORY_TTL_MS = 60 * 1000;
 const MAX_CACHED_CONVERSATIONS = 30;
-const MAX_CACHED_MEDIA_FILES = 60;
+export const MAX_CACHED_MEDIA_FILES = 60;
 
 export class ChatHistoryCache {
   private readonly entries = new Map<string, CachedHistory>();
   private readonly pending = new Map<string, Promise<HistoryPage>>();
   private readonly mediaPaths = new Map<string, string>();
+  private readonly mediaConversations = new Map<string, string>();
+  private protectedConversationId: string | null = null;
+
+  protectConversation(conversationId: string | null) {
+    this.protectedConversationId = conversationId;
+    this.evictExcessMedia();
+    this.evictExcessEntries();
+  }
+
+  getProtectedConversation() {
+    return this.protectedConversationId;
+  }
 
   get(id: string) {
     const entry = this.entries.get(id);
@@ -30,29 +42,66 @@ export class ChatHistoryCache {
   }
 
   getMediaPath(messageId: string) {
-    return this.mediaPaths.get(messageId);
+    const path = this.mediaPaths.get(messageId);
+    if (path !== undefined) {
+      this.mediaPaths.delete(messageId);
+      this.mediaPaths.set(messageId, path);
+    }
+    return path;
   }
 
-  setMediaPath(messageId: string, path: string) {
-    this.mediaPaths.delete(messageId);
-    this.mediaPaths.set(messageId, path);
-    if (this.mediaPaths.size > MAX_CACHED_MEDIA_FILES) {
-      const oldestKey = this.mediaPaths.keys().next().value;
-      if (oldestKey !== undefined) {
-        const oldPath = this.mediaPaths.get(oldestKey);
-        this.mediaPaths.delete(oldestKey);
-        if (oldPath) {
-          ReactNativeBlobUtil.fs
-            .unlink(oldPath.replace(/^file:\/\//, ''))
-            .catch(() => undefined);
-        }
+  private isMediaProtected(messageId: string): boolean {
+    if (!this.protectedConversationId) return false;
+    const owner = this.mediaConversations.get(messageId);
+    if (owner) return owner === this.protectedConversationId;
+    const protectedEntry = this.entries.get(this.protectedConversationId);
+    return Boolean(
+      protectedEntry?.messages.some(message => message.id === messageId),
+    );
+  }
+
+  private evictExcessMedia() {
+    if (this.mediaPaths.size <= MAX_CACHED_MEDIA_FILES) return;
+    for (const [key, oldPath] of this.mediaPaths) {
+      if (this.mediaPaths.size <= MAX_CACHED_MEDIA_FILES) break;
+      if (this.isMediaProtected(key)) continue;
+      this.mediaPaths.delete(key);
+      this.mediaConversations.delete(key);
+      if (oldPath) {
+        ReactNativeBlobUtil.fs
+          .unlink(oldPath.replace(/^file:\/\//, ''))
+          .catch(() => undefined);
       }
     }
+  }
+
+  private evictExcessEntries() {
+    if (this.entries.size <= MAX_CACHED_CONVERSATIONS) return;
+    for (const key of this.entries.keys()) {
+      if (this.entries.size <= MAX_CACHED_CONVERSATIONS) break;
+      if (
+        this.protectedConversationId &&
+        key === this.protectedConversationId
+      ) {
+        continue;
+      }
+      this.entries.delete(key);
+    }
+  }
+
+  setMediaPath(messageId: string, path: string, conversationId?: string) {
+    this.mediaPaths.delete(messageId);
+    this.mediaPaths.set(messageId, path);
+    if (conversationId) {
+      this.mediaConversations.set(messageId, conversationId);
+    }
+    this.evictExcessMedia();
   }
 
   deleteMediaPath(messageId: string) {
     const existing = this.mediaPaths.get(messageId);
     this.mediaPaths.delete(messageId);
+    this.mediaConversations.delete(messageId);
     if (existing) {
       ReactNativeBlobUtil.fs
         .unlink(existing.replace(/^file:\/\//, ''))
@@ -71,10 +120,7 @@ export class ChatHistoryCache {
           ? messages[0].sequence
           : entry.older,
     });
-    if (this.entries.size > MAX_CACHED_CONVERSATIONS) {
-      const oldest = this.entries.keys().next().value;
-      if (oldest !== undefined) this.entries.delete(oldest);
-    }
+    this.evictExcessEntries();
   }
 
   invalidate(id: string) {

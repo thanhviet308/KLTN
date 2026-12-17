@@ -383,10 +383,13 @@
 /* Floating toast when pinning/unpinning or copying */
 .pin-feedback-toast {
   position: fixed;
-  bottom: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
-  max-width: calc(100vw - 32px);
+  max-width: calc(
+    100vw - 32px - env(safe-area-inset-left, 0px) -
+      env(safe-area-inset-right, 0px)
+  );
   z-index: 9999;
   display: inline-flex;
   align-items: center;
@@ -412,4 +415,14 @@
 
 .pin-feedback-toast button:hover {
   background: rgba(255, 255, 255, 0.24);
+}
+
+@media (max-width: 900px) {
+  .pin-feedback-toast {
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(
+      100vw - 24px - env(safe-area-inset-left, 0px) -
+        env(safe-area-inset-right, 0px)
+    );
+  }
 }

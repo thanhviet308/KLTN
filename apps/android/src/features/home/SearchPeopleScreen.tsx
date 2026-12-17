@@ -6,6 +6,7 @@ import {
   RefreshControl,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import * as api from '../../api';
@@ -29,6 +30,8 @@ export function SearchPeopleScreen({
   ) => void;
   onGoRequests?: () => void;
 }) {
+  const { width } = useWindowDimensions();
+  const compactRow = width <= 380;
   const [query, setQuery] = useState('');
   const [rows, setRows] = useState<PersonRow[]>([]);
   const [sent, setSent] = useState(new Set<string>());
@@ -269,64 +272,122 @@ export function SearchPeopleScreen({
           const status = sent.has(item.user.id)
             ? 'outgoing'
             : (item.user.friendshipStatus ?? 'none');
-          return (
-            <View style={styles.personRow}>
-              <Avatar peer={item.user} />
-              <View style={styles.personIdentity}>
-                <Text numberOfLines={2} style={styles.personName}>
-                  {item.user.displayName}
+          const actionButtons =
+            status === 'friends' ? (
+              <Pressable
+                disabled={!!busyId}
+                onPress={() => void openDirect(item)}
+                style={[styles.smallPrimary, { alignItems: 'center' }]}
+              >
+                <Text numberOfLines={1} style={styles.smallPrimaryText}>
+                  Nhắn tin
                 </Text>
-                <Text style={styles.personPresence}>
-                  {status === 'friends'
-                    ? 'Đã là bạn bè'
-                    : status === 'incoming'
-                      ? 'Đã gửi lời mời cho bạn'
-                      : status === 'outgoing'
-                        ? 'Đang chờ xác nhận'
-                        : 'Người dùng PingPong'}
-                </Text>
-              </View>
-              {status === 'friends' ? (
+              </Pressable>
+            ) : (
+              <>
                 <Pressable
                   disabled={!!busyId}
                   onPress={() => void openDirect(item)}
-                  style={styles.smallPrimary}
+                  style={[styles.smallSecondary, { alignItems: 'center' }]}
                 >
-                  <Text style={styles.smallPrimaryText}>Nhắn tin</Text>
+                  <Text numberOfLines={1} style={styles.smallSecondaryText}>
+                    Nhắn tin
+                  </Text>
                 </Pressable>
-              ) : (
-                <View style={{ flexDirection: 'row', gap: 6 }}>
+                {status === 'incoming' ? (
                   <Pressable
                     disabled={!!busyId}
-                    onPress={() => void openDirect(item)}
-                    style={styles.smallSecondary}
+                    onPress={onGoRequests}
+                    style={[styles.smallSecondary, { alignItems: 'center' }]}
                   >
-                    <Text style={styles.smallSecondaryText}>Nhắn tin</Text>
+                    <Text numberOfLines={1} style={styles.smallSecondaryText}>
+                      Xem lời mời
+                    </Text>
                   </Pressable>
-                  {status === 'incoming' ? (
-                    <Pressable
-                      disabled={!!busyId}
-                      onPress={onGoRequests}
-                      style={styles.smallSecondary}
-                    >
-                      <Text style={styles.smallSecondaryText}>Xem lời mời</Text>
-                    </Pressable>
-                  ) : (
-                    <Pressable
-                      disabled={status === 'outgoing' || !!busyId}
-                      onPress={() => void invite(item)}
-                      style={[
-                        styles.smallPrimary,
-                        status === 'outgoing' && styles.smallButtonDisabled,
-                      ]}
-                    >
-                      <Text style={styles.smallPrimaryText}>
-                        {status === 'outgoing' ? 'Đã gửi' : 'Kết bạn'}
-                      </Text>
-                    </Pressable>
-                  )}
+                ) : (
+                  <Pressable
+                    disabled={status === 'outgoing' || !!busyId}
+                    onPress={() => void invite(item)}
+                    style={[
+                      styles.smallPrimary,
+                      { alignItems: 'center' },
+                      status === 'outgoing' && styles.smallButtonDisabled,
+                    ]}
+                  >
+                    <Text numberOfLines={1} style={styles.smallPrimaryText}>
+                      {status === 'outgoing' ? 'Đã gửi' : 'Kết bạn'}
+                    </Text>
+                  </Pressable>
+                )}
+              </>
+            );
+          return (
+            <View
+              style={[
+                styles.personRow,
+                compactRow && {
+                  flexDirection: 'column',
+                  alignItems: 'stretch',
+                  gap: 10,
+                },
+              ]}
+            >
+              <View
+                style={
+                  compactRow
+                    ? {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 11,
+                        minWidth: 0,
+                      }
+                    : {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 11,
+                        flex: 1,
+                        flexShrink: 1,
+                        minWidth: 0,
+                      }
+                }
+              >
+                <Avatar peer={item.user} />
+                <View
+                  style={[
+                    styles.personIdentity,
+                    { flex: 1, flexShrink: 1, minWidth: 0 },
+                  ]}
+                >
+                  <Text
+                    numberOfLines={2}
+                    style={[styles.personName, { flex: 0, flexShrink: 1 }]}
+                  >
+                    {item.user.displayName}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.personPresence}>
+                    {status === 'friends'
+                      ? 'Đã là bạn bè'
+                      : status === 'incoming'
+                        ? 'Đã gửi lời mời cho bạn'
+                        : status === 'outgoing'
+                          ? 'Đang chờ xác nhận'
+                          : 'Người dùng PingPong'}
+                  </Text>
                 </View>
-              )}
+              </View>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: compactRow ? 'flex-start' : 'flex-end',
+                  gap: 6,
+                  flexShrink: 0,
+                  ...(compactRow ? { paddingLeft: 55 } : {}),
+                }}
+              >
+                {actionButtons}
+              </View>
             </View>
           );
         }}

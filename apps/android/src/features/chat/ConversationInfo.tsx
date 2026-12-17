@@ -3,16 +3,18 @@ import {
   groupInfoSections,
   type GroupInfoSection,
 } from '@chat/contracts';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useState } from 'react';
 import {
   Alert,
   Image,
+  KeyboardAvoidingView,
   Pressable,
   ScrollView,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import BlobUtil from 'react-native-blob-util';
 import * as api from '../../api';
 import { Avatar, InlineNotice } from '../../components/Common';
@@ -38,6 +40,8 @@ const THEME_OPTIONS: readonly [string, string, string, boolean?][] = [
   ['jade', 'Cẩm thạch', '#dcefe7', true],
   ['midnight', 'Đêm sao', '#1f2b40', true],
 ];
+
+const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 
 export function ConversationInfo({
   conversation,
@@ -72,6 +76,7 @@ export function ConversationInfo({
   onBackgroundChange?: (background: string) => void;
   onNicknamesChange?: (nicknames: Record<string, string>) => void;
 }) {
+  const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
   const [openSection, setOpenSection] = useState<GroupInfoSection>();
   const [qr, setQr] = useState<{ id: string; image: string }>();
   const [qrLoading, setQrLoading] = useState(false);
@@ -1131,7 +1136,7 @@ export function ConversationInfo({
     ),
   };
   return (
-    <View style={styles.page}>
+    <KeyboardAvoidingView behavior="padding" style={styles.page}>
       <View style={styles.chatHeader}>
         <Pressable
           onPress={onClose}
@@ -1146,7 +1151,13 @@ export function ConversationInfo({
           {isGroup ? 'Thông tin nhóm' : 'Thông tin trò chuyện'}
         </Text>
       </View>
-      <ScrollView contentContainerStyle={styles.infoScreen}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.infoScreen,
+          { paddingBottom: Math.max(insets.bottom, 16) + 24 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.infoHero}>
           <Avatar
             peer={{
@@ -1216,6 +1227,6 @@ export function ConversationInfo({
         target={reportTarget}
         onClose={() => setReportTarget(undefined)}
       />
-    </View>
+    </KeyboardAvoidingView>
   );
 }

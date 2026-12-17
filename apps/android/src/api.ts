@@ -57,6 +57,15 @@ export interface Conversation {
     isBusiness?: boolean;
     businessTier?: 'lite' | 'pro';
   } | null;
+  participants?: {
+    id: string;
+    displayName?: string;
+    user?: {
+      id: string;
+      displayName: string;
+      avatarUrl?: string | null;
+    };
+  }[];
   messageRequest?: {
     id: string | null;
     direction: 'incoming' | 'outgoing';
@@ -82,6 +91,7 @@ export interface Message {
   id: string;
   conversationId: string;
   senderId: string;
+  senderName?: string;
   clientMessageId: string;
   sequence: string;
   type: 'text' | 'image' | 'file' | 'voice' | 'location' | 'call';
@@ -306,7 +316,10 @@ export function refresh() {
         });
         return await acceptSession(session);
       } catch (error) {
-        if (error instanceof ApiError && error.status === 401)
+        if (
+          error instanceof ApiError &&
+          (error.status === 401 || error.code === 'SESSION_EXPIRED')
+        )
           await clearLocalSession();
         throw error;
       }
@@ -321,7 +334,11 @@ export async function restore() {
   try {
     return await refresh();
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) return undefined;
+    if (
+      error instanceof ApiError &&
+      (error.status === 401 || error.code === 'SESSION_EXPIRED')
+    )
+      return undefined;
     throw error;
   }
 }
@@ -421,9 +438,107 @@ export function normalizeUploadMimeType(rawMime?: string | null): string {
     base.indexOf('/') > 0 &&
     base.indexOf('/') < base.length - 1
   ) {
-    return base;
+    return base === 'image/jpg' ? 'image/jpeg' : base;
   }
   return 'application/octet-stream';
+}
+
+const BASE64_ALPHABET =
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function decodeBase64PrefixBytes(base64: string, maxBytes = 12): number[] {
+  const clean = base64.replace(/\s+/g, '');
+  const bytes: number[] = [];
+  let buffer = 0;
+  let bits = 0;
+  for (let i = 0; i < clean.length && bytes.length < maxBytes; i++) {
+    const ch = clean[i]!;
+    if (ch === '=') break;
+    const val = BASE64_ALPHABET.indexOf(ch);
+    if (val < 0) continue;
+    buffer = (buffer << 6) | val;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buffer >>> bits) & 0xff);
+    }
+  }
+  return bytes;
+}
+
+export function detectImageMimeFromBase64(
+  base64: string | null | undefined,
+): 'image/jpeg' | 'image/png' | 'image/webp' | null {
+  if (!base64) return null;
+  const b = decodeBase64PrefixBytes(base64, 12);
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    b.length >= 8 &&
+    b[0] === 0x89 &&
+    b[1] === 0x50 &&
+    b[2] === 0x4e &&
+    b[3] === 0x47 &&
+    b[4] === 0x0d &&
+    b[5] === 0x0a &&
+    b[6] === 0x1a &&
+    b[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (
+    b.length >= 12 &&
+    b[0] === 0x52 &&
+    b[1] === 0x49 &&
+    b[2] === 0x46 &&
+    b[3] === 0x46 &&
+    b[8] === 0x57 &&
+    b[9] === 0x45 &&
+    b[10] === 0x42 &&
+    b[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+export async function safeParseBlobJson<T = Record<string, unknown>>(response: {
+  json: () => unknown;
+}): Promise<
+  { ok: true; data: T } | { ok: false; data: Record<string, unknown> }
+> {
+  try {
+    const parsed = await response.json();
+    if (parsed !== null && typeof parsed === 'object') {
+      return { ok: true, data: parsed as T };
+    }
+    return { ok: false, data: {} };
+  } catch {
+    return { ok: false, data: {} };
+  }
+}
+
+function normalizeBlobFetchError(error: unknown): ApiError {
+  if (error instanceof ApiError) return error;
+  const errorName =
+    error && typeof error === 'object' && 'name' in error
+      ? String((error as { name?: unknown }).name)
+      : '';
+  const errorMessageText =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+        ? error
+        : '';
+  if (
+    errorName === 'AbortError' ||
+    errorName === 'TimeoutError' ||
+    /timed?\s*out|timeout/i.test(errorMessageText)
+  ) {
+    return new ApiError(408, 'REQUEST_TIMEOUT');
+  }
+  return new ApiError(0, 'NETWORK_ERROR');
 }
 
 function prepareUploadUri(rawUri: string): string {
@@ -462,18 +577,32 @@ async function uploadAttempt<T>(
     // for SAF content:// URIs, which can return 0 or truncated lengths on cloud providers.
     headers['Transfer-Encoding'] = 'chunked';
   }
-  const response = await ReactNativeBlobUtil.config({ timeout: 120000 }).fetch(
-    'POST',
-    `${API}${path}`,
-    headers,
-    ReactNativeBlobUtil.wrap(prepareUploadUri(file.uri)),
-  );
+  let response: Awaited<
+    ReturnType<ReturnType<typeof ReactNativeBlobUtil.config>['fetch']>
+  >;
+  try {
+    response = await ReactNativeBlobUtil.config({ timeout: 120000 }).fetch(
+      'POST',
+      `${API}${path}`,
+      headers,
+      ReactNativeBlobUtil.wrap(prepareUploadUri(file.uri)),
+    );
+  } catch (error) {
+    throw normalizeBlobFetchError(error);
+  }
   const status = response.info().status;
   if (status < 200 || status >= 300) {
-    const problem = await Promise.resolve(response.json()).catch(() => ({}));
-    throw new ApiError(status, problem?.code ?? 'UNKNOWN');
+    const problem = await safeParseBlobJson<{ code?: string }>(response);
+    throw new ApiError(
+      status,
+      typeof problem.data.code === 'string' ? problem.data.code : 'UNKNOWN',
+    );
   }
-  return (await Promise.resolve(response.json())) as T;
+  const parsed = await safeParseBlobJson<T>(response);
+  if (!parsed.ok) {
+    throw new ApiError(status, 'INVALID_RESPONSE');
+  }
+  return parsed.data;
 }
 
 export async function uploadChatFile(
@@ -553,18 +682,33 @@ async function downloadAttempt(
   bearer: string,
   extension?: string,
 ) {
-  const response = await ReactNativeBlobUtil.config({
-    fileCache: true,
-    ...(extension ? { appendExt: extension.replace(/^\./, '') } : {}),
-    timeout: 60000,
-  }).fetch('GET', `${API}${path}`, {
-    Authorization: `Bearer ${bearer}`,
-    'X-Auth-Client': 'android',
-  });
+  let response: Awaited<
+    ReturnType<ReturnType<typeof ReactNativeBlobUtil.config>['fetch']>
+  >;
+  try {
+    response = await ReactNativeBlobUtil.config({
+      fileCache: true,
+      ...(extension ? { appendExt: extension.replace(/^\./, '') } : {}),
+      timeout: 60000,
+    }).fetch('GET', `${API}${path}`, {
+      Authorization: `Bearer ${bearer}`,
+      'X-Auth-Client': 'android',
+    });
+  } catch (error) {
+    throw normalizeBlobFetchError(error);
+  }
   const status = response.info().status;
   if (status < 200 || status >= 300) {
-    const problem = await Promise.resolve(response.json()).catch(() => ({}));
-    throw new ApiError(status, problem?.code ?? 'UNKNOWN');
+    const problem = await safeParseBlobJson<{ code?: string }>(response);
+    try {
+      await response.flush?.();
+    } catch {
+      /* Ignore cache cleanup error for failed downloads. */
+    }
+    throw new ApiError(
+      status,
+      typeof problem.data.code === 'string' ? problem.data.code : 'UNKNOWN',
+    );
   }
   return response.path();
 }
@@ -720,6 +864,9 @@ export function errorMessage(error: unknown) {
     AI_INCOMPLETE:
       'AI chưa hoàn tất kết quả. Hãy chọn ít nội dung hơn và thử lại.',
     AI_REFUSED: 'AI không thể xử lý nội dung này. Hãy thử chọn nội dung khác.',
+    GAME_FORBIDDEN:
+      'Chỉ chủ phòng hoặc quản trị viên nhóm mới có thể thực hiện thao tác này.',
+    INVALID_RESPONSE: 'Phản hồi từ máy chủ không hợp lệ. Vui lòng thử lại.',
   };
   if (messages[error.code]) return messages[error.code];
   if (error.status === 401)

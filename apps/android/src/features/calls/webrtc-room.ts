@@ -7,6 +7,13 @@ import {
   type MediaStreamTrack,
   type RTCRtpSender,
 } from '@livekit/react-native-webrtc';
+import { normalizeId, sameId } from './call-model';
+
+const ICE_RESTART_COOLDOWN_MS = 3000;
+const RECONNECT_RETRY_DELAY_MS = 1500;
+const MAX_RECONNECT_ATTEMPTS = 2;
+
+class SignalingJoinRejectedError extends Error {}
 
 export type CallConnectionState =
   'disconnected' | 'connecting' | 'connected' | 'reconnecting';
@@ -103,6 +110,9 @@ interface PeerEntry {
   makingOffer: boolean;
   ignoreOffer: boolean;
   polite: boolean;
+  pendingNegotiation: boolean;
+  pendingIceRestart: boolean;
+  lastIceRestartAt: number;
   pendingCandidates: Record<string, unknown>[];
 }
 
@@ -120,9 +130,14 @@ export class WebRtcRoom {
   private localVideoTrack?: MediaStreamTrack;
   private audioEnabled = false;
   private videoEnabled = false;
+  private cameraFacingValue: 'front' | 'back' = 'front';
+  private micDesired = false;
+  private camDesired = false;
   private stateValue: CallConnectionState = 'disconnected';
   private joined = false;
   private disposed = false;
+  private reconnectingSignaling = false;
+  private reconnectTimer?: ReturnType<typeof setTimeout>;
 
   private readonly callId: string;
   private readonly localUserId: string;
@@ -133,8 +148,8 @@ export class WebRtcRoom {
     localUserId: string,
     private readonly iceServers: IceServerConfig[],
   ) {
-    this.callId = callId.toLowerCase();
-    this.localUserId = localUserId.toLowerCase();
+    this.callId = normalizeId(callId);
+    this.localUserId = normalizeId(localUserId);
   }
 
   get state(): CallConnectionState {
@@ -147,6 +162,14 @@ export class WebRtcRoom {
 
   get isCameraEnabled(): boolean {
     return this.videoEnabled;
+  }
+
+  get cameraFacing(): 'front' | 'back' {
+    return this.cameraFacingValue;
+  }
+
+  get isFrontCamera(): boolean {
+    return this.cameraFacingValue === 'front';
   }
 
   get localStreamUrl(): string | undefined {
@@ -213,10 +236,20 @@ export class WebRtcRoom {
 
     this.unsubscribers = [
       this.socket.on('webrtc:peer-joined', (event: PeerJoinedEvent) => {
-        if (this.disposed || event.callId !== this.callId) return;
-        if (event.userId === this.localUserId) return;
+        if (this.disposed || !sameId(event.callId, this.callId)) return;
+        if (sameId(event.userId, this.localUserId)) return;
+        const peerId = normalizeId(event.userId);
+        const existing = this.peers.get(peerId);
+        if (
+          existing &&
+          (existing.pc.signalingState === 'closed' ||
+            existing.pc.iceConnectionState === 'closed' ||
+            existing.pc.iceConnectionState === 'failed')
+        ) {
+          this.removePeer(peerId);
+        }
         const entry = this.ensurePeer(
-          event.userId,
+          peerId,
           event.displayName,
           event.audioEnabled,
           event.videoEnabled,
@@ -224,47 +257,106 @@ export class WebRtcRoom {
         entry.displayName = event.displayName || entry.displayName;
         entry.audioEnabled = event.audioEnabled;
         entry.videoEnabled = event.videoEnabled;
-        if (!entry.polite) {
+        if (entry.pc.iceConnectionState === 'disconnected') {
+          this.triggerIceRestart(entry, true);
+        } else if (!entry.polite) {
           void this.negotiatePeer(entry);
         }
         this.notify();
       }),
       this.socket.on('webrtc:peer-left', (event: PeerLeftEvent) => {
-        if (this.disposed || event.callId !== this.callId) return;
+        if (this.disposed || !sameId(event.callId, this.callId)) return;
         this.removePeer(event.userId);
         this.notify();
       }),
       this.socket.on('webrtc:media-state', (event: MediaStateEvent) => {
-        if (this.disposed || event.callId !== this.callId) return;
-        const entry = this.peers.get(event.userId);
+        if (this.disposed || !sameId(event.callId, this.callId)) return;
+        const entry = this.peers.get(normalizeId(event.userId));
         if (!entry) return;
         entry.audioEnabled = event.audioEnabled;
         entry.videoEnabled = event.videoEnabled;
         this.notify();
       }),
       this.socket.on('webrtc:signal', (event: SignalEvent) => {
-        if (this.disposed || event.callId !== this.callId) return;
-        if (event.fromUserId === this.localUserId) return;
+        if (this.disposed || !sameId(event.callId, this.callId)) return;
+        if (sameId(event.fromUserId, this.localUserId)) return;
         void this.handleSignal(event);
       }),
       this.socket.on('disconnect', () => {
         if (this.disposed || !this.joined) return;
+        this.clearReconnectTimer();
         this.setState('reconnecting');
       }),
       this.socket.on('connect', () => {
         if (this.disposed || !this.joined) return;
-        void this.joinSignalingRoom()
-          .then(() => {
-            if (!this.disposed) this.setState('connected');
-          })
-          .catch(() => {});
+        void this.recoverAfterReconnect(0);
       }),
     ];
 
-    await this.joinSignalingRoom();
+    await this.joinSignalingRoom(false);
     if (this.disposed) return;
     this.joined = true;
     this.setState('connected');
+  }
+
+  private clearReconnectTimer() {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = undefined;
+    }
+  }
+
+  private syncConnectionState() {
+    if (this.disposed) return;
+    if (!this.socket.isConnected()) {
+      this.setState('reconnecting');
+      return;
+    }
+    const anyRecovering = [...this.peers.values()].some(peer => {
+      const state = peer.pc.iceConnectionState;
+      return state === 'disconnected' || state === 'failed';
+    });
+    this.setState(anyRecovering ? 'reconnecting' : 'connected');
+  }
+
+  private async recoverAfterReconnect(attempt: number) {
+    if (this.disposed || !this.joined || !this.socket.isConnected()) return;
+    if (this.reconnectingSignaling) return;
+    this.clearReconnectTimer();
+    this.reconnectingSignaling = true;
+    let shouldRetry = false;
+    let fatal = false;
+    try {
+      await this.joinSignalingRoom(true);
+      if (!this.disposed) {
+        this.emitMediaState();
+        this.syncConnectionState();
+      }
+    } catch (error) {
+      if (this.disposed) return;
+      if (error instanceof SignalingJoinRejectedError) {
+        fatal = true;
+      } else if (this.socket.isConnected()) {
+        if (attempt < MAX_RECONNECT_ATTEMPTS) {
+          shouldRetry = true;
+        } else {
+          fatal = true;
+        }
+      }
+    } finally {
+      this.reconnectingSignaling = false;
+    }
+    if (this.disposed) return;
+    if (fatal) {
+      void this.disconnect();
+      return;
+    }
+    if (shouldRetry && this.socket.isConnected()) {
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = undefined;
+        void this.recoverAfterReconnect(attempt + 1);
+      }, RECONNECT_RETRY_DELAY_MS);
+    }
   }
 
   private async waitForSocketConnected(timeoutMs = 10000) {
@@ -283,7 +375,7 @@ export class WebRtcRoom {
     });
   }
 
-  private async joinSignalingRoom() {
+  private async joinSignalingRoom(isReconnect: boolean) {
     const response = await new Promise<JoinAck>((resolve, reject) => {
       const sent = this.socket.emitWithTimeout(
         10000,
@@ -306,14 +398,52 @@ export class WebRtcRoom {
       }
     });
     if (!response?.ok || !response.data) {
-      throw new Error(
+      throw new SignalingJoinRejectedError(
         response?.message || 'Không thể tham gia phòng cuộc gọi WebRTC.',
       );
     }
+    if (this.disposed) return;
+
+    const activePeerIds = new Set<string>();
     for (const peer of response.data.peers) {
-      if (peer.userId === this.localUserId) continue;
+      if (sameId(peer.userId, this.localUserId)) continue;
+      const peerId = normalizeId(peer.userId);
+      activePeerIds.add(peerId);
+      const existing = this.peers.get(peerId);
+      if (existing) {
+        existing.displayName = peer.displayName || existing.displayName;
+        existing.audioEnabled = peer.audioEnabled;
+        existing.videoEnabled = peer.videoEnabled;
+        const pcClosed =
+          existing.pc.signalingState === 'closed' ||
+          existing.pc.iceConnectionState === 'closed';
+        if (pcClosed) {
+          this.removePeer(peerId);
+          const recreated = this.ensurePeer(
+            peerId,
+            peer.displayName,
+            peer.audioEnabled,
+            peer.videoEnabled,
+          );
+          if (!recreated.polite) {
+            void this.negotiatePeer(recreated);
+          }
+        } else if (isReconnect) {
+          const iceState = existing.pc.iceConnectionState;
+          if (
+            iceState === 'failed' ||
+            iceState === 'disconnected' ||
+            !existing.polite
+          ) {
+            this.triggerIceRestart(existing, true);
+          }
+        } else if (!existing.polite) {
+          void this.negotiatePeer(existing);
+        }
+        continue;
+      }
       const entry = this.ensurePeer(
-        peer.userId,
+        peerId,
         peer.displayName,
         peer.audioEnabled,
         peer.videoEnabled,
@@ -321,6 +451,15 @@ export class WebRtcRoom {
       if (!entry.polite) {
         void this.negotiatePeer(entry);
       }
+    }
+
+    if (isReconnect) {
+      for (const peerId of [...this.peers.keys()]) {
+        if (!activePeerIds.has(peerId)) {
+          this.removePeer(peerId);
+        }
+      }
+      this.notify();
     }
   }
 
@@ -334,6 +473,8 @@ export class WebRtcRoom {
   }
 
   async setMicrophoneEnabled(enabled: boolean) {
+    if (this.disposed) return;
+    this.micDesired = enabled;
     if (!enabled) {
       if (this.localAudioTrack) {
         this.localAudioTrack.enabled = false;
@@ -354,15 +495,29 @@ export class WebRtcRoom {
       audio: true,
       video: false,
     });
+    if (this.disposed || !this.micDesired) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
     const track = stream.getAudioTracks()[0];
-    if (!track) throw new Error('Không thể mở micro.');
+    if (!track) {
+      stream.getTracks().forEach(item => item.stop());
+      throw new Error('Không thể mở micro.');
+    }
     await this.attachLocalAudioTrack(track);
+    if (this.disposed || !this.micDesired) {
+      track.stop();
+      stream.getTracks().forEach(item => item.stop());
+      return;
+    }
     this.audioEnabled = true;
     this.emitMediaState();
     this.notify();
   }
 
   async setCameraEnabled(enabled: boolean) {
+    if (this.disposed) return;
+    this.camDesired = enabled;
     if (!enabled) {
       if (this.localVideoTrack) {
         this.localVideoTrack.stop();
@@ -370,11 +525,13 @@ export class WebRtcRoom {
       }
       this.rebuildLocalStream();
       for (const entry of this.peers.values()) {
-        if (entry.videoSender) {
+        if (entry.videoSender && entry.pc.signalingState !== 'closed') {
           await entry.videoSender.replaceTrack(null).catch(() => {});
         }
       }
+      if (this.disposed) return;
       this.videoEnabled = false;
+      this.cameraFacingValue = 'front';
       this.emitMediaState();
       this.notify();
       return;
@@ -389,10 +546,23 @@ export class WebRtcRoom {
         frameRate: 30,
       },
     });
+    if (this.disposed || !this.camDesired) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
     const track = stream.getVideoTracks()[0];
-    if (!track) throw new Error('Không thể mở camera.');
+    if (!track) {
+      stream.getTracks().forEach(item => item.stop());
+      throw new Error('Không thể mở camera.');
+    }
     await this.attachLocalVideoTrack(track);
+    if (this.disposed || !this.camDesired) {
+      track.stop();
+      stream.getTracks().forEach(item => item.stop());
+      return;
+    }
     this.videoEnabled = true;
+    this.cameraFacingValue = 'front';
     this.emitMediaState();
     this.notify();
   }
@@ -402,6 +572,8 @@ export class WebRtcRoom {
       (MediaStreamTrack & { _switchCamera?: () => void }) | undefined;
     if (raw && typeof raw._switchCamera === 'function') {
       raw._switchCamera();
+      this.cameraFacingValue =
+        this.cameraFacingValue === 'front' ? 'back' : 'front';
       this.notify();
     }
   }
@@ -414,11 +586,20 @@ export class WebRtcRoom {
   }
 
   private async attachLocalAudioTrack(track: MediaStreamTrack) {
+    if (this.disposed) {
+      track.stop();
+      return;
+    }
     const prev = this.localAudioTrack;
     this.localAudioTrack = track;
     if (prev && prev !== track) prev.stop();
     this.rebuildLocalStream();
-    for (const entry of this.peers.values()) {
+    for (const entry of [...this.peers.values()]) {
+      if (this.disposed) {
+        track.stop();
+        return;
+      }
+      if (entry.pc.signalingState === 'closed') continue;
       if (entry.audioSender) {
         await entry.audioSender.replaceTrack(track).catch(() => {});
       } else if (this.localStreamValue) {
@@ -428,11 +609,20 @@ export class WebRtcRoom {
   }
 
   private async attachLocalVideoTrack(track: MediaStreamTrack) {
+    if (this.disposed) {
+      track.stop();
+      return;
+    }
     const prev = this.localVideoTrack;
     this.localVideoTrack = track;
     if (prev && prev !== track) prev.stop();
     this.rebuildLocalStream();
-    for (const entry of this.peers.values()) {
+    for (const entry of [...this.peers.values()]) {
+      if (this.disposed) {
+        track.stop();
+        return;
+      }
+      if (entry.pc.signalingState === 'closed') continue;
       if (entry.videoSender) {
         await entry.videoSender.replaceTrack(track).catch(() => {});
       } else if (this.localStreamValue) {
@@ -442,11 +632,12 @@ export class WebRtcRoom {
   }
 
   private ensurePeer(
-    userId: string,
+    rawUserId: string,
     displayName: string,
     audioEnabled: boolean,
     videoEnabled: boolean,
   ): PeerEntry {
+    const userId = normalizeId(rawUserId);
     const existing = this.peers.get(userId);
     if (existing) return existing;
 
@@ -467,6 +658,9 @@ export class WebRtcRoom {
       makingOffer: false,
       ignoreOffer: false,
       polite: this.localUserId > userId,
+      pendingNegotiation: false,
+      pendingIceRestart: false,
+      lastIceRestartAt: 0,
       pendingCandidates: [],
     };
 
@@ -484,7 +678,12 @@ export class WebRtcRoom {
     }
 
     pc.addEventListener('icecandidate', event => {
-      if (!event.candidate || this.disposed) return;
+      if (
+        !event.candidate ||
+        this.disposed ||
+        this.peers.get(entry.userId) !== entry
+      )
+        return;
       const candidate = event.candidate;
       this.socket.emit('webrtc:signal', {
         callId: this.callId,
@@ -502,10 +701,19 @@ export class WebRtcRoom {
     });
 
     pc.addEventListener('negotiationneeded', () => {
+      if (this.disposed || this.peers.get(entry.userId) !== entry) return;
       void this.negotiatePeer(entry);
     });
 
+    pc.addEventListener('signalingstatechange', () => {
+      if (this.disposed || this.peers.get(entry.userId) !== entry) return;
+      if (pc.signalingState === 'stable') {
+        this.flushPendingNegotiation(entry);
+      }
+    });
+
     pc.addEventListener('track', event => {
+      if (this.disposed || this.peers.get(entry.userId) !== entry) return;
       const track = event.track;
       if (!track) return;
       const existingTracks = entry.remoteStream
@@ -519,17 +727,15 @@ export class WebRtcRoom {
     });
 
     pc.addEventListener('iceconnectionstatechange', () => {
-      if (this.disposed) return;
+      if (this.disposed || this.peers.get(entry.userId) !== entry) return;
       const state = pc.iceConnectionState;
       if (state === 'disconnected' || state === 'failed') {
         this.setState('reconnecting');
-        if (state === 'failed' && !entry.polite) {
-          pc.restartIce();
+        if (state === 'failed' && this.socket.isConnected()) {
+          this.triggerIceRestart(entry);
         }
       } else if (state === 'connected' || state === 'completed') {
-        if (this.socket.isConnected()) {
-          this.setState('connected');
-        }
+        this.syncConnectionState();
       }
     });
 
@@ -537,13 +743,84 @@ export class WebRtcRoom {
     return entry;
   }
 
-  private async negotiatePeer(entry: PeerEntry) {
-    if (this.disposed || entry.pc.signalingState === 'closed') return;
+  private triggerIceRestart(entry: PeerEntry, force = false) {
+    if (
+      this.disposed ||
+      this.peers.get(entry.userId) !== entry ||
+      entry.pc.signalingState === 'closed'
+    ) {
+      return;
+    }
+    const now = Date.now();
+    if (!force && now - entry.lastIceRestartAt < ICE_RESTART_COOLDOWN_MS) {
+      return;
+    }
+    entry.lastIceRestartAt = now;
+    if (typeof entry.pc.restartIce === 'function') {
+      try {
+        entry.pc.restartIce();
+      } catch {
+        // Fallback to createOffer({ iceRestart: true }).
+      }
+    }
+    void this.negotiatePeer(entry, true);
+  }
+
+  private flushPendingNegotiation(entry: PeerEntry) {
+    if (
+      this.disposed ||
+      this.peers.get(entry.userId) !== entry ||
+      entry.makingOffer ||
+      entry.pc.signalingState !== 'stable'
+    ) {
+      return;
+    }
+    if (entry.pendingNegotiation || entry.pendingIceRestart) {
+      const restart = entry.pendingIceRestart;
+      entry.pendingNegotiation = false;
+      entry.pendingIceRestart = false;
+      void this.negotiatePeer(entry, restart);
+    }
+  }
+
+  private async negotiatePeer(entry: PeerEntry, iceRestart = false) {
+    if (
+      this.disposed ||
+      entry.pc.signalingState === 'closed' ||
+      this.peers.get(entry.userId) !== entry
+    ) {
+      return;
+    }
+    if (iceRestart) {
+      entry.pendingIceRestart = true;
+    }
+    if (entry.makingOffer || entry.pc.signalingState !== 'stable') {
+      entry.pendingNegotiation = true;
+      return;
+    }
+    const shouldIceRestart = iceRestart || entry.pendingIceRestart;
+    entry.pendingNegotiation = false;
+    entry.pendingIceRestart = false;
+    entry.makingOffer = true;
     try {
-      entry.makingOffer = true;
-      const offer = await entry.pc.createOffer({});
-      if (this.disposed || entry.pc.signalingState !== 'stable') return;
+      const offer = await entry.pc.createOffer(
+        shouldIceRestart ? { iceRestart: true } : {},
+      );
+      const currentSignalingState: string = entry.pc.signalingState;
+      if (
+        this.disposed ||
+        this.peers.get(entry.userId) !== entry ||
+        currentSignalingState === 'closed'
+      ) {
+        return;
+      }
+      if (currentSignalingState !== 'stable') {
+        entry.pendingNegotiation = true;
+        if (shouldIceRestart) entry.pendingIceRestart = true;
+        return;
+      }
       await entry.pc.setLocalDescription(offer);
+      if (this.disposed || this.peers.get(entry.userId) !== entry) return;
       this.socket.emit('webrtc:signal', {
         callId: this.callId,
         targetUserId: entry.userId,
@@ -554,14 +831,24 @@ export class WebRtcRoom {
         },
       });
     } catch {
-      // Transient glare; resolved by incoming offer or next negotiation.
+      // Transient glare; resolved by incoming offer or queued renegotiation.
+      if (shouldIceRestart) {
+        entry.pendingIceRestart = true;
+        entry.pendingNegotiation = true;
+      }
     } finally {
       entry.makingOffer = false;
+      this.flushPendingNegotiation(entry);
     }
   }
 
   private async handleSignal(event: SignalEvent) {
-    const entry = this.ensurePeer(event.fromUserId, 'Thành viên', true, true);
+    const entry = this.ensurePeer(
+      normalizeId(event.fromUserId),
+      'Thành viên',
+      true,
+      true,
+    );
     const { pc } = entry;
     if (pc.signalingState === 'closed') return;
 
@@ -586,6 +873,7 @@ export class WebRtcRoom {
         if (event.type === 'offer') {
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
+          if (this.disposed || this.peers.get(entry.userId) !== entry) return;
           this.socket.emit('webrtc:signal', {
             callId: this.callId,
             targetUserId: entry.userId,
@@ -613,6 +901,10 @@ export class WebRtcRoom {
       }
     } catch {
       // Ignore transient signaling errors.
+    } finally {
+      if (pc.signalingState === 'stable') {
+        this.flushPendingNegotiation(entry);
+      }
     }
   }
 
@@ -636,9 +928,12 @@ export class WebRtcRoom {
     }
   }
 
-  private removePeer(userId: string) {
+  private removePeer(rawUserId: string) {
+    const userId = normalizeId(rawUserId);
     const entry = this.peers.get(userId);
     if (!entry) return;
+    entry.pendingNegotiation = false;
+    entry.pendingIceRestart = false;
     this.peers.delete(userId);
     entry.pc.close();
   }
@@ -646,6 +941,9 @@ export class WebRtcRoom {
   async disconnect() {
     if (this.disposed) return;
     this.disposed = true;
+    this.micDesired = false;
+    this.camDesired = false;
+    this.clearReconnectTimer();
 
     for (const off of this.unsubscribers) off();
     this.unsubscribers = [];
@@ -666,6 +964,7 @@ export class WebRtcRoom {
     this.localStreamValue = undefined;
     this.audioEnabled = false;
     this.videoEnabled = false;
+    this.cameraFacingValue = 'front';
     this.setState('disconnected');
     for (const listener of [...this.disconnectListeners]) listener();
     this.listeners.clear();

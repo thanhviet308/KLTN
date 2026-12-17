@@ -50,13 +50,26 @@ import { VoiceTranscriptNote } from './VoiceTranscriptNote';
 import { SpamWarning } from './SpamWarning';
 import { ReportButton } from '../reports/ReportDialog';
 import {
+  armPostTouchClickSuppression,
+  consumeSuppressedClick,
+  createClickSuppressionState,
   evaluateSwipeTouch,
   isCoarseTouchDevice,
   isTouchControlElement,
   LONG_PRESS_DELAY_MS,
+  markLongPressFired,
   shouldCancelLongPress,
+  type ClickSuppressionState,
   type SwipeAxis,
 } from './touch-message-gestures';
+
+function sameId(
+  left: string | null | undefined,
+  right: string | null | undefined,
+): boolean {
+  if (!left || !right) return false;
+  return left.trim().toLowerCase() === right.trim().toLowerCase();
+}
 
 function replyTypeIcon(type: ReplyTargetType) {
   switch (type) {
@@ -190,16 +203,18 @@ export function MessageBubble({
   const isThisGame =
     !!gameInvite &&
     !!currentGame &&
-    (!gameInvite.gameId || currentGame.id === gameInvite.gameId);
+    (!gameInvite.gameId || sameId(currentGame.id, gameInvite.gameId));
+  const hasCallReport = isCall && !!message.content?.callId;
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [callActionOpen, setCallActionOpen] = useState(false);
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [swiping, setSwiping] = useState(false);
   const [swipeReady, setSwipeReady] = useState(false);
   const bubbleRef = useRef<HTMLDivElement>(null);
-  const suppressClick = useRef(false);
-  const suppressClickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
+  const callAnchorRef = useRef<HTMLDivElement>(null);
+  const clickSuppression = useRef<ClickSuppressionState>(
+    createClickSuppressionState(),
   );
   const touchState = useRef<{
     startX: number;
@@ -207,6 +222,7 @@ export function MessageBubble({
     axis: SwipeAxis;
     ready: boolean;
     hapticFired: boolean;
+    longPressFired: boolean;
     longPressTimer?: ReturnType<typeof setTimeout>;
     scrollCleanup?: () => void;
   } | null>(null);
@@ -233,28 +249,52 @@ export function MessageBubble({
     touchState.current = null;
   }
 
-  function armSuppressClick() {
-    suppressClick.current = true;
-    clearTimeout(suppressClickTimer.current);
-    suppressClickTimer.current = setTimeout(() => {
-      suppressClick.current = false;
-    }, 450);
-  }
+  useEffect(() => {
+    if (message.deletedAt) {
+      setSheetOpen(false);
+      setCallActionOpen(false);
+    }
+  }, [message.deletedAt]);
 
   useEffect(() => {
-    if (message.deletedAt) setSheetOpen(false);
-  }, [message.deletedAt]);
+    if (!callActionOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (
+        (target && callAnchorRef.current?.contains(target)) ||
+        target?.closest?.('.report-dialog')
+      ) {
+        return;
+      }
+      setCallActionOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setCallActionOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [callActionOpen]);
 
   useEffect(
     () => () => {
       clearTouchSession();
-      clearTimeout(suppressClickTimer.current);
     },
     [],
   );
 
   function handleTouchStart(event: TouchEvent<HTMLDivElement>) {
     if (isCall || message.deletedAt || sheetOpen) return;
+    if (
+      bubbleRef.current &&
+      event.target instanceof Node &&
+      !bubbleRef.current.contains(event.target)
+    ) {
+      return;
+    }
     if (event.touches.length !== 1) {
       clearTouchSession();
       setSwiping(false);
@@ -265,6 +305,7 @@ export function MessageBubble({
     if (isTouchControlElement(event.target)) return;
     const touch = event.touches[0];
     clearTouchSession();
+    clickSuppression.current = createClickSuppressionState();
 
     const timeline = bubbleRef.current?.closest('.message-timeline');
     const cancelHold = () => {
@@ -280,10 +321,12 @@ export function MessageBubble({
     const longPressTimer = setTimeout(() => {
       const current = touchState.current;
       if (!current || current.axis !== 'undecided') return;
+      current.longPressTimer = undefined;
+      current.longPressFired = true;
       current.scrollCleanup?.();
-      touchState.current = null;
+      current.scrollCleanup = undefined;
       window.getSelection()?.removeAllRanges();
-      armSuppressClick();
+      clickSuppression.current = markLongPressFired(clickSuppression.current);
       try {
         navigator.vibrate?.(12);
       } catch {
@@ -298,6 +341,7 @@ export function MessageBubble({
       axis: 'undecided',
       ready: false,
       hapticFired: false,
+      longPressFired: false,
       longPressTimer,
       scrollCleanup: () => {
         if (timeline) timeline.removeEventListener('scroll', onScroll);
@@ -307,7 +351,8 @@ export function MessageBubble({
 
   function handleTouchMove(event: TouchEvent<HTMLDivElement>) {
     const current = touchState.current;
-    if (!current || event.touches.length !== 1) return;
+    if (!current || current.longPressFired || event.touches.length !== 1)
+      return;
     const touch = event.touches[0];
     const dx = touch.clientX - current.startX;
     const dy = touch.clientY - current.startY;
@@ -345,18 +390,47 @@ export function MessageBubble({
     const session = touchState.current;
     clearTouchSession();
     if (!session) return;
-    if (session.axis === 'horizontal') armSuppressClick();
-    if (session.ready) onReply(message);
+    if (session.longPressFired || session.axis === 'horizontal') {
+      clickSuppression.current = armPostTouchClickSuppression(
+        clickSuppression.current,
+        Date.now(),
+      );
+    }
+    if (!session.longPressFired && session.ready) onReply(message);
+    setSwiping(false);
+    setSwipeReady(false);
+    setSwipeOffset(0);
+  }
+
+  function cancelTouch() {
+    const session = touchState.current;
+    clearTouchSession();
+    if (session?.longPressFired) {
+      clickSuppression.current = armPostTouchClickSuppression(
+        clickSuppression.current,
+        Date.now(),
+      );
+    } else {
+      clickSuppression.current = createClickSuppressionState();
+    }
     setSwiping(false);
     setSwipeReady(false);
     setSwipeOffset(0);
   }
 
   function handleClickCapture(event: MouseEvent<HTMLDivElement>) {
-    if (!suppressClick.current) return;
+    if (
+      bubbleRef.current &&
+      event.target instanceof Node &&
+      !bubbleRef.current.contains(event.target)
+    ) {
+      return;
+    }
+    const result = consumeSuppressedClick(clickSuppression.current, Date.now());
+    clickSuppression.current = result.next;
+    if (!result.suppressed) return;
     event.preventDefault();
     event.stopPropagation();
-    suppressClick.current = false;
   }
 
   function handleContextMenu(event: MouseEvent<HTMLDivElement>) {
@@ -374,18 +448,18 @@ export function MessageBubble({
     : (reply?.excerpt ?? '');
   const senderLabel = names(message.senderId);
   const targetLabel = reply?.senderId
-    ? reply.senderId === currentUserId
+    ? sameId(reply.senderId, currentUserId)
       ? undefined
       : names(reply.senderId)
     : reply?.legacySenderName;
   const replyContextLabel = reply
     ? mine
-      ? reply.senderId === currentUserId
+      ? sameId(reply.senderId, currentUserId)
         ? 'Bạn đã trả lời chính mình'
         : `Bạn đã trả lời ${targetLabel ?? 'thành viên'}`
-      : reply.senderId === currentUserId
+      : sameId(reply.senderId, currentUserId)
         ? `${senderLabel} đã trả lời bạn`
-        : reply.senderId === message.senderId
+        : sameId(reply.senderId, message.senderId)
           ? `${senderLabel} đã trả lời chính mình`
           : `${senderLabel} đã trả lời ${targetLabel ?? 'thành viên'}`
     : '';
@@ -398,7 +472,7 @@ export function MessageBubble({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={finishTouch}
-      onTouchCancel={finishTouch}
+      onTouchCancel={cancelTouch}
       onClickCapture={handleClickCapture}
       onContextMenu={handleContextMenu}
       style={
@@ -427,7 +501,7 @@ export function MessageBubble({
         >
           <Avatar
             peer={
-              peers.find((peer) => peer.id === message.senderId) ?? {
+              peers.find((peer) => sameId(peer.id, message.senderId)) ?? {
                 displayName: names(message.senderId),
               }
             }
@@ -466,9 +540,14 @@ export function MessageBubble({
             )}
           </div>
         )}
-        <div className="message-body-anchor">
-          {isCall && message.content?.callId && (
-            <div className="message-tools call-report-tools">
+        <div
+          ref={callAnchorRef}
+          className={`message-body-anchor${hasCallReport && callActionOpen ? ' call-action-open' : ''}`}
+        >
+          {hasCallReport && message.content?.callId && (
+            <div
+              className={`message-tools call-report-tools${callActionOpen ? ' is-open' : ''}`}
+            >
               <ReportButton
                 compact
                 target={{
@@ -501,6 +580,24 @@ export function MessageBubble({
           )}
           <div
             tabIndex={0}
+            role={hasCallReport ? 'button' : undefined}
+            aria-expanded={hasCallReport ? callActionOpen : undefined}
+            aria-label={hasCallReport ? 'Tùy chọn báo cáo cuộc gọi' : undefined}
+            onClick={
+              hasCallReport
+                ? () => setCallActionOpen((open) => !open)
+                : undefined
+            }
+            onKeyDown={
+              hasCallReport
+                ? (event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setCallActionOpen((open) => !open);
+                    }
+                  }
+                : undefined
+            }
             className={`message-body${isCall ? ' call-message-body' : ''}${
               gameInvite ? ' game-invite-message-body' : ''
             }`}

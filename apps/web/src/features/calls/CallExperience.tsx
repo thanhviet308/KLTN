@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import './calls.css';
 import * as api from '../../lib/api';
 import { acquireChatSocket } from '../../lib/realtime';
@@ -843,6 +844,7 @@ export function CallExperience({
       );
       setError('');
     } catch (failure) {
+      if (!room.isVideoEnabled) setCamera(false);
       setError(describeMediaFailure('video', failure, ['camera']));
     }
   }, [call?.type, camera, facingMode, room, videoDevices]);
@@ -1085,8 +1087,9 @@ export function CallExperience({
     toggleMicrophone,
   ]);
 
-  if (!call || terminal.has(call.status))
-    return error ? (
+  if (!call || terminal.has(call.status)) {
+    if (!error) return null;
+    const toast = (
       <div className="call-error-toast" role="status" aria-live="polite">
         <span>{error}</span>
         <button
@@ -1098,7 +1101,11 @@ export function CallExperience({
           Đóng
         </button>
       </div>
-    ) : null;
+    );
+    return typeof document !== 'undefined'
+      ? createPortal(toast, document.body)
+      : toast;
+  }
 
   const meta = conversationMeta[call.conversationId];
   const callTitle =
@@ -1113,7 +1120,7 @@ export function CallExperience({
   };
   const canSwitchCamera = videoDevices.length > 1 || isLikelyMobileDevice();
 
-  return (
+  const stage = (
     <CallStageView
       windowRef={windowRef}
       callType={call.type}
@@ -1179,4 +1186,8 @@ export function CallExperience({
       onToggleFullscreen={() => void toggleFullscreen()}
     />
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(stage, document.body)
+    : stage;
 }

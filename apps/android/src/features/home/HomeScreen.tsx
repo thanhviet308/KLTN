@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -10,6 +16,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import * as api from '../../api';
 import { Avatar, Brand } from '../../components/Common';
 import { NavIcon, UiGlyph } from '../../components/Icons';
@@ -23,6 +30,8 @@ import { PeopleScreen } from './PeopleScreen';
 import { SearchPeopleScreen } from './SearchPeopleScreen';
 
 type MainTab = 'chats' | 'people' | 'search' | 'account';
+type PeopleSection = 'friends' | 'incoming' | 'outgoing';
+const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 
 export interface NoticePayload {
   title?: string;
@@ -216,6 +225,7 @@ function formatSessionLoginDate(iso: string) {
 
 export function Home({
   active = true,
+  activeConversationId = null,
   presence,
   user,
   openBusinessToken,
@@ -225,6 +235,7 @@ export function Home({
   onExpired,
 }: {
   active?: boolean;
+  activeConversationId?: string | null;
   presence: Record<string, Presence>;
   user: api.User;
   openBusinessToken?: number;
@@ -233,7 +244,17 @@ export function Home({
   onPreload: (conversation: api.Conversation) => void;
   onExpired: () => void;
 }) {
+  const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
+  const sheetBottomPadding = Math.max(insets.bottom, 16) + 12;
   const [tab, setTab] = useState<MainTab>('chats');
+  const [peopleNav, setPeopleNav] = useState<{
+    section: PeopleSection;
+    seq: number;
+  }>({ section: 'friends', seq: 0 });
+  const openPeopleSection = useCallback((section: PeopleSection) => {
+    setPeopleNav(prev => ({ section, seq: prev.seq + 1 }));
+    setTab('people');
+  }, []);
   const [unreadCount, setUnreadCount] = useState(0);
   const [incomingCount, setIncomingCount] = useState(0);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -263,6 +284,10 @@ export function Home({
   const onUserRef = useRef(onUser);
   onUserRef.current = onUser;
   const mountedRef = useRef(true);
+  const accountSubpageRef = useRef(false);
+  const handleAccountSubpageChange = useCallback((inSubpage: boolean) => {
+    accountSubpageRef.current = inSubpage;
+  }, []);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -358,13 +383,17 @@ export function Home({
         .then(res => {
           if (alive) setAutoReplyEnabled(Boolean(res.autoReply?.enabled));
         })
-        .catch(() => {});
+        .catch(next => {
+          if (alive && next instanceof api.ApiError && next.status === 401) {
+            onExpired();
+          }
+        });
     }, 400);
     return () => {
       alive = false;
       clearTimeout(delayTimer);
     };
-  }, [user.id, isProBusiness]);
+  }, [user.id, isProBusiness, onExpired]);
 
   const loadCountsAndNotices = useCallback(async () => {
     try {
@@ -389,6 +418,9 @@ export function Home({
   useEffect(() => {
     if (!active || tab === 'chats') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (tab === 'account' && accountSubpageRef.current) {
+        return false;
+      }
       setTab('chats');
       return true;
     });
@@ -622,6 +654,7 @@ export function Home({
           >
             <ConversationList
               active={active && tab === 'chats'}
+              activeConversationId={activeConversationId}
               user={user}
               onOpen={onOpen}
               onPreload={onPreload}
@@ -642,6 +675,8 @@ export function Home({
               onOpen={onOpen}
               onSearch={() => setTab('search')}
               presence={presence}
+              requestedSection={peopleNav.section}
+              requestedSectionSeq={peopleNav.seq}
             />
           )}
           {tab === 'search' && (
@@ -650,18 +685,20 @@ export function Home({
               onExpired={onExpired}
               onOpen={onOpen}
               onSwitchSection={section => {
-                if (section !== 'search') setTab('people');
+                if (section !== 'search') openPeopleSection(section);
               }}
-              onGoRequests={() => setTab('people')}
+              onGoRequests={() => openPeopleSection('incoming')}
             />
           )}
           {tab === 'account' && (
             <AccountScreen
+              active={active}
               user={user}
               onExpired={onExpired}
               onLogout={logout}
               onUser={onUser}
               onOpenSessions={() => void openSessions()}
+              onSubpageChange={handleAccountSubpageChange}
               autoReplyEnabled={autoReplyEnabled}
               businessSignal={businessSignal}
               openBusinessToken={openBusinessToken}
@@ -680,7 +717,10 @@ export function Home({
         onRequestClose={() => setAccountMenuOpen(false)}
       >
         <Pressable
-          style={styles.accountMenuBackdrop}
+          style={[
+            styles.accountMenuBackdrop,
+            { paddingTop: Math.max(insets.top, 12) + 46 },
+          ]}
           onPress={() => setAccountMenuOpen(false)}
         >
           <Pressable style={styles.accountDropdownMenu} onPress={() => {}}>
@@ -785,7 +825,13 @@ export function Home({
           style={styles.sheetBackdrop}
           onPress={() => setNoticesOpen(false)}
         >
-          <Pressable style={styles.notificationModalCard} onPress={() => {}}>
+          <Pressable
+            style={[
+              styles.notificationModalCard,
+              { paddingBottom: sheetBottomPadding },
+            ]}
+            onPress={() => {}}
+          >
             <View style={styles.notificationHeader}>
               <View>
                 <Text style={styles.notificationTitle}>Thông báo</Text>
@@ -872,11 +918,10 @@ export function Home({
                       onPress={() => {
                         if (!item.readAt) void markNoticeRead(item.id);
                         setNoticesOpen(false);
-                        if (
-                          item.type === 'friend_request' ||
-                          item.type === 'friend_accepted'
-                        ) {
-                          setTab('people');
+                        if (item.type === 'friend_request') {
+                          openPeopleSection('incoming');
+                        } else if (item.type === 'friend_accepted') {
+                          openPeopleSection('friends');
                         } else if (view.conversationId) {
                           setTab('chats');
                           void api
@@ -947,7 +992,13 @@ export function Home({
           style={styles.sheetBackdrop}
           onPress={() => setSessionsOpen(false)}
         >
-          <Pressable style={styles.notificationModalCard} onPress={() => {}}>
+          <Pressable
+            style={[
+              styles.notificationModalCard,
+              { paddingBottom: sheetBottomPadding },
+            ]}
+            onPress={() => {}}
+          >
             <View style={styles.notificationHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.notificationTitle}>
@@ -1157,6 +1208,7 @@ export function Home({
       <AutoReplyModal
         visible={autoReplyOpen && isProBusiness}
         onClose={() => setAutoReplyOpen(false)}
+        onExpired={onExpired}
         onStatusChange={setAutoReplyEnabled}
       />
     </View>

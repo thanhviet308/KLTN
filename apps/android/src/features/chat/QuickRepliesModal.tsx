@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
@@ -8,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import * as Keychain from 'react-native-keychain';
 import { UiGlyph } from '../../components/Icons';
 
@@ -119,6 +121,8 @@ export function useQuickReplies(userId: string, limit: number) {
   return { templates: activeTemplates, limit, addTemplate, removeTemplate };
 }
 
+const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+
 export function QuickRepliesModal({
   visible,
   templates,
@@ -136,6 +140,7 @@ export function QuickRepliesModal({
   onAdd: (shortcut: string, body: string) => string | null;
   onRemove: (id: string) => void;
 }) {
+  const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
   const [adding, setAdding] = useState(false);
   const [shortcut, setShortcut] = useState('');
   const [content, setContent] = useState('');
@@ -148,122 +153,133 @@ export function QuickRepliesModal({
       visible={visible}
       onRequestClose={onClose}
     >
-      <Pressable style={qrStyles.backdrop} onPress={onClose}>
-        <Pressable style={qrStyles.card} onPress={() => {}}>
-          <View style={qrStyles.header}>
-            <View>
-              <Text style={qrStyles.title}>Tin nhắn nhanh</Text>
-              <Text style={qrStyles.subtitle}>
-                Đã lưu {templates.length}/{limit} mẫu câu trả lời
-              </Text>
-            </View>
-            <Pressable
-              accessibilityLabel="Đóng"
-              onPress={onClose}
-              style={qrStyles.closeBtn}
-            >
-              <UiGlyph name="close" color="#5d493f" size={16} />
-            </Pressable>
-          </View>
-
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={qrStyles.body}
-          >
-            {templates.map(tpl => (
-              <View key={tpl.id} style={qrStyles.row}>
-                <Pressable
-                  onPress={() => {
-                    onPick(tpl.body);
-                    onClose();
-                  }}
-                  style={{ flex: 1, gap: 2 }}
-                >
-                  <Text style={qrStyles.shortcut}>/{tpl.shortcut}</Text>
-                  <Text numberOfLines={2} style={qrStyles.preview}>
-                    {tpl.body}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  accessibilityLabel={`Xóa mẫu /${tpl.shortcut}`}
-                  onPress={() => onRemove(tpl.id)}
-                  style={qrStyles.deleteBtn}
-                >
-                  <UiGlyph name="trash" color="#a13d34" size={15} />
-                </Pressable>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <Pressable
+          style={[
+            qrStyles.backdrop,
+            {
+              paddingTop: Math.max(insets.top, 16),
+              paddingBottom: Math.max(insets.bottom, 16),
+            },
+          ]}
+          onPress={onClose}
+        >
+          <Pressable style={qrStyles.card} onPress={() => {}}>
+            <View style={qrStyles.header}>
+              <View>
+                <Text style={qrStyles.title}>Tin nhắn nhanh</Text>
+                <Text style={qrStyles.subtitle}>
+                  Đã lưu {templates.length}/{limit} mẫu câu trả lời
+                </Text>
               </View>
-            ))}
+              <Pressable
+                accessibilityLabel="Đóng"
+                onPress={onClose}
+                style={qrStyles.closeBtn}
+              >
+                <UiGlyph name="close" color="#5d493f" size={16} />
+              </Pressable>
+            </View>
 
-            {adding ? (
-              <View style={qrStyles.addBox}>
-                <TextInput
-                  autoCapitalize="none"
-                  maxLength={24}
-                  onChangeText={v => {
-                    setShortcut(v);
-                    setFormError('');
-                  }}
-                  placeholder="Từ khóa gợi nhớ (vd: stk, diachi)"
-                  placeholderTextColor="#8c7662"
-                  style={qrStyles.input}
-                  value={shortcut}
-                />
-                <TextInput
-                  maxLength={1000}
-                  multiline
-                  onChangeText={v => {
-                    setContent(v);
-                    setFormError('');
-                  }}
-                  placeholder="Nội dung tin nhắn nhanh…"
-                  placeholderTextColor="#8c7662"
-                  style={[qrStyles.input, { minHeight: 68 }]}
-                  textAlignVertical="top"
-                  value={content}
-                />
-                {!!formError && (
-                  <Text style={qrStyles.errorText}>{formError}</Text>
-                )}
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={qrStyles.body}
+            >
+              {templates.map(tpl => (
+                <View key={tpl.id} style={qrStyles.row}>
                   <Pressable
                     onPress={() => {
-                      setAdding(false);
-                      setFormError('');
+                      onPick(tpl.body);
+                      onClose();
                     }}
-                    style={qrStyles.secondaryBtn}
+                    style={{ flex: 1, gap: 2 }}
                   >
-                    <Text style={qrStyles.secondaryBtnText}>Hủy</Text>
+                    <Text style={qrStyles.shortcut}>/{tpl.shortcut}</Text>
+                    <Text numberOfLines={2} style={qrStyles.preview}>
+                      {tpl.body}
+                    </Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => {
-                      const err = onAdd(shortcut, content);
-                      if (err) {
-                        setFormError(err);
-                        return;
-                      }
-                      setShortcut('');
-                      setContent('');
-                      setAdding(false);
-                    }}
-                    style={qrStyles.primaryBtn}
+                    accessibilityLabel={`Xóa mẫu /${tpl.shortcut}`}
+                    onPress={() => onRemove(tpl.id)}
+                    style={qrStyles.deleteBtn}
                   >
-                    <Text style={qrStyles.primaryBtnText}>Lưu mẫu</Text>
+                    <UiGlyph name="trash" color="#a13d34" size={15} />
                   </Pressable>
                 </View>
-              </View>
-            ) : (
-              <Pressable
-                onPress={() => setAdding(true)}
-                style={qrStyles.addTrigger}
-              >
-                <Text style={qrStyles.addTriggerText}>
-                  + Thêm mẫu tin nhắn nhanh
-                </Text>
-              </Pressable>
-            )}
-          </ScrollView>
+              ))}
+
+              {adding ? (
+                <View style={qrStyles.addBox}>
+                  <TextInput
+                    autoCapitalize="none"
+                    maxLength={24}
+                    onChangeText={v => {
+                      setShortcut(v);
+                      setFormError('');
+                    }}
+                    placeholder="Từ khóa gợi nhớ (vd: stk, diachi)"
+                    placeholderTextColor="#8c7662"
+                    style={qrStyles.input}
+                    value={shortcut}
+                  />
+                  <TextInput
+                    maxLength={1000}
+                    multiline
+                    onChangeText={v => {
+                      setContent(v);
+                      setFormError('');
+                    }}
+                    placeholder="Nội dung tin nhắn nhanh…"
+                    placeholderTextColor="#8c7662"
+                    style={[qrStyles.input, { minHeight: 68 }]}
+                    textAlignVertical="top"
+                    value={content}
+                  />
+                  {!!formError && (
+                    <Text style={qrStyles.errorText}>{formError}</Text>
+                  )}
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Pressable
+                      onPress={() => {
+                        setAdding(false);
+                        setFormError('');
+                      }}
+                      style={qrStyles.secondaryBtn}
+                    >
+                      <Text style={qrStyles.secondaryBtnText}>Hủy</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        const err = onAdd(shortcut, content);
+                        if (err) {
+                          setFormError(err);
+                          return;
+                        }
+                        setShortcut('');
+                        setContent('');
+                        setAdding(false);
+                      }}
+                      style={qrStyles.primaryBtn}
+                    >
+                      <Text style={qrStyles.primaryBtnText}>Lưu mẫu</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <Pressable
+                  onPress={() => setAdding(true)}
+                  style={qrStyles.addTrigger}
+                >
+                  <Text style={qrStyles.addTriggerText}>
+                    + Thêm mẫu tin nhắn nhanh
+                  </Text>
+                </Pressable>
+              )}
+            </ScrollView>
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

@@ -1,9 +1,10 @@
 import { GROUP_MEMBER_LIMIT } from '@chat/contracts';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
   FlatList,
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   RefreshControl,
@@ -12,6 +13,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import * as api from '../../api';
 import { acquireChatSocket } from '../../realtime';
 import { Avatar, Centered, InlineNotice } from '../../components/Common';
@@ -134,8 +136,206 @@ const DEFAULT_TRENDING_TRACKS: MusicCatalogTrack[] = [
   },
 ];
 
+const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+
+function sameId(a?: string | null, b?: string | null): boolean {
+  return Boolean(a && b && a.toLowerCase() === b.toLowerCase());
+}
+
+export function computeTotalUnreadCount(items: api.Conversation[]): number {
+  return items
+    .filter(
+      item =>
+        !(
+          item.messageRequest?.direction === 'incoming' &&
+          item.messageRequest.status === 'pending'
+        ),
+    )
+    .reduce((sum, item) => sum + (item.unreadCount || 0), 0);
+}
+
+function lookupNickname(
+  nicknames: Record<string, string> | undefined,
+  senderId: string,
+): string | undefined {
+  if (!nicknames) return undefined;
+  if (nicknames[senderId]) return nicknames[senderId];
+  const lower = senderId.toLowerCase();
+  for (const [key, value] of Object.entries(nicknames)) {
+    if (key.toLowerCase() === lower && value) return value;
+  }
+  return undefined;
+}
+
+export function resolveLiveSenderName(
+  target: api.Conversation,
+  message: api.Message,
+  friends: Peer[],
+  currentUser: Pick<api.User, 'id' | 'displayName'>,
+): string | undefined {
+  if (message.senderName?.trim()) return message.senderName.trim();
+  if (sameId(message.senderId, currentUser.id)) return currentUser.displayName;
+  const nickname = lookupNickname(target.nicknames, message.senderId);
+  if (nickname) return nickname;
+  if (target.participants?.length) {
+    const participant = target.participants.find(
+      p =>
+        sameId(p.user?.id, message.senderId) || sameId(p.id, message.senderId),
+    );
+    const participantName =
+      participant?.user?.displayName?.trim() ||
+      participant?.displayName?.trim();
+    if (participantName) return participantName;
+  }
+  const friendMatch = friends.find(f => sameId(f.id, message.senderId));
+  if (friendMatch?.displayName) return friendMatch.displayName;
+  if (target.peer && sameId(target.peer.id, message.senderId)) {
+    return target.peer.displayName;
+  }
+  if (
+    target.lastMessage &&
+    sameId(target.lastMessage.senderId, message.senderId) &&
+    target.lastMessage.senderName
+  ) {
+    return target.lastMessage.senderName;
+  }
+  return undefined;
+}
+
+export function applyIncomingMessageToConversations(
+  prev: api.Conversation[],
+  message: api.Message,
+  options: {
+    currentUser: Pick<api.User, 'id' | 'displayName'>;
+    activeConversationId?: string | null;
+    friends?: Peer[];
+  },
+): {
+  items: api.Conversation[];
+  found: boolean;
+  missingGroupSenderName: boolean;
+} {
+  const idx = prev.findIndex(item => sameId(item.id, message.conversationId));
+  if (idx < 0) {
+    return { items: prev, found: false, missingGroupSenderName: false };
+  }
+  const target = prev[idx]!;
+  const isIncoming = !sameId(message.senderId, options.currentUser.id);
+  const isViewingThisConversation = sameId(
+    message.conversationId,
+    options.activeConversationId,
+  );
+  const currentSeq = BigInt(target.lastMessageSequence || '0');
+  const incomingSeq = BigInt(message.sequence || '0');
+  const isDuplicate =
+    Boolean(target.lastMessage && sameId(target.lastMessage.id, message.id)) ||
+    (incomingSeq > 0n && incomingSeq <= currentSeq);
+  const senderName = resolveLiveSenderName(
+    target,
+    message,
+    options.friends ?? [],
+    options.currentUser,
+  );
+  const shouldReplaceLast = incomingSeq === 0n || incomingSeq >= currentSeq;
+  const updated: api.Conversation = {
+    ...target,
+    lastMessageSequence: shouldReplaceLast
+      ? message.sequence
+      : target.lastMessageSequence,
+    updatedAt: shouldReplaceLast ? message.createdAt : target.updatedAt,
+    unreadCount:
+      isIncoming && !isViewingThisConversation && !isDuplicate
+        ? (target.unreadCount || 0) + 1
+        : target.unreadCount,
+    lastMessage: shouldReplaceLast
+      ? {
+          id: message.id,
+          senderId: message.senderId,
+          ...(senderName ? { senderName } : {}),
+          sequence: message.sequence,
+          type: message.type,
+          body: message.body,
+          content: message.content,
+          createdAt: message.createdAt,
+          deletedAt: message.deletedAt,
+        }
+      : target.lastMessage,
+  };
+  const next = [updated, ...prev.filter((_, i) => i !== idx)];
+  return {
+    items: next,
+    found: true,
+    missingGroupSenderName:
+      target.type === 'group' && isIncoming && !senderName,
+  };
+}
+
+export function applyMessageUpdatedToConversations(
+  prev: api.Conversation[],
+  message: api.Message,
+): api.Conversation[] {
+  let changed = false;
+  const next = prev.map(item => {
+    if (
+      !sameId(item.id, message.conversationId) ||
+      !item.lastMessage ||
+      !sameId(item.lastMessage.id, message.id)
+    ) {
+      return item;
+    }
+    changed = true;
+    return {
+      ...item,
+      lastMessage: {
+        ...item.lastMessage,
+        body: message.body,
+        content: message.content,
+        deletedAt: message.deletedAt,
+      },
+    };
+  });
+  return changed ? next : prev;
+}
+
+export function applyMessageDeletedToConversations(
+  prev: api.Conversation[],
+  message: api.Message,
+  currentUserId: string,
+): { items: api.Conversation[]; needsUnreadSync: boolean } {
+  let changed = false;
+  let needsUnreadSync = false;
+  const isIncoming = !sameId(message.senderId, currentUserId);
+  const next = prev.map(item => {
+    if (!sameId(item.id, message.conversationId)) return item;
+    const isLatest = Boolean(
+      item.lastMessage && sameId(item.lastMessage.id, message.id),
+    );
+    const hasUnread = isIncoming && (item.unreadCount || 0) > 0;
+    if (!isLatest && !hasUnread) return item;
+    changed = true;
+    if (hasUnread) needsUnreadSync = true;
+    return {
+      ...item,
+      unreadCount: hasUnread
+        ? Math.max(0, (item.unreadCount || 0) - 1)
+        : item.unreadCount,
+      lastMessage:
+        isLatest && item.lastMessage
+          ? {
+              ...item.lastMessage,
+              body: null,
+              content: null,
+              deletedAt: message.deletedAt ?? new Date().toISOString(),
+            }
+          : item.lastMessage,
+    };
+  });
+  return { items: changed ? next : prev, needsUnreadSync };
+}
+
 export function ConversationList({
   active = true,
+  activeConversationId = null,
   user,
   onOpen,
   onPreload,
@@ -146,6 +346,7 @@ export function ConversationList({
   autoReplyEnabled = false,
 }: {
   active?: boolean;
+  activeConversationId?: string | null;
   user?: api.User;
   onOpen: (conversation: api.Conversation, messageId?: string) => void;
   onPreload: (conversation: api.Conversation) => void;
@@ -155,6 +356,8 @@ export function ConversationList({
   onOpenAutoReply?: () => void;
   autoReplyEnabled?: boolean;
 }) {
+  const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
+  const sheetBottomPadding = Math.max(insets.bottom, 16) + 12;
   const currentUser = user ??
     api.user() ?? {
       id: 'me',
@@ -203,7 +406,6 @@ export function ConversationList({
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteError, setNoteError] = useState('');
 
-  const lastLoadedAtRef = React.useRef(0);
   const load = useCallback(
     async (mode: boolean | 'silent' = false) => {
       if (mode === true) setRefreshing(true);
@@ -242,20 +444,8 @@ export function ConversationList({
         });
         setItems(sorted);
         setNextCursor(page.nextCursor);
-        onUnreadCount?.(
-          sorted
-            .filter(
-              item =>
-                !(
-                  item.messageRequest?.direction === 'incoming' &&
-                  item.messageRequest.status === 'pending'
-                ),
-            )
-            .reduce((sum, item) => sum + (item.unreadCount || 0), 0),
-        );
         setError('');
         setLoading(false);
-        lastLoadedAtRef.current = Date.now();
         const [friendRows, reqPage, notesRes] = await secondaryPromise;
         setFriends(friendRows.map(row => row.user));
         setRequests(reqPage.items);
@@ -268,77 +458,131 @@ export function ConversationList({
         setRefreshing(false);
       }
     },
-    [onExpired, onUnreadCount],
+    [onExpired],
   );
 
-  const hasLoadedRef = React.useRef(false);
   useEffect(() => {
+    onUnreadCount?.(computeTotalUnreadCount(items));
+  }, [items, onUnreadCount]);
+
+  const hasLoadedRef = React.useRef(false);
+  const prevActiveRef = React.useRef(active);
+  const prevActiveConversationIdRef = React.useRef<string | null>(
+    activeConversationId,
+  );
+  useEffect(() => {
+    const previousConvId = prevActiveConversationIdRef.current;
+    prevActiveConversationIdRef.current = activeConversationId;
+    if (previousConvId && !sameId(previousConvId, activeConversationId)) {
+      setItems(prev => {
+        let changed = false;
+        const next = prev.map(item => {
+          if (sameId(item.id, previousConvId) && (item.unreadCount || 0) > 0) {
+            changed = true;
+            return { ...item, unreadCount: 0 };
+          }
+          return item;
+        });
+        return changed ? next : prev;
+      });
+    }
+  }, [activeConversationId]);
+
+  useEffect(() => {
+    const wasActive = prevActiveRef.current;
+    prevActiveRef.current = active;
     if (!hasLoadedRef.current) {
       hasLoadedRef.current = true;
       void load(false);
       return;
     }
-    if (active && Date.now() - lastLoadedAtRef.current >= 15000) {
+    if (active && !wasActive) {
       void load('silent');
     }
   }, [active, load]);
 
+  const closeComposer = useCallback(() => {
+    setComposing(false);
+    setFriendFilter('');
+    setComposeOtherUsers([]);
+    setSelected([]);
+    setGroupTitle('');
+    setError('');
+  }, []);
+
+  const clearSearch = useCallback(() => {
+    setQuery('');
+    setSearchedMessages([]);
+    setSearchedUsers([]);
+    setSearchingMessages(false);
+  }, []);
+
+  const closeMusicPicker = useCallback(() => {
+    setNotePickingMusic(false);
+    setNoteMusicQuery('');
+    setNoteTracks(DEFAULT_TRENDING_TRACKS);
+  }, []);
+
+  const closeNoteModal = useCallback(() => {
+    setNoteModalOpen(false);
+    setNotePickingMusic(false);
+    setNoteMusicQuery('');
+    setNoteTracks(DEFAULT_TRENDING_TRACKS);
+    setNoteError('');
+  }, []);
+
   useEffect(() => {
     if (!active || !composing) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      setComposing(false);
+      closeComposer();
       return true;
     });
     return () => sub.remove();
-  }, [active, composing]);
+  }, [active, closeComposer, composing]);
 
-  const activeRef = React.useRef(active);
-  activeRef.current = active;
+  const activeConversationIdRef = React.useRef<string | null>(
+    activeConversationId,
+  );
+  activeConversationIdRef.current = activeConversationId;
+  const friendsRef = React.useRef<Peer[]>(friends);
+  friendsRef.current = friends;
+  const currentUserRef = React.useRef(currentUser);
+  currentUserRef.current = currentUser;
 
   useEffect(() => {
     const socket = acquireChatSocket(onExpired);
     const offCreated = socket.on('message:created', (message: api.Message) => {
       let found = false;
+      let missingGroupSenderName = false;
       setItems(prev => {
-        const idx = prev.findIndex(item => item.id === message.conversationId);
-        if (idx < 0) return prev;
-        found = true;
-        const target = prev[idx]!;
-        const isIncoming = message.senderId !== currentUser.id;
-        const updated: api.Conversation = {
-          ...target,
-          lastMessageSequence: message.sequence,
-          updatedAt: message.createdAt,
-          unreadCount:
-            isIncoming && activeRef.current
-              ? (target.unreadCount || 0) + 1
-              : target.unreadCount,
-          lastMessage: {
-            id: message.id,
-            senderId: message.senderId,
-            sequence: message.sequence,
-            type: message.type,
-            body: message.body,
-            content: message.content,
-            createdAt: message.createdAt,
-            deletedAt: message.deletedAt,
-          },
-        };
-        const next = [updated, ...prev.filter((_, i) => i !== idx)];
-        onUnreadCount?.(
-          next
-            .filter(
-              item =>
-                !(
-                  item.messageRequest?.direction === 'incoming' &&
-                  item.messageRequest.status === 'pending'
-                ),
-            )
-            .reduce((sum, item) => sum + (item.unreadCount || 0), 0),
-        );
-        return next;
+        const result = applyIncomingMessageToConversations(prev, message, {
+          currentUser: currentUserRef.current,
+          activeConversationId: activeConversationIdRef.current,
+          friends: friendsRef.current,
+        });
+        found = result.found;
+        missingGroupSenderName = result.missingGroupSenderName;
+        return result.items;
       });
-      if (!found) {
+      if (!found || missingGroupSenderName) {
+        void load('silent');
+      }
+    });
+    const offUpdated = socket.on('message:updated', (message: api.Message) => {
+      setItems(prev => applyMessageUpdatedToConversations(prev, message));
+    });
+    const offDeleted = socket.on('message:deleted', (message: api.Message) => {
+      let needsUnreadSync = false;
+      setItems(prev => {
+        const result = applyMessageDeletedToConversations(
+          prev,
+          message,
+          currentUserRef.current.id,
+        );
+        needsUnreadSync = result.needsUnreadSync;
+        return result.items;
+      });
+      if (needsUnreadSync) {
         void load('silent');
       }
     });
@@ -357,12 +601,14 @@ export function ConversationList({
     });
     return () => {
       offCreated();
+      offUpdated();
+      offDeleted();
       offCleared();
       offDissolved();
       offFriends();
       socket.release();
     };
-  }, [currentUser.id, load, onExpired, onUnreadCount]);
+  }, [currentUser.id, load, onExpired]);
 
   useEffect(() => {
     if (!active || !items.length) return;
@@ -402,6 +648,9 @@ export function ConversationList({
       setSearchedUsers([]);
       setSearchingMessages(false);
       return;
+    }
+    if (term.length < 2) {
+      setSearchedUsers([]);
     }
     let cancelled = false;
     setSearchingMessages(true);
@@ -482,34 +731,37 @@ export function ConversationList({
       return;
     }
     let cancelled = false;
+    const filterLocalTracks = () => {
+      const lower = q.toLowerCase();
+      return DEFAULT_TRENDING_TRACKS.filter(
+        t =>
+          t.title.toLowerCase().includes(lower) ||
+          t.artist.toLowerCase().includes(lower),
+      );
+    };
     const timer = setTimeout(() => {
       void api
         .authenticated<{ items: MusicCatalogTrack[] }>(
           `/notes/music/search?q=${encodeURIComponent(q)}`,
         )
         .then(res => {
-          if (!cancelled && res.items.length > 0) {
-            setNoteTracks(res.items);
-          }
+          if (cancelled) return;
+          setNoteTracks(res.items.length > 0 ? res.items : filterLocalTracks());
         })
-        .catch(() => {
-          if (!cancelled) {
-            const lower = q.toLowerCase();
-            setNoteTracks(
-              DEFAULT_TRENDING_TRACKS.filter(
-                t =>
-                  t.title.toLowerCase().includes(lower) ||
-                  t.artist.toLowerCase().includes(lower),
-              ),
-            );
+        .catch(next => {
+          if (cancelled) return;
+          if (next instanceof api.ApiError && next.status === 401) {
+            onExpired();
+            return;
           }
+          setNoteTracks(filterLocalTracks());
         });
     }, 250);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [notePickingMusic, noteMusicQuery]);
+  }, [notePickingMusic, noteMusicQuery, onExpired]);
 
   const normalizedQuery = query.trim().toLocaleLowerCase('vi');
 
@@ -603,6 +855,8 @@ export function ConversationList({
     setNoteMusicTitle(myNote?.musicTitle ?? '');
     setNoteMusicArtist(myNote?.musicArtist ?? '');
     setNotePickingMusic(false);
+    setNoteMusicQuery('');
+    setNoteTracks(DEFAULT_TRENDING_TRACKS);
     setNoteError('');
     setNoteModalOpen(true);
   }
@@ -632,9 +886,10 @@ export function ConversationList({
         res.note,
         ...prev.filter(item => item.user.id !== currentUser.id),
       ]);
-      setNoteModalOpen(false);
+      closeNoteModal();
     } catch (next) {
-      setNoteError(api.errorMessage(next));
+      if (next instanceof api.ApiError && next.status === 401) onExpired();
+      else setNoteError(api.errorMessage(next));
     } finally {
       setNoteSaving(false);
     }
@@ -646,9 +901,10 @@ export function ConversationList({
     try {
       await api.authenticated('/notes/me', undefined, 'DELETE');
       setNotes(prev => prev.filter(item => item.user.id !== currentUser.id));
-      setNoteModalOpen(false);
+      closeNoteModal();
     } catch (next) {
-      setNoteError(api.errorMessage(next));
+      if (next instanceof api.ApiError && next.status === 401) onExpired();
+      else setNoteError(api.errorMessage(next));
     } finally {
       setNoteSaving(false);
     }
@@ -659,7 +915,7 @@ export function ConversationList({
       item => item.type === 'direct' && item.peer?.id === peerId,
     );
     if (existing) {
-      setComposing(false);
+      closeComposer();
       onOpen(existing);
       return;
     }
@@ -667,7 +923,7 @@ export function ConversationList({
       const result = await api.authenticated<{
         conversation: api.Conversation;
       }>('/conversations', { type: 'direct', recipientId: peerId });
-      setComposing(false);
+      closeComposer();
       onOpen(result.conversation);
     } catch (next) {
       if (next instanceof api.ApiError && next.status === 401) onExpired();
@@ -724,6 +980,7 @@ export function ConversationList({
   async function openComposer() {
     setConversationType(category === 'group' ? 'group' : 'direct');
     setFriendFilter('');
+    setComposeOtherUsers([]);
     setSelected([]);
     setGroupTitle('');
     setComposing(true);
@@ -770,9 +1027,7 @@ export function ConversationList({
         memberIds: selected,
         clientRequestId: clientMessageId(),
       });
-      setComposing(false);
-      setSelected([]);
-      setGroupTitle('');
+      closeComposer();
       await load();
       onOpen(result.conversation);
     } catch (next) {
@@ -791,284 +1046,297 @@ export function ConversationList({
 
   if (composing)
     return (
-      <ScrollView
-        contentContainerStyle={styles.composeConversation}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAvoidingView
+        behavior="padding"
+        keyboardVerticalOffset={insets.top + 112}
+        style={{ flex: 1 }}
       >
-        <View style={styles.composeModeTabs}>
-          {(
-            [
-              ['direct', 'Nhắn tin riêng', 'chats'],
-              ['group', 'Tạo nhóm mới', 'people'],
-            ] as const
-          ).map(([key, label, icon]) => {
-            const active = conversationType === key;
-            return (
-              <Pressable
-                key={key}
-                onPress={() => {
-                  setConversationType(key);
-                  setSelected([]);
-                }}
-                style={[
-                  styles.composeModeTab,
-                  active && styles.composeModeTabActive,
-                ]}
-              >
-                <NavIcon
-                  name={icon}
-                  color={active ? '#b75020' : '#7c6958'}
-                  size={16}
-                />
-                <Text
+        <ScrollView
+          contentContainerStyle={[
+            styles.composeConversation,
+            { paddingBottom: Math.max(insets.bottom, 16) + 20 },
+          ]}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.composeModeTabs}>
+            {(
+              [
+                ['direct', 'Nhắn tin riêng', 'chats'],
+                ['group', 'Tạo nhóm mới', 'people'],
+              ] as const
+            ).map(([key, label, icon]) => {
+              const active = conversationType === key;
+              return (
+                <Pressable
+                  key={key}
+                  onPress={() => {
+                    setConversationType(key);
+                    setSelected([]);
+                  }}
                   style={[
-                    styles.composeModeTabText,
-                    active && styles.composeModeTabTextActive,
+                    styles.composeModeTab,
+                    active && styles.composeModeTabActive,
                   ]}
                 >
-                  {label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <View style={styles.composeIntroBlock}>
-          <View style={styles.composeIconBox}>
-            {conversationType === 'direct' ? (
-              <UiGlyph name="compose" color="#b75020" size={20} />
-            ) : (
-              <NavIcon name="people" color="#b75020" size={20} />
-            )}
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.composeIntroTitle}>
-              {conversationType === 'direct'
-                ? 'Bắt đầu cuộc trò chuyện'
-                : 'Tạo nhóm trò chuyện'}
-            </Text>
-            <Text style={styles.composeIntroDesc}>
-              {conversationType === 'direct'
-                ? 'Chọn bạn bè hoặc tìm người dùng trên PingPong để nhắn tin ngay.'
-                : 'Chọn thành viên để tạo nhóm ngay — tên nhóm có thể đặt riêng hoặc tự động theo tên thành viên.'}
-            </Text>
-          </View>
-        </View>
-
-        {conversationType === 'group' && (
-          <View style={{ marginBottom: 12 }}>
-            <View style={styles.pickerHeading}>
-              <Text style={styles.fieldLabel}>
-                Tên nhóm{' '}
-                <Text style={{ fontWeight: '400', color: '#846f5d' }}>
-                  (không bắt buộc)
-                </Text>
-              </Text>
-              <Text style={styles.pickerCount}>
-                {groupTitle.trim().length}/200
-              </Text>
-            </View>
-            <TextInput
-              maxLength={200}
-              onChangeText={setGroupTitle}
-              placeholder={
-                autoGroupName
-                  ? `Mặc định: ${autoGroupName}`
-                  : 'Ví dụ: Nhóm đồ án, Hội bạn thân…'
-              }
-              placeholderTextColor="#846f5d"
-              style={styles.input}
-              value={groupTitle}
-            />
-          </View>
-        )}
-
-        <View style={[styles.searchBarCompact, { marginBottom: 12 }]}>
-          <View style={{ marginRight: 8 }}>
-            <UiGlyph name="search" color="#846f5d" size={16} />
-          </View>
-          <TextInput
-            accessibilityLabel="Tìm người nhận"
-            onChangeText={setFriendFilter}
-            placeholder={
-              conversationType === 'direct'
-                ? 'Tìm bạn bè hoặc người dùng trên PingPong…'
-                : 'Tìm bạn bè để thêm vào nhóm…'
-            }
-            placeholderTextColor="#846f5d"
-            style={styles.searchInput}
-            value={friendFilter}
-          />
-        </View>
-
-        {conversationType === 'group' && chosenPeers.length > 0 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.composeChosenStrip}
-          >
-            {chosenPeers.map(peer => (
-              <Pressable
-                key={peer.id}
-                onPress={() =>
-                  setSelected(prev => prev.filter(id => id !== peer.id))
-                }
-                style={styles.composeChosenChip}
-              >
-                <Avatar peer={peer} size={22} />
-                <Text numberOfLines={1} style={styles.composeChosenChipText}>
-                  {peer.displayName}
-                </Text>
-                <Text style={{ color: '#846f5d', fontSize: 13 }}>×</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        )}
-
-        <View style={[styles.pickerHeading, { marginBottom: 6 }]}>
-          <Text style={styles.composeListLabel}>
-            {conversationType === 'direct'
-              ? `Bạn bè (${filteredComposeFriends.length})`
-              : 'Danh sách bạn bè'}
-          </Text>
-          {conversationType === 'group' && (
-            <Text style={styles.pickerCount}>
-              Đã chọn {selected.length}/{GROUP_MEMBER_LIMIT - 1}
-            </Text>
-          )}
-        </View>
-
-        {createBusy && !friends.length ? (
-          <ActivityIndicator color="#b75020" style={styles.inlineLoader} />
-        ) : (
-          <View style={styles.composePickerBox}>
-            {filteredComposeFriends.map(friend => {
-              const checked = selected.includes(friend.id);
-              return conversationType === 'direct' ? (
-                <Pressable
-                  key={friend.id}
-                  onPress={() => void openDirectWithPeer(friend.id)}
-                  style={styles.friendPickerRow}
-                >
-                  <Avatar peer={friend} size={40} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.personName}>{friend.displayName}</Text>
-                    <Text style={styles.personPresence}>
-                      Bạn bè · Nhấn để nhắn tin
-                    </Text>
-                  </View>
-                  <Text style={styles.composePeerArrow}>Nhắn tin →</Text>
-                </Pressable>
-              ) : (
-                <Pressable
-                  key={friend.id}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked }}
-                  onPress={() =>
-                    setSelected(previous => {
-                      if (checked)
-                        return previous.filter(value => value !== friend.id);
-                      return [...previous, friend.id].slice(
-                        0,
-                        GROUP_MEMBER_LIMIT - 1,
-                      );
-                    })
-                  }
-                  style={[
-                    styles.friendPickerRow,
-                    checked && styles.friendPickerRowSelected,
-                  ]}
-                >
-                  <Avatar peer={friend} size={40} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.personName}>{friend.displayName}</Text>
-                    <Text style={styles.personPresence}>
-                      {checked ? 'Đã chọn vào nhóm' : 'Nhấn để thêm vào nhóm'}
-                    </Text>
-                  </View>
-                  <View
-                    style={[styles.checkbox, checked && styles.checkboxChecked]}
+                  <NavIcon
+                    name={icon}
+                    color={active ? '#b75020' : '#7c6958'}
+                    size={16}
+                  />
+                  <Text
+                    style={[
+                      styles.composeModeTabText,
+                      active && styles.composeModeTabTextActive,
+                    ]}
                   >
-                    <Text style={styles.checkboxText}>
-                      {checked ? '✓' : ''}
-                    </Text>
-                  </View>
+                    {label}
+                  </Text>
                 </Pressable>
               );
             })}
-            {conversationType === 'direct' && composeOtherUsers.length > 0 && (
-              <>
-                <Text style={styles.searchSectionTitle}>
-                  MỌI NGƯỜI TRÊN PINGPONG
+          </View>
+
+          <View style={styles.composeIntroBlock}>
+            <View style={styles.composeIconBox}>
+              {conversationType === 'direct' ? (
+                <UiGlyph name="compose" color="#b75020" size={20} />
+              ) : (
+                <NavIcon name="people" color="#b75020" size={20} />
+              )}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.composeIntroTitle}>
+                {conversationType === 'direct'
+                  ? 'Bắt đầu cuộc trò chuyện'
+                  : 'Tạo nhóm trò chuyện'}
+              </Text>
+              <Text style={styles.composeIntroDesc}>
+                {conversationType === 'direct'
+                  ? 'Chọn bạn bè hoặc tìm người dùng trên PingPong để nhắn tin ngay.'
+                  : 'Chọn thành viên để tạo nhóm ngay — tên nhóm có thể đặt riêng hoặc tự động theo tên thành viên.'}
+              </Text>
+            </View>
+          </View>
+
+          {conversationType === 'group' && (
+            <View style={{ marginBottom: 12 }}>
+              <View style={styles.pickerHeading}>
+                <Text style={styles.fieldLabel}>
+                  Tên nhóm{' '}
+                  <Text style={{ fontWeight: '400', color: '#846f5d' }}>
+                    (không bắt buộc)
+                  </Text>
                 </Text>
-                {composeOtherUsers.map(peer => (
+                <Text style={styles.pickerCount}>
+                  {groupTitle.trim().length}/200
+                </Text>
+              </View>
+              <TextInput
+                maxLength={200}
+                onChangeText={setGroupTitle}
+                placeholder={
+                  autoGroupName
+                    ? `Mặc định: ${autoGroupName}`
+                    : 'Ví dụ: Nhóm đồ án, Hội bạn thân…'
+                }
+                placeholderTextColor="#846f5d"
+                style={styles.input}
+                value={groupTitle}
+              />
+            </View>
+          )}
+
+          <View style={[styles.searchBarCompact, { marginBottom: 12 }]}>
+            <View style={{ marginRight: 8 }}>
+              <UiGlyph name="search" color="#846f5d" size={16} />
+            </View>
+            <TextInput
+              accessibilityLabel="Tìm người nhận"
+              onChangeText={setFriendFilter}
+              placeholder={
+                conversationType === 'direct'
+                  ? 'Tìm bạn bè hoặc người dùng trên PingPong…'
+                  : 'Tìm bạn bè để thêm vào nhóm…'
+              }
+              placeholderTextColor="#846f5d"
+              style={styles.searchInput}
+              value={friendFilter}
+            />
+          </View>
+
+          {conversationType === 'group' && chosenPeers.length > 0 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.composeChosenStrip}
+            >
+              {chosenPeers.map(peer => (
+                <Pressable
+                  key={peer.id}
+                  onPress={() =>
+                    setSelected(prev => prev.filter(id => id !== peer.id))
+                  }
+                  style={styles.composeChosenChip}
+                >
+                  <Avatar peer={peer} size={22} />
+                  <Text numberOfLines={1} style={styles.composeChosenChipText}>
+                    {peer.displayName}
+                  </Text>
+                  <Text style={{ color: '#846f5d', fontSize: 13 }}>×</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
+
+          <View style={[styles.pickerHeading, { marginBottom: 6 }]}>
+            <Text style={styles.composeListLabel}>
+              {conversationType === 'direct'
+                ? `Bạn bè (${filteredComposeFriends.length})`
+                : 'Danh sách bạn bè'}
+            </Text>
+            {conversationType === 'group' && (
+              <Text style={styles.pickerCount}>
+                Đã chọn {selected.length}/{GROUP_MEMBER_LIMIT - 1}
+              </Text>
+            )}
+          </View>
+
+          {createBusy && !friends.length ? (
+            <ActivityIndicator color="#b75020" style={styles.inlineLoader} />
+          ) : (
+            <View style={styles.composePickerBox}>
+              {filteredComposeFriends.map(friend => {
+                const checked = selected.includes(friend.id);
+                return conversationType === 'direct' ? (
                   <Pressable
-                    key={peer.id}
-                    onPress={() => void openDirectWithPeer(peer.id)}
+                    key={friend.id}
+                    onPress={() => void openDirectWithPeer(friend.id)}
                     style={styles.friendPickerRow}
                   >
-                    <Avatar peer={peer} size={40} />
+                    <Avatar peer={friend} size={40} />
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.personName}>{peer.displayName}</Text>
+                      <Text style={styles.personName}>
+                        {friend.displayName}
+                      </Text>
                       <Text style={styles.personPresence}>
-                        Chưa kết bạn · Nhấn để nhắn tin
+                        Bạn bè · Nhấn để nhắn tin
                       </Text>
                     </View>
                     <Text style={styles.composePeerArrow}>Nhắn tin →</Text>
                   </Pressable>
-                ))}
-              </>
-            )}
-            {!filteredComposeFriends.length && !composeOtherUsers.length && (
-              <View style={styles.emptyInline}>
-                <Text style={styles.empty}>
-                  {friends.length
-                    ? 'Không tìm thấy người phù hợp. Hãy thử từ khóa khác.'
-                    : 'Nhập ít nhất 2 ký tự ở ô tìm kiếm để tìm người dùng và nhắn tin.'}
-                </Text>
-              </View>
-            )}
-          </View>
-        )}
-
-        {!!error && (
-          <View style={{ marginTop: 10 }}>
-            <InlineNotice message={error} />
-          </View>
-        )}
-
-        <View style={styles.composeFooterRow}>
-          <Pressable
-            onPress={() => {
-              setComposing(false);
-              setError('');
-            }}
-            style={styles.smallSecondary}
-          >
-            <Text style={styles.smallSecondaryText}>Hủy</Text>
-          </Pressable>
-          {conversationType === 'group' && (
-            <Pressable
-              disabled={createBusy || !selected.length}
-              onPress={() => void createGroupConversation()}
-              style={[
-                styles.smallPrimary,
-                (createBusy || !selected.length) && styles.disabled,
-              ]}
-            >
-              {createBusy ? (
-                <ActivityIndicator color="white" size="small" />
-              ) : (
-                <Text style={styles.smallPrimaryText}>
-                  {selected.length > 0
-                    ? `Tạo nhóm (${selected.length})`
-                    : 'Tạo nhóm'}
-                </Text>
+                ) : (
+                  <Pressable
+                    key={friend.id}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked }}
+                    onPress={() =>
+                      setSelected(previous => {
+                        if (checked)
+                          return previous.filter(value => value !== friend.id);
+                        return [...previous, friend.id].slice(
+                          0,
+                          GROUP_MEMBER_LIMIT - 1,
+                        );
+                      })
+                    }
+                    style={[
+                      styles.friendPickerRow,
+                      checked && styles.friendPickerRowSelected,
+                    ]}
+                  >
+                    <Avatar peer={friend} size={40} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.personName}>
+                        {friend.displayName}
+                      </Text>
+                      <Text style={styles.personPresence}>
+                        {checked ? 'Đã chọn vào nhóm' : 'Nhấn để thêm vào nhóm'}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.checkbox,
+                        checked && styles.checkboxChecked,
+                      ]}
+                    >
+                      <Text style={styles.checkboxText}>
+                        {checked ? '✓' : ''}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+              {conversationType === 'direct' &&
+                composeOtherUsers.length > 0 && (
+                  <>
+                    <Text style={styles.searchSectionTitle}>
+                      MỌI NGƯỜI TRÊN PINGPONG
+                    </Text>
+                    {composeOtherUsers.map(peer => (
+                      <Pressable
+                        key={peer.id}
+                        onPress={() => void openDirectWithPeer(peer.id)}
+                        style={styles.friendPickerRow}
+                      >
+                        <Avatar peer={peer} size={40} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.personName}>
+                            {peer.displayName}
+                          </Text>
+                          <Text style={styles.personPresence}>
+                            Chưa kết bạn · Nhấn để nhắn tin
+                          </Text>
+                        </View>
+                        <Text style={styles.composePeerArrow}>Nhắn tin →</Text>
+                      </Pressable>
+                    ))}
+                  </>
+                )}
+              {!filteredComposeFriends.length && !composeOtherUsers.length && (
+                <View style={styles.emptyInline}>
+                  <Text style={styles.empty}>
+                    {friends.length
+                      ? 'Không tìm thấy người phù hợp. Hãy thử từ khóa khác.'
+                      : 'Nhập ít nhất 2 ký tự ở ô tìm kiếm để tìm người dùng và nhắn tin.'}
+                  </Text>
+                </View>
               )}
-            </Pressable>
+            </View>
           )}
-        </View>
-      </ScrollView>
+
+          {!!error && (
+            <View style={{ marginTop: 10 }}>
+              <InlineNotice message={error} />
+            </View>
+          )}
+
+          <View style={styles.composeFooterRow}>
+            <Pressable onPress={closeComposer} style={styles.smallSecondary}>
+              <Text style={styles.smallSecondaryText}>Hủy</Text>
+            </Pressable>
+            {conversationType === 'group' && (
+              <Pressable
+                disabled={createBusy || !selected.length}
+                onPress={() => void createGroupConversation()}
+                style={[
+                  styles.smallPrimary,
+                  (createBusy || !selected.length) && styles.disabled,
+                ]}
+              >
+                {createBusy ? (
+                  <ActivityIndicator color="white" size="small" />
+                ) : (
+                  <Text style={styles.smallPrimaryText}>
+                    {selected.length > 0
+                      ? `Tạo nhóm (${selected.length})`
+                      : 'Tạo nhóm'}
+                  </Text>
+                )}
+              </Pressable>
+            )}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     );
 
   return (
@@ -1149,7 +1417,7 @@ export function ConversationList({
           {!!query && (
             <Pressable
               accessibilityLabel="Xóa từ khóa tìm kiếm"
-              onPress={() => setQuery('')}
+              onPress={clearSearch}
               style={{ paddingHorizontal: 6, paddingVertical: 4 }}
             >
               <Text style={{ color: '#8c7662', fontSize: 18 }}>×</Text>
@@ -1453,7 +1721,7 @@ export function ConversationList({
                     <Pressable
                       key={peer.id}
                       onPress={() => {
-                        setQuery('');
+                        clearSearch();
                         void openDirectWithPeer(peer.id);
                       }}
                       style={styles.conversation}
@@ -1680,187 +1948,231 @@ export function ConversationList({
         animationType="fade"
         transparent
         visible={noteModalOpen}
-        onRequestClose={() => setNoteModalOpen(false)}
+        onRequestClose={() => {
+          if (notePickingMusic) closeMusicPicker();
+          else closeNoteModal();
+        }}
       >
-        <Pressable
-          style={styles.sheetBackdrop}
-          onPress={() => setNoteModalOpen(false)}
-        >
-          <Pressable style={styles.noteComposerModal} onPress={() => {}}>
-            {notePickingMusic ? (
-              <View style={{ padding: 16 }}>
-                <View style={styles.noteMusicSearchRow}>
-                  <View style={[styles.searchBarCompact, { flex: 1 }]}>
-                    <View style={{ marginRight: 8 }}>
-                      <UiGlyph name="search" color="#7c828d" size={16} />
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+          <Pressable style={styles.sheetBackdrop} onPress={closeNoteModal}>
+            <Pressable
+              style={[
+                styles.noteComposerModal,
+                { paddingBottom: sheetBottomPadding },
+              ]}
+              onPress={() => {}}
+            >
+              {notePickingMusic ? (
+                <View style={{ padding: 16 }}>
+                  <View style={styles.noteMusicSearchRow}>
+                    <View style={[styles.searchBarCompact, { flex: 1 }]}>
+                      <View style={{ marginRight: 8 }}>
+                        <UiGlyph name="search" color="#7c828d" size={16} />
+                      </View>
+                      <TextInput
+                        accessibilityLabel="Tìm kiếm nhạc"
+                        autoFocus
+                        onChangeText={setNoteMusicQuery}
+                        placeholder="Tìm kiếm nhạc"
+                        placeholderTextColor="#888e99"
+                        style={styles.searchInput}
+                        value={noteMusicQuery}
+                      />
+                      {!!noteMusicQuery && (
+                        <Pressable
+                          accessibilityLabel="Xóa tìm kiếm nhạc"
+                          onPress={() => {
+                            setNoteMusicQuery('');
+                            setNoteTracks(DEFAULT_TRENDING_TRACKS);
+                          }}
+                          style={{ paddingHorizontal: 6, paddingVertical: 4 }}
+                        >
+                          <Text style={{ color: '#8c7662', fontSize: 18 }}>
+                            ×
+                          </Text>
+                        </Pressable>
+                      )}
                     </View>
-                    <TextInput
-                      autoFocus
-                      onChangeText={setNoteMusicQuery}
-                      placeholder="Tìm kiếm nhạc"
-                      placeholderTextColor="#888e99"
-                      style={styles.searchInput}
-                      value={noteMusicQuery}
-                    />
-                  </View>
-                  <Pressable
-                    onPress={() => setNotePickingMusic(false)}
-                    style={{ paddingHorizontal: 10, paddingVertical: 6 }}
-                  >
-                    <Text
-                      style={{
-                        color: '#b75020',
-                        fontSize: 15,
-                        fontWeight: '700',
-                      }}
-                    >
-                      Hủy
-                    </Text>
-                  </Pressable>
-                </View>
-                <ScrollView style={{ maxHeight: 320, marginTop: 10 }}>
-                  {noteTracks.map(track => (
                     <Pressable
-                      key={track.id}
-                      onPress={() => {
-                        setNoteMusicTitle(track.title);
-                        setNoteMusicArtist(track.artist);
-                        setNotePickingMusic(false);
-                      }}
-                      style={styles.noteTrackRow}
+                      onPress={closeMusicPicker}
+                      style={{ paddingHorizontal: 10, paddingVertical: 6 }}
                     >
+                      <Text
+                        style={{
+                          color: '#b75020',
+                          fontSize: 15,
+                          fontWeight: '700',
+                        }}
+                      >
+                        Hủy
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <ScrollView
+                    keyboardShouldPersistTaps="handled"
+                    style={{ maxHeight: 320, marginTop: 10 }}
+                  >
+                    {noteTracks.length === 0 ? (
+                      <View style={styles.emptyInline}>
+                        <Text style={styles.empty}>
+                          Không tìm thấy bài hát phù hợp.
+                        </Text>
+                      </View>
+                    ) : (
+                      noteTracks.map(track => (
+                        <Pressable
+                          key={track.id}
+                          onPress={() => {
+                            setNoteMusicTitle(track.title);
+                            setNoteMusicArtist(track.artist);
+                            closeMusicPicker();
+                          }}
+                          style={styles.noteTrackRow}
+                        >
+                          <View style={styles.noteTrackArt}>
+                            <UiGlyph name="music" color="#a44b35" size={18} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              numberOfLines={1}
+                              style={styles.conversationName}
+                            >
+                              {track.title}
+                            </Text>
+                            <Text
+                              numberOfLines={1}
+                              style={styles.personPresence}
+                            >
+                              {track.artist}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      ))
+                    )}
+                  </ScrollView>
+                </View>
+              ) : (
+                <ScrollView
+                  bounces={false}
+                  contentContainerStyle={{ padding: 20 }}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  <View style={styles.rowBetween}>
+                    <View>
+                      <Text style={styles.noteKicker}>GHI CHÚ 24 GIỜ</Text>
+                      <Text style={styles.noteComposerTitle}>
+                        Bạn đang nghĩ gì?
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={closeNoteModal}
+                      style={styles.noteCloseBtn}
+                    >
+                      <UiGlyph name="close" color="#5d493f" size={16} />
+                    </Pressable>
+                  </View>
+
+                  <Text style={styles.fieldLabel}>Nội dung</Text>
+                  <View style={{ position: 'relative' }}>
+                    <TextInput
+                      maxLength={80}
+                      multiline
+                      onChangeText={setNoteBody}
+                      placeholder="Chia sẻ một điều ngắn gọn…"
+                      placeholderTextColor="#8c7662"
+                      style={styles.noteTextarea}
+                      value={noteBody}
+                    />
+                    <Text style={styles.noteCharCounter}>
+                      {noteBody.length}/80
+                    </Text>
+                  </View>
+
+                  {noteMusicTitle ? (
+                    <View style={styles.noteSelectedSongCard}>
                       <View style={styles.noteTrackArt}>
                         <UiGlyph name="music" color="#a44b35" size={18} />
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text numberOfLines={1} style={styles.conversationName}>
-                          {track.title}
+                          {noteMusicTitle}
                         </Text>
                         <Text numberOfLines={1} style={styles.personPresence}>
-                          {track.artist}
+                          {noteMusicArtist || 'Bài hát đính kèm'}
+                        </Text>
+                      </View>
+                      <Pressable
+                        onPress={() => setNotePickingMusic(true)}
+                        style={styles.smallSecondary}
+                      >
+                        <Text style={styles.smallSecondaryText}>Đổi bài</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => {
+                          setNoteMusicTitle('');
+                          setNoteMusicArtist('');
+                        }}
+                        style={styles.noteCloseBtn}
+                      >
+                        <UiGlyph name="close" color="#7c3b29" size={14} />
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <Pressable
+                      onPress={() => setNotePickingMusic(true)}
+                      style={styles.noteMusicToggleBtn}
+                    >
+                      <UiGlyph name="music" color="#a44b35" size={18} />
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={{
+                            color: '#533f35',
+                            fontSize: 13.5,
+                            fontWeight: '700',
+                          }}
+                        >
+                          Thêm bài hát
+                        </Text>
+                        <Text style={{ color: '#75645b', fontSize: 11.5 }}>
+                          Tìm kiếm và đính kèm bài hát yêu thích
                         </Text>
                       </View>
                     </Pressable>
-                  ))}
-                </ScrollView>
-              </View>
-            ) : (
-              <View style={{ padding: 20 }}>
-                <View style={styles.rowBetween}>
-                  <View>
-                    <Text style={styles.noteKicker}>GHI CHÚ 24 GIỜ</Text>
-                    <Text style={styles.noteComposerTitle}>
-                      Bạn đang nghĩ gì?
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={() => setNoteModalOpen(false)}
-                    style={styles.noteCloseBtn}
-                  >
-                    <UiGlyph name="close" color="#5d493f" size={16} />
-                  </Pressable>
-                </View>
-
-                <Text style={styles.fieldLabel}>Nội dung</Text>
-                <View style={{ position: 'relative' }}>
-                  <TextInput
-                    maxLength={80}
-                    multiline
-                    onChangeText={setNoteBody}
-                    placeholder="Chia sẻ một điều ngắn gọn…"
-                    placeholderTextColor="#8c7662"
-                    style={styles.noteTextarea}
-                    value={noteBody}
-                  />
-                  <Text style={styles.noteCharCounter}>
-                    {noteBody.length}/80
-                  </Text>
-                </View>
-
-                {noteMusicTitle ? (
-                  <View style={styles.noteSelectedSongCard}>
-                    <View style={styles.noteTrackArt}>
-                      <UiGlyph name="music" color="#a44b35" size={18} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text numberOfLines={1} style={styles.conversationName}>
-                        {noteMusicTitle}
-                      </Text>
-                      <Text numberOfLines={1} style={styles.personPresence}>
-                        {noteMusicArtist || 'Bài hát đính kèm'}
-                      </Text>
-                    </View>
-                    <Pressable
-                      onPress={() => setNotePickingMusic(true)}
-                      style={styles.smallSecondary}
-                    >
-                      <Text style={styles.smallSecondaryText}>Đổi bài</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => {
-                        setNoteMusicTitle('');
-                        setNoteMusicArtist('');
-                      }}
-                      style={styles.noteCloseBtn}
-                    >
-                      <UiGlyph name="close" color="#7c3b29" size={14} />
-                    </Pressable>
-                  </View>
-                ) : (
-                  <Pressable
-                    onPress={() => setNotePickingMusic(true)}
-                    style={styles.noteMusicToggleBtn}
-                  >
-                    <UiGlyph name="music" color="#a44b35" size={18} />
-                    <View style={{ flex: 1 }}>
-                      <Text
-                        style={{
-                          color: '#533f35',
-                          fontSize: 13.5,
-                          fontWeight: '700',
-                        }}
-                      >
-                        Thêm bài hát
-                      </Text>
-                      <Text style={{ color: '#75645b', fontSize: 11.5 }}>
-                        Tìm kiếm và đính kèm bài hát yêu thích
-                      </Text>
-                    </View>
-                  </Pressable>
-                )}
-
-                {!!noteError && (
-                  <Text style={styles.fieldError}>{noteError}</Text>
-                )}
-
-                <View style={styles.noteFooterActions}>
-                  {myNote && (
-                    <Pressable
-                      disabled={noteSaving}
-                      onPress={() => void deleteMyNote()}
-                      style={styles.noteDeleteBtn}
-                    >
-                      <UiGlyph name="trash" color="#a2342f" size={15} />
-                      <Text style={styles.noteDeleteBtnText}>Xóa</Text>
-                    </Pressable>
                   )}
-                  <Pressable
-                    disabled={noteSaving || !noteBody.trim()}
-                    onPress={() => void saveMyNote()}
-                    style={[
-                      styles.noteSaveBtn,
-                      (noteSaving || !noteBody.trim()) && styles.disabled,
-                    ]}
-                  >
-                    <Text style={styles.noteSaveBtnText}>
-                      {noteSaving ? 'Đang lưu…' : 'Chia sẻ ghi chú'}
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-            )}
+
+                  {!!noteError && (
+                    <Text style={styles.fieldError}>{noteError}</Text>
+                  )}
+
+                  <View style={styles.noteFooterActions}>
+                    {myNote && (
+                      <Pressable
+                        disabled={noteSaving}
+                        onPress={() => void deleteMyNote()}
+                        style={styles.noteDeleteBtn}
+                      >
+                        <UiGlyph name="trash" color="#a2342f" size={15} />
+                        <Text style={styles.noteDeleteBtnText}>Xóa</Text>
+                      </Pressable>
+                    )}
+                    <Pressable
+                      disabled={noteSaving || !noteBody.trim()}
+                      onPress={() => void saveMyNote()}
+                      style={[
+                        styles.noteSaveBtn,
+                        (noteSaving || !noteBody.trim()) && styles.disabled,
+                      ]}
+                    >
+                      <Text style={styles.noteSaveBtnText}>
+                        {noteSaving ? 'Đang lưu…' : 'Chia sẻ ghi chú'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </ScrollView>
+              )}
+            </Pressable>
           </Pressable>
-        </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );

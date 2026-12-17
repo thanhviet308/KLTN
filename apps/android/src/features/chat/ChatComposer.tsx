@@ -1,6 +1,7 @@
 import React, {
   forwardRef,
   memo,
+  useCallback,
   useImperativeHandle,
   useRef,
   useState,
@@ -64,6 +65,8 @@ export interface ChatComposerProps {
   onBeforeSendScroll?: () => void;
   quickReplies?: QuickReplyTemplate[];
   onOpenQuickReplies?: () => void;
+  onEmojiOpenChange?: (open: boolean) => void;
+  darkTheme?: boolean;
 }
 
 export const ChatComposer = memo(
@@ -86,11 +89,23 @@ export const ChatComposer = memo(
       onBeforeSendScroll,
       quickReplies = [],
       onOpenQuickReplies,
+      onEmojiOpenChange,
+      darkTheme = false,
     },
     ref,
   ) {
     const [body, setBody] = useState('');
     const [emojiOpen, setEmojiOpen] = useState(false);
+    const emojiOpenRef = useRef(false);
+    const updateEmojiOpen = useCallback(
+      (next: boolean) => {
+        if (emojiOpenRef.current === next) return;
+        emojiOpenRef.current = next;
+        setEmojiOpen(next);
+        onEmojiOpenChange?.(next);
+      },
+      [onEmojiOpenChange],
+    );
     const slashMatch =
       !editing && body.startsWith('/') && !body.includes(' ')
         ? body.slice(1).toLowerCase()
@@ -117,15 +132,15 @@ export const ChatComposer = memo(
         },
         setDraft: (value: string) => {
           setBody(value);
-          setEmojiOpen(false);
+          updateEmojiOpen(false);
         },
         closeEmoji: () => {
-          if (!emojiOpen) return false;
-          setEmojiOpen(false);
+          if (!emojiOpenRef.current) return false;
+          updateEmojiOpen(false);
           return true;
         },
       }),
-      [emojiOpen],
+      [updateEmojiOpen],
     );
 
     async function handleSend(quickText?: string) {
@@ -147,7 +162,7 @@ export const ChatComposer = memo(
       }
       const text = (quickText ?? body).trim();
       if (sending || !text) return;
-      setEmojiOpen(false);
+      updateEmojiOpen(false);
       onBeforeSendScroll?.();
       const ok = await onSend(text);
       if (ok && !quickText) {
@@ -158,28 +173,56 @@ export const ChatComposer = memo(
     return (
       <>
         {(replyTo || editing) && (
-          <View style={styles.composerContext}>
+          <View
+            style={[
+              styles.composerContext,
+              darkTheme && styles.darkComposerContext,
+            ]}
+          >
             <View style={styles.composerContextText}>
-              <Text style={styles.composerContextTitle}>
+              <Text
+                style={[
+                  styles.composerContextTitle,
+                  darkTheme && styles.darkAccentText,
+                ]}
+              >
                 {replyContextTitle}
               </Text>
-              <Text numberOfLines={1} style={styles.composerContextPreview}>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.composerContextPreview,
+                  darkTheme && styles.darkMutedText,
+                ]}
+              >
                 {contextPreview}
               </Text>
             </View>
             <Pressable
               accessibilityLabel="Hủy thao tác"
               onPress={() => {
+                const wasEditing = !!editing;
                 onCancelContext();
-                setBody('');
+                if (wasEditing) {
+                  setBody('');
+                }
               }}
               style={styles.contextClose}
             >
-              <Text style={styles.contextCloseText}>×</Text>
+              <Text
+                style={[
+                  styles.contextCloseText,
+                  darkTheme && styles.darkMutedText,
+                ]}
+              >
+                ×
+              </Text>
             </Pressable>
           </View>
         )}
-        <View style={styles.composerShell}>
+        <View
+          style={[styles.composerShell, darkTheme && styles.darkComposerShell]}
+        >
           {matchingQuickReplies.length > 0 && !recording && (
             <ScrollView
               horizontal
@@ -228,7 +271,12 @@ export const ChatComposer = memo(
             </ScrollView>
           )}
           {emojiOpen && !recording && (
-            <View style={styles.emojiPickerCard}>
+            <View
+              style={[
+                styles.emojiPickerCard,
+                darkTheme && styles.darkEmojiPickerCard,
+              ]}
+            >
               {QUICK_EMOJIS.map(emoji => (
                 <Pressable
                   key={emoji}
@@ -236,11 +284,14 @@ export const ChatComposer = memo(
                     setBody(prev =>
                       prev.length + emoji.length <= 10000 ? prev + emoji : prev,
                     );
-                    setEmojiOpen(false);
+                    updateEmojiOpen(false);
                   }}
                   style={({ pressed }) => [
                     styles.emojiPickerCell,
-                    pressed && styles.attachButtonPressed,
+                    pressed &&
+                      (darkTheme
+                        ? styles.darkButtonActive
+                        : styles.attachButtonPressed),
                   ]}
                 >
                   <Text style={{ fontSize: 22 }}>{emoji}</Text>
@@ -289,10 +340,17 @@ export const ChatComposer = memo(
                     onPress={onOpenMediaMenu}
                     style={({ pressed }) => [
                       styles.attachButton,
-                      pressed && styles.attachButtonPressed,
+                      pressed &&
+                        (darkTheme
+                          ? styles.darkButtonActive
+                          : styles.attachButtonPressed),
                     ]}
                   >
-                    <UiGlyph name="plus" color="#b75020" size={18} />
+                    <UiGlyph
+                      name="plus"
+                      color={darkTheme ? '#fdba74' : '#b75020'}
+                      size={18}
+                    />
                   </Pressable>
                   <Pressable
                     accessibilityLabel="Ghi âm tin nhắn thoại"
@@ -301,10 +359,17 @@ export const ChatComposer = memo(
                     onPress={onStartRecording}
                     style={({ pressed }) => [
                       styles.attachButton,
-                      pressed && styles.attachButtonPressed,
+                      pressed &&
+                        (darkTheme
+                          ? styles.darkButtonActive
+                          : styles.attachButtonPressed),
                     ]}
                   >
-                    <UiGlyph name="mic" color="#b75020" size={18} />
+                    <UiGlyph
+                      name="mic"
+                      color={darkTheme ? '#fdba74' : '#b75020'}
+                      size={18}
+                    />
                   </Pressable>
                   {onOpenQuickReplies && (
                     <Pressable
@@ -314,14 +379,17 @@ export const ChatComposer = memo(
                       onPress={onOpenQuickReplies}
                       style={({ pressed }) => [
                         styles.attachButton,
-                        pressed && styles.attachButtonPressed,
+                        pressed &&
+                          (darkTheme
+                            ? styles.darkButtonActive
+                            : styles.attachButtonPressed),
                       ]}
                     >
                       <Text
                         style={{
                           fontSize: 14,
                           fontWeight: '800',
-                          color: '#b75020',
+                          color: darkTheme ? '#fdba74' : '#b75020',
                         }}
                       >
                         /
@@ -330,7 +398,7 @@ export const ChatComposer = memo(
                   )}
                 </View>
               )}
-              <View style={styles.composer}>
+              <View style={[styles.composer, darkTheme && styles.darkComposer]}>
                 <TextInput
                   ref={inputRef}
                   accessibilityLabel="Nội dung tin nhắn"
@@ -344,8 +412,11 @@ export const ChatComposer = memo(
                   }}
                   onBlur={() => onTypingChange(false)}
                   placeholder={editing ? 'Sửa tin nhắn…' : 'Nhập tin nhắn…'}
-                  placeholderTextColor="#897e73"
-                  style={styles.composerInput}
+                  placeholderTextColor={darkTheme ? '#94a3b8' : '#897e73'}
+                  style={[
+                    styles.composerInput,
+                    darkTheme && styles.darkPrimaryText,
+                  ]}
                   textAlignVertical="center"
                   value={body}
                 />
@@ -353,13 +424,20 @@ export const ChatComposer = memo(
                   accessibilityLabel="Chọn biểu tượng cảm xúc"
                   accessibilityRole="button"
                   disabled={sending}
-                  onPress={() => setEmojiOpen(prev => !prev)}
+                  onPress={() => updateEmojiOpen(!emojiOpenRef.current)}
                   style={({ pressed }) => [
                     styles.composerEmojiBtn,
-                    (emojiOpen || pressed) && styles.attachButtonPressed,
+                    (emojiOpen || pressed) &&
+                      (darkTheme
+                        ? styles.darkButtonActive
+                        : styles.attachButtonPressed),
                   ]}
                 >
-                  <UiGlyph name="smile" color="#76553b" size={18} />
+                  <UiGlyph
+                    name="smile"
+                    color={darkTheme ? '#cbd5e1' : '#76553b'}
+                    size={18}
+                  />
                 </Pressable>
                 <Pressable
                   accessibilityLabel={
@@ -397,7 +475,9 @@ export const ChatComposer = memo(
             </View>
           )}
           {body.length > 9000 && (
-            <Text style={styles.characterCount}>
+            <Text
+              style={[styles.characterCount, darkTheme && styles.darkMutedText]}
+            >
               {body.length.toLocaleString('vi-VN')}/10.000
             </Text>
           )}

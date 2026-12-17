@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { RTCView } from '@livekit/react-native-webrtc';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,6 +31,55 @@ const CORNERS: Corner[] = [
   'top-left',
 ];
 
+interface DockLayout {
+  compact: boolean;
+  dockMaxWidth: number;
+  dockPaddingH: number;
+  dockPaddingV: number;
+  dockGap: number;
+  buttonSize: number;
+  itemMinWidth: number;
+  itemMaxWidth: number;
+  iconFontSize: number;
+  labelFontSize: number;
+}
+
+function getDockLayout(windowWidth: number): DockLayout {
+  const dockMaxWidth = Math.max(280, windowWidth - 24);
+  const compact = windowWidth < 420;
+  const ultraCompact = windowWidth < 360;
+  const dockPaddingH = ultraCompact ? 10 : compact ? 12 : 18;
+  const dockPaddingV = compact ? 11 : 14;
+  const dockGap = ultraCompact ? 6 : compact ? 8 : 14;
+  const buttonSize = ultraCompact
+    ? 44
+    : windowWidth < 380
+      ? 46
+      : compact
+        ? 48
+        : 54;
+  const availableForFive = Math.floor(
+    (dockMaxWidth - dockPaddingH * 2 - 2 - dockGap * 4) / 5,
+  );
+  const itemMaxWidth = Math.max(
+    46,
+    Math.min(compact ? 58 : 62, availableForFive),
+  );
+  const itemMinWidth = Math.min(compact ? 50 : 58, itemMaxWidth);
+  return {
+    compact,
+    dockMaxWidth,
+    dockPaddingH,
+    dockPaddingV,
+    dockGap,
+    buttonSize,
+    itemMinWidth,
+    itemMaxWidth,
+    iconFontSize: compact ? 19 : 22,
+    labelFontSize: ultraCompact ? 9.5 : compact ? 10 : 11,
+  };
+}
+
 function DockButton({
   icon,
   label,
@@ -38,6 +88,8 @@ function DockButton({
   danger,
   accept,
   selected,
+  layout,
+  constrainWidth,
 }: {
   icon: string;
   label: string;
@@ -46,6 +98,8 @@ function DockButton({
   danger?: boolean;
   accept?: boolean;
   selected?: boolean;
+  layout: DockLayout;
+  constrainWidth?: boolean;
 }) {
   return (
     <Pressable
@@ -54,11 +108,23 @@ function DockButton({
       accessibilityState={{ disabled: !!disabled, selected }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [s.dockItem, (pressed || disabled) && s.dim]}
+      style={({ pressed }) => [
+        s.dockItem,
+        {
+          minWidth: layout.itemMinWidth,
+          ...(constrainWidth ? { maxWidth: layout.itemMaxWidth } : {}),
+        },
+        (pressed || disabled) && s.dim,
+      ]}
     >
       <View
         style={[
           s.circleBtn,
+          {
+            width: layout.buttonSize,
+            height: layout.buttonSize,
+            borderRadius: layout.buttonSize / 2,
+          },
           selected && s.circleBtnSelected,
           accept && s.circleBtnAccept,
           danger && s.circleBtnDanger,
@@ -67,13 +133,19 @@ function DockButton({
         <Text
           style={[
             s.circleBtnIcon,
+            { fontSize: layout.iconFontSize },
             selected && !danger && !accept && s.circleBtnIconSelected,
           ]}
         >
           {icon}
         </Text>
       </View>
-      <Text numberOfLines={1} style={s.dockLabel}>
+      <Text
+        adjustsFontSizeToFit
+        minimumFontScale={0.78}
+        numberOfLines={1}
+        style={[s.dockLabel, { fontSize: layout.labelFontSize }]}
+      >
         {label}
       </Text>
     </Pressable>
@@ -84,10 +156,12 @@ function MediaControls({
   room,
   video,
   onError,
+  layout,
 }: {
   room: WebRtcRoom;
   video: boolean;
   onError: (message: string) => void;
+  layout: DockLayout;
 }) {
   const [mic, setMic] = useState(room.isMicrophoneEnabled);
   const [camera, setCamera] = useState(room.isCameraEnabled);
@@ -123,6 +197,8 @@ function MediaControls({
         label={mic ? 'Tắt mic' : 'Bật mic'}
         selected={!mic}
         disabled={working}
+        layout={layout}
+        constrainWidth={video}
         onPress={() => {
           void change(async () => {
             await room.setMicrophoneEnabled(!mic);
@@ -136,6 +212,8 @@ function MediaControls({
           label={camera ? 'Tắt cam' : 'Bật cam'}
           selected={!camera}
           disabled={working}
+          layout={layout}
+          constrainWidth
           onPress={() => {
             void change(async () => {
               await room.setCameraEnabled(!camera);
@@ -149,6 +227,8 @@ function MediaControls({
           icon="🔄"
           label="Đổi cam"
           disabled={working}
+          layout={layout}
+          constrainWidth
           onPress={() => {
             void change(async () => {
               await room.switchCamera();
@@ -161,6 +241,8 @@ function MediaControls({
         label={speaker ? 'Loa ngoài' : 'Loa trong'}
         selected={speaker}
         disabled={working}
+        layout={layout}
+        constrainWidth={video}
         onPress={() => {
           void change(async () => {
             await AudioRoute.selectOutput(speaker ? 'earpiece' : 'speaker');
@@ -187,6 +269,10 @@ function VideoStage({
   useEffect(() => room.subscribe(() => setVersion(v => v + 1)), [room]);
 
   const localStreamUrl = room.localStreamUrl;
+  const isFrontCamera =
+    typeof room.isFrontCamera === 'boolean'
+      ? room.isFrontCamera
+      : room.cameraFacing !== 'back';
   const remotePeers = room
     .getRemotePeers()
     .filter(peer => peer.hasVideo && peer.streamUrl);
@@ -251,7 +337,7 @@ function VideoStage({
           style={[s.pipTile, pipPosition]}
         >
           <RTCView
-            mirror
+            mirror={isFrontCamera}
             objectFit="cover"
             streamURL={localStreamUrl}
             zOrder={1}
@@ -272,6 +358,7 @@ export function CallScreen({
   title,
   incoming,
   busy,
+  ending,
   canHangupWhileBusy,
   connection,
   error,
@@ -284,7 +371,8 @@ export function CallScreen({
   title: string;
   incoming: boolean;
   busy: boolean;
-  canHangupWhileBusy: boolean;
+  ending?: boolean;
+  canHangupWhileBusy?: boolean;
   connection: CallConnectionState;
   error: string;
   onJoin: () => void;
@@ -292,8 +380,15 @@ export function CallScreen({
   onDismiss: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const dockLayout = getDockLayout(windowWidth);
   const [now, setNow] = useState(Date.now());
   const [deviceError, setDeviceError] = useState('');
+  const visible = !!call || !!error || busy;
+
+  useEffect(() => {
+    setDeviceError('');
+  }, [call?.id, visible]);
 
   useEffect(() => {
     if (!call || !isOpen(call)) return;
@@ -331,13 +426,27 @@ export function CallScreen({
                 : 'Chưa kết nối âm thanh/video';
 
   const combinedError = error || deviceError;
+  const hangupDisabled = ending ?? canHangupWhileBusy === false;
+  const canDismissOnBack =
+    !open ||
+    !!combinedError ||
+    (!room && connection === 'disconnected' && !incoming);
+  const dockStyle = [
+    s.bottomDock,
+    {
+      maxWidth: dockLayout.dockMaxWidth,
+      gap: dockLayout.dockGap,
+      paddingHorizontal: dockLayout.dockPaddingH,
+      paddingVertical: dockLayout.dockPaddingV,
+    },
+  ];
 
   return (
     <Modal
-      visible={!!call || !!error || busy}
+      visible={visible}
       animationType="fade"
       statusBarTranslucent
-      onRequestClose={open ? () => {} : onDismiss}
+      onRequestClose={canDismissOnBack ? onDismiss : () => {}}
     >
       <View style={s.screen}>
         {room ? (
@@ -347,7 +456,7 @@ export function CallScreen({
                 room={room}
                 title={title}
                 topOffset={insets.top + 82}
-                bottomOffset={insets.bottom + 128}
+                bottomOffset={Math.max(insets.bottom + 128, 136)}
               />
             ) : (
               <View style={s.audioStage}>
@@ -378,7 +487,12 @@ export function CallScreen({
             </View>
 
             {!!combinedError && (
-              <View style={[s.errorBanner, { bottom: insets.bottom + 122 }]}>
+              <View
+                style={[
+                  s.errorBanner,
+                  { bottom: Math.max(insets.bottom + 122, 130) },
+                ]}
+              >
                 <Text accessibilityRole="alert" style={s.errorText}>
                   {combinedError}
                 </Text>
@@ -391,11 +505,12 @@ export function CallScreen({
                 { paddingBottom: Math.max(insets.bottom + 14, 22) },
               ]}
             >
-              <View style={s.bottomDock}>
+              <View style={dockStyle}>
                 <MediaControls
                   room={room}
                   video={isVideo}
                   onError={setDeviceError}
+                  layout={dockLayout}
                 />
                 <DockButton
                   icon="✕"
@@ -405,7 +520,9 @@ export function CallScreen({
                       : 'Kết thúc'
                   }
                   danger
-                  disabled={busy && !canHangupWhileBusy}
+                  disabled={hangupDisabled}
+                  layout={dockLayout}
+                  constrainWidth={isVideo}
                   onPress={onHangup}
                 />
               </View>
@@ -456,7 +573,7 @@ export function CallScreen({
               )}
             </View>
 
-            <View style={s.bottomDock}>
+            <View style={dockStyle}>
               {open ? (
                 <>
                   <DockButton
@@ -464,6 +581,7 @@ export function CallScreen({
                     label={incoming ? 'Trả lời' : 'Kết nối'}
                     accept
                     disabled={busy}
+                    layout={dockLayout}
                     onPress={onJoin}
                   />
                   <DockButton
@@ -477,15 +595,24 @@ export function CallScreen({
                           : 'Kết thúc'
                     }
                     danger
-                    disabled={busy && !canHangupWhileBusy}
+                    disabled={hangupDisabled}
+                    layout={dockLayout}
                     onPress={onHangup}
                   />
+                  {!!error && !busy && (
+                    <DockButton
+                      icon="←"
+                      label="Đóng"
+                      layout={dockLayout}
+                      onPress={onDismiss}
+                    />
+                  )}
                 </>
               ) : (
                 <DockButton
                   icon="✕"
                   label="Đóng"
-                  disabled={busy}
+                  layout={dockLayout}
                   onPress={onDismiss}
                 />
               )}
@@ -697,8 +824,8 @@ const s = StyleSheet.create({
   },
   bottomDockWrap: {
     position: 'absolute',
-    left: 16,
-    right: 16,
+    left: 12,
+    right: 12,
     bottom: 0,
     alignItems: 'center',
   },
@@ -706,8 +833,8 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 18,
-    paddingHorizontal: 22,
+    gap: 14,
+    paddingHorizontal: 18,
     paddingVertical: 14,
     borderRadius: 34,
     backgroundColor: 'rgba(22, 24, 34, 0.86)',
@@ -717,7 +844,8 @@ const s = StyleSheet.create({
   dockItem: {
     alignItems: 'center',
     gap: 6,
-    minWidth: 58,
+    minWidth: 50,
+    flexShrink: 1,
   },
   circleBtn: {
     width: 54,

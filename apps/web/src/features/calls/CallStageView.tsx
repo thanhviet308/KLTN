@@ -1,4 +1,10 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import {
   ArrowLeftRight,
   CornerUpRight,
@@ -16,6 +22,7 @@ import {
   SwitchCamera,
   Video,
   VideoOff,
+  Volume2,
   WifiOff,
 } from 'lucide-react';
 import { Avatar } from '../../components/Avatar';
@@ -57,6 +64,9 @@ function AttachedTrack({
   onSwap,
   onCycleCorner,
   onCollapsePip,
+  onRegisterRemoteMedia,
+  onPlaybackBlocked,
+  onPlaybackResumed,
 }: {
   item: MediaTrackItem;
   roleClass: string;
@@ -67,9 +77,16 @@ function AttachedTrack({
   onSwap?: () => void;
   onCycleCorner?: () => void;
   onCollapsePip?: () => void;
+  onRegisterRemoteMedia?: (
+    key: string,
+    element: HTMLMediaElement | null,
+  ) => void;
+  onPlaybackBlocked?: (key: string) => void;
+  onPlaybackResumed?: (key: string) => void;
 }) {
   const holder = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    let cancelled = false;
     const element = document.createElement(
       item.kind === 'video' ? 'video' : 'audio',
     );
@@ -81,13 +98,51 @@ function AttachedTrack({
       element.setAttribute('webkit-playsinline', '');
       element.muted = item.local;
     }
+    const onPlaying = () => {
+      if (!cancelled && !item.local) {
+        onPlaybackResumed?.(item.key);
+      }
+    };
+    if (!item.local) {
+      element.addEventListener('playing', onPlaying);
+      onRegisterRemoteMedia?.(item.key, element);
+    }
     holder.current?.prepend(element);
-    void element.play().catch(() => {});
+    const playPromise = element.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      void playPromise.then(
+        () => {
+          if (!cancelled && !item.local) {
+            onPlaybackResumed?.(item.key);
+          }
+        },
+        (err: unknown) => {
+          const isAbort = err instanceof Error && err.name === 'AbortError';
+          if (!cancelled && !isAbort && !item.local) {
+            onPlaybackBlocked?.(item.key);
+          }
+        },
+      );
+    }
     return () => {
+      cancelled = true;
+      if (!item.local) {
+        element.removeEventListener('playing', onPlaying);
+        onRegisterRemoteMedia?.(item.key, null);
+        onPlaybackResumed?.(item.key);
+      }
       element.srcObject = null;
       element.remove();
     };
-  }, [item.track, item.kind, item.local]);
+  }, [
+    item.key,
+    item.track,
+    item.kind,
+    item.local,
+    onRegisterRemoteMedia,
+    onPlaybackBlocked,
+    onPlaybackResumed,
+  ]);
 
   const isPip = roleClass === 'is-pip';
   const isPrimary = roleClass === 'is-primary';
@@ -289,6 +344,85 @@ export function CallStageView({
   onCycleMiniCorner,
   onToggleFullscreen,
 }: CallStageViewProps) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const remoteMediaElementsRef = useRef<Map<string, HTMLMediaElement>>(
+    new Map(),
+  );
+  const [blockedTrackKeys, setBlockedTrackKeys] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!hasRoom) {
+      setBlockedTrackKeys([]);
+    }
+  }, [hasRoom]);
+
+  const registerRemoteMedia = useCallback(
+    (key: string, element: HTMLMediaElement | null) => {
+      if (element) {
+        remoteMediaElementsRef.current.set(key, element);
+      } else {
+        remoteMediaElementsRef.current.delete(key);
+      }
+    },
+    [],
+  );
+
+  const markPlaybackBlocked = useCallback((key: string) => {
+    setBlockedTrackKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+  }, []);
+
+  const markPlaybackResumed = useCallback((key: string) => {
+    setBlockedTrackKeys((prev) =>
+      prev.includes(key) ? prev.filter((entry) => entry !== key) : prev,
+    );
+  }, []);
+
+  const handleUnblockAudio = useCallback(() => {
+    const targets = new Map<string, HTMLMediaElement>(
+      remoteMediaElementsRef.current,
+    );
+    if (stageRef.current) {
+      const domMedia = stageRef.current.querySelectorAll<HTMLMediaElement>(
+        '.call-track.remote audio, .call-track.remote video',
+      );
+      domMedia.forEach((element, index) => {
+        const alreadyRegistered = [...targets.values()].includes(element);
+        if (!alreadyRegistered) {
+          targets.set(`dom:${index}`, element);
+        }
+      });
+    }
+
+    if (targets.size === 0) {
+      setBlockedTrackKeys([]);
+      return;
+    }
+
+    // Call .play() synchronously inside the tap handler so iOS Safari accepts the user gesture.
+    const attempts = [...targets.entries()].map(([key, element]) => {
+      try {
+        const maybePromise = element.play();
+        return Promise.resolve(maybePromise).then(
+          () => ({ key, ok: true as const }),
+          (err: unknown) => {
+            const isAbort = err instanceof Error && err.name === 'AbortError';
+            return { key, ok: isAbort };
+          },
+        );
+      } catch {
+        return Promise.resolve({ key, ok: false as const });
+      }
+    });
+
+    void Promise.all(attempts).then((results) => {
+      const stillBlocked = results
+        .filter((result) => !result.ok && !result.key.startsWith('dom:'))
+        .map((result) => result.key);
+      setBlockedTrackKeys(stillBlocked);
+    });
+  }, []);
+
+  const audioBlocked = hasRoom && blockedTrackKeys.length > 0;
   const isActiveCall = callStatus === 'active' && hasRoom;
   const statusSubtitle = reconnecting
     ? 'Mất mạng, đang kết nối lại…'
@@ -488,6 +622,7 @@ export function CallStageView({
 
         {hasRoom ? (
           <div
+            ref={stageRef}
             className={[
               'call-stage',
               `layout-${layout}`,
@@ -500,6 +635,7 @@ export function CallStageView({
             data-grid-count={layout === 'grid' ? gridCount : undefined}
             onClick={() => {
               if (isMinimized) {
+                if (audioBlocked) handleUnblockAudio();
                 onToggleMinimize();
                 return;
               }
@@ -520,6 +656,9 @@ export function CallStageView({
                 onSwap={onToggleSwap}
                 onCycleCorner={onCyclePipCorner}
                 onCollapsePip={onCollapsePip}
+                onRegisterRemoteMedia={registerRemoteMedia}
+                onPlaybackBlocked={markPlaybackBlocked}
+                onPlaybackResumed={markPlaybackResumed}
               />
             ))}
 
@@ -577,6 +716,21 @@ export function CallStageView({
                   <span>Camera bạn đang tắt</span>
                 </div>
               )}
+
+            {audioBlocked && !isMinimized && (
+              <button
+                type="button"
+                className="call-audio-unblock-pill"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  handleUnblockAudio();
+                }}
+                aria-label="Chạm để bật âm thanh cuộc gọi"
+              >
+                <Volume2 size={16} aria-hidden="true" />
+                <span>Chạm để bật âm thanh cuộc gọi</span>
+              </button>
+            )}
 
             {showHeroOverlay && (
               <div className="call-hero-center">

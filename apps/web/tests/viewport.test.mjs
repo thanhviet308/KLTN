@@ -14,7 +14,7 @@ test('auth and scrollable non-workspace pages never lock --app-h or reset window
   );
 });
 
-test('mobile workspace shell syncs fixed viewport height and resets positive visual offset', () => {
+test('mobile workspace shell syncs fixed viewport height, positive visual offsetTop, and resets negative overscroll', () => {
   assert.deepEqual(
     resolveWorkspaceViewportAction({
       isWorkspaceShell: true,
@@ -22,16 +22,25 @@ test('mobile workspace shell syncs fixed viewport height and resets positive vis
       visualHeight: 468.4,
       offsetTop: 24,
     }),
-    { mode: 'fixed', heightPx: 468, resetWindowScroll: true },
+    { mode: 'fixed', heightPx: 468, topPx: 24, resetWindowScroll: false },
   );
   assert.deepEqual(
     resolveWorkspaceViewportAction({
       isWorkspaceShell: true,
       innerWidth: 390,
       visualHeight: 468.4,
-      offsetTop: 0.5,
+      offsetTop: 0.4,
     }),
-    { mode: 'fixed', heightPx: 468, resetWindowScroll: false },
+    { mode: 'fixed', heightPx: 468, topPx: 0, resetWindowScroll: false },
+  );
+  assert.deepEqual(
+    resolveWorkspaceViewportAction({
+      isWorkspaceShell: true,
+      innerWidth: 390,
+      visualHeight: 468.4,
+      offsetTop: 120.6,
+    }),
+    { mode: 'fixed', heightPx: 468, topPx: 121, resetWindowScroll: false },
   );
   assert.deepEqual(
     resolveWorkspaceViewportAction({
@@ -40,7 +49,7 @@ test('mobile workspace shell syncs fixed viewport height and resets positive vis
       visualHeight: 740,
       offsetTop: -18,
     }),
-    { mode: 'fixed', heightPx: 740, resetWindowScroll: true },
+    { mode: 'fixed', heightPx: 740, topPx: 0, resetWindowScroll: true },
   );
 });
 

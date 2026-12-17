@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Sparkles, X, Copy } from 'lucide-react';
 import * as api from '../../lib/api';
 import type { Message } from '../../lib/chat-model';
+import { copyPlainText } from '../chat/touch-message-gestures';
 import {
   AI_LANGUAGES,
   buildAiCacheKey,
@@ -253,10 +254,12 @@ export function AiAssistant({
               'Việc cần làm',
               ...result.tasks,
             ].join('\n');
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyPlainText(text);
+    if (!alive.current) return;
+    if (ok) {
+      setError('');
       setCopied('copied');
-    } catch {
+    } else {
       setError(
         'Không thể sao chép. Bạn có thể chọn và sao chép nội dung trực tiếp.',
       );

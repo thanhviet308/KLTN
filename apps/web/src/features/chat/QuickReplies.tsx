@@ -130,19 +130,42 @@ export function QuickRepliesManager({
   const [formError, setFormError] = useState('');
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
-  const [coords, setCoords] = useState<{ bottom: number; right: number }>({
+  const [coords, setCoords] = useState<{
+    bottom: number;
+    left: number;
+    width: number;
+    maxHeight: number;
+  }>({
     bottom: 72,
-    right: 20,
+    left: 12,
+    width: 340,
+    maxHeight: 360,
   });
 
   const syncPosition = useCallback(() => {
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    setCoords({
-      bottom: Math.max(12, Math.round(window.innerHeight - rect.top + 10)),
-      right: Math.max(12, Math.round(window.innerWidth - rect.right)),
-    });
+    const viewportWidth = window.visualViewport?.width ?? window.innerWidth;
+    const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
+    const offsetTop = window.visualViewport?.offsetTop ?? 0;
+    const offsetLeft = window.visualViewport?.offsetLeft ?? 0;
+    const width = Math.max(200, Math.min(340, Math.floor(viewportWidth - 24)));
+    const minLeft = Math.round(offsetLeft + 12);
+    const maxLeft = Math.max(
+      minLeft,
+      Math.round(offsetLeft + viewportWidth - width - 12),
+    );
+    const left = Math.max(
+      minLeft,
+      Math.min(Math.round(rect.right - width), maxLeft),
+    );
+    const bottom = Math.max(12, Math.round(window.innerHeight - rect.top + 10));
+    const maxHeight = Math.max(
+      160,
+      Math.round(Math.min(viewportHeight - 24, rect.top - offsetTop - 22)),
+    );
+    setCoords({ bottom, left, width, maxHeight });
   }, []);
 
   useLayoutEffect(() => {
@@ -164,15 +187,20 @@ export function QuickRepliesManager({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false);
     };
+    const visualViewport = window.visualViewport;
     document.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('resize', syncPosition);
     window.addEventListener('scroll', syncPosition, true);
+    visualViewport?.addEventListener('resize', syncPosition);
+    visualViewport?.addEventListener('scroll', syncPosition);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('resize', syncPosition);
       window.removeEventListener('scroll', syncPosition, true);
+      visualViewport?.removeEventListener('resize', syncPosition);
+      visualViewport?.removeEventListener('scroll', syncPosition);
     };
   }, [open, syncPosition]);
 
@@ -198,11 +226,17 @@ export function QuickRepliesManager({
 
       {open &&
         !disabled &&
+        typeof document !== 'undefined' &&
         createPortal(
           <div
             ref={popoverRef}
             className="quick-replies-popover"
-            style={{ bottom: `${coords.bottom}px`, right: `${coords.right}px` }}
+            style={{
+              bottom: `${coords.bottom}px`,
+              left: `${coords.left}px`,
+              width: `${coords.width}px`,
+              maxHeight: `${coords.maxHeight}px`,
+            }}
             role="dialog"
             aria-label="Quản lý tin nhắn nhanh"
           >

@@ -83,12 +83,13 @@ export function App() {
   const isWorkspaceShell =
     Boolean(user) && !adminPreview && !(user?.role === 'admin' && adminOpen);
 
-  // Sync --app-h only for the fixed-height mobile workspace shell; auth and admin pages scroll naturally.
+  // Sync --app-h and --app-top only for the fixed-height mobile workspace shell; auth and admin pages scroll naturally.
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv || !isWorkspaceShell) {
       document.documentElement.classList.remove('workspace-mobile-lock');
       document.documentElement.style.removeProperty('--app-h');
+      document.documentElement.style.removeProperty('--app-top');
       return;
     }
     const syncViewport = () => {
@@ -101,18 +102,29 @@ export function App() {
       if (action.mode === 'clear') {
         document.documentElement.classList.remove('workspace-mobile-lock');
         document.documentElement.style.removeProperty('--app-h');
+        document.documentElement.style.removeProperty('--app-top');
         return;
       }
       document.documentElement.classList.add('workspace-mobile-lock');
-      const nextHeight = `${action.heightPx}px`;
+      let effectiveHeightPx = action.heightPx;
+      let effectiveTopPx = action.topPx;
+      if (action.resetWindowScroll || window.scrollY !== 0) {
+        window.scrollTo(0, 0);
+        effectiveHeightPx = Math.round(vv.height);
+        effectiveTopPx = Math.max(0, Math.round(vv.offsetTop));
+      }
+      const nextHeight = `${effectiveHeightPx}px`;
       if (
         document.documentElement.style.getPropertyValue('--app-h') !==
         nextHeight
       ) {
         document.documentElement.style.setProperty('--app-h', nextHeight);
       }
-      if (action.resetWindowScroll || window.scrollY !== 0) {
-        window.scrollTo(0, 0);
+      const nextTop = `${effectiveTopPx}px`;
+      if (
+        document.documentElement.style.getPropertyValue('--app-top') !== nextTop
+      ) {
+        document.documentElement.style.setProperty('--app-top', nextTop);
       }
     };
     syncViewport();
@@ -125,6 +137,7 @@ export function App() {
       window.removeEventListener('resize', syncViewport);
       document.documentElement.classList.remove('workspace-mobile-lock');
       document.documentElement.style.removeProperty('--app-h');
+      document.documentElement.style.removeProperty('--app-top');
     };
   }, [isWorkspaceShell]);
 

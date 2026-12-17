@@ -84,6 +84,19 @@ export interface WebRtcRoomCallbacks {
   onDisconnected: () => void;
 }
 
+function normalizeId(id: string | null | undefined): string {
+  return (id ?? '').trim().toLowerCase();
+}
+
+function sameId(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  const left = normalizeId(a);
+  const right = normalizeId(b);
+  return Boolean(left && right && left === right);
+}
+
 async function emitWithAck<T>(
   socket: Socket,
   event: string,
@@ -126,6 +139,7 @@ export class WebRtcRoom {
   private localAudioEnabled = false;
   private localVideoEnabled = false;
   private activeVideoDeviceId?: string;
+  private activeVideoFacingMode: 'user' | 'environment' = 'user';
   private joined = false;
   private disposed = false;
 
@@ -148,16 +162,17 @@ export class WebRtcRoom {
     private readonly callbacks: WebRtcRoomCallbacks,
     private readonly onDevicesChanged?: () => void,
   ) {
-    this.callId = callId.toLowerCase();
-    this.localUserId = localUserId.toLowerCase();
+    this.callId = normalizeId(callId);
+    this.localUserId = normalizeId(localUserId);
     this.onPeerJoinedBound = (event) => {
-      if (this.disposed || event.callId !== this.callId) return;
-      if (event.userId === this.localUserId) return;
-      if (this.peers.has(event.userId)) {
-        this.removePeer(event.userId);
+      if (this.disposed || !sameId(event.callId, this.callId)) return;
+      const peerId = normalizeId(event.userId);
+      if (!peerId || peerId === this.localUserId) return;
+      if (this.peers.has(peerId)) {
+        this.removePeer(peerId);
       }
       const entry = this.ensurePeer(
-        event.userId,
+        peerId,
         event.displayName,
         event.audioEnabled,
         event.videoEnabled,
@@ -172,14 +187,14 @@ export class WebRtcRoom {
     };
 
     this.onPeerLeftBound = (event) => {
-      if (this.disposed || event.callId !== this.callId) return;
+      if (this.disposed || !sameId(event.callId, this.callId)) return;
       this.removePeer(event.userId);
       this.callbacks.onStateChange();
     };
 
     this.onMediaStateBound = (event) => {
-      if (this.disposed || event.callId !== this.callId) return;
-      const entry = this.peers.get(event.userId);
+      if (this.disposed || !sameId(event.callId, this.callId)) return;
+      const entry = this.peers.get(normalizeId(event.userId));
       if (!entry) return;
       entry.audioEnabled = event.audioEnabled;
       entry.videoEnabled = event.videoEnabled;
@@ -187,8 +202,8 @@ export class WebRtcRoom {
     };
 
     this.onSignalBound = (event) => {
-      if (this.disposed || event.callId !== this.callId) return;
-      if (event.fromUserId === this.localUserId) return;
+      if (this.disposed || !sameId(event.callId, this.callId)) return;
+      if (sameId(event.fromUserId, this.localUserId)) return;
       void this.handleSignal(event);
     };
 
@@ -288,9 +303,10 @@ export class WebRtcRoom {
     }
     if (this.disposed) return;
     for (const peer of response.data.peers) {
-      if (peer.userId === this.localUserId) continue;
+      const peerId = normalizeId(peer.userId);
+      if (!peerId || peerId === this.localUserId) continue;
       const entry = this.ensurePeer(
-        peer.userId,
+        peerId,
         peer.displayName,
         peer.audioEnabled,
         peer.videoEnabled,
@@ -469,18 +485,109 @@ export class WebRtcRoom {
     this.callbacks.onStateChange();
   }
 
+  private stopCurrentLocalVideoTrack() {
+    if (!this.localVideoTrack) return;
+    const track = this.localVideoTrack;
+    this.localVideoTrack = undefined;
+    track.stop();
+  }
+
+  private async restorePreviousCamera(
+    previousDeviceId?: string,
+    previousFacingMode?: 'user' | 'environment',
+  ) {
+    if (this.disposed) return;
+    const fallbackConstraints: MediaTrackConstraints[] = [];
+    if (previousDeviceId) {
+      fallbackConstraints.push({ deviceId: { exact: previousDeviceId } });
+    }
+    if (previousFacingMode) {
+      fallbackConstraints.push({ facingMode: { exact: previousFacingMode } });
+      fallbackConstraints.push({ facingMode: previousFacingMode });
+    }
+    if (previousFacingMode !== 'user') {
+      fallbackConstraints.push({ facingMode: 'user' });
+    }
+
+    for (const video of fallbackConstraints) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video,
+        });
+        if (this.disposed) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        const track = stream.getVideoTracks()[0];
+        if (track) {
+          if (previousDeviceId && 'deviceId' in video) {
+            this.activeVideoDeviceId = previousDeviceId;
+          }
+          if (previousFacingMode) {
+            this.activeVideoFacingMode = previousFacingMode;
+          }
+          await this.attachLocalVideoTrack(track);
+          if (this.disposed) {
+            track.stop();
+            return;
+          }
+          this.localVideoEnabled = true;
+          this.emitMediaState();
+          this.callbacks.onStateChange();
+          return;
+        }
+        stream.getTracks().forEach((t) => t.stop());
+      } catch {
+        // Try next fallback constraint.
+      }
+    }
+
+    if (this.disposed) return;
+    this.localVideoEnabled = false;
+    for (const entry of this.peers.values()) {
+      if (entry.videoSender) {
+        await entry.videoSender.replaceTrack(null).catch(() => {});
+      }
+    }
+    this.emitMediaState();
+    this.callbacks.onStateChange();
+  }
+
   async switchCameraDevice(deviceId: string) {
     if (this.disposed) return;
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { deviceId: { exact: deviceId } },
-    });
+    const previousDeviceId = this.getActiveVideoDeviceId();
+    const previousFacingMode = this.activeVideoFacingMode;
+    const hadLocalVideo = Boolean(this.localVideoTrack);
+
+    // Stop the active video track first so single-camera-lock Android devices release hardware.
+    this.stopCurrentLocalVideoTrack();
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { deviceId: { exact: deviceId } },
+      });
+    } catch (failure) {
+      if (hadLocalVideo && !this.disposed) {
+        await this.restorePreviousCamera(previousDeviceId, previousFacingMode);
+      }
+      throw failure;
+    }
+
     if (this.disposed) {
       stream.getTracks().forEach((t) => t.stop());
       return;
     }
     const track = stream.getVideoTracks()[0];
-    if (!track) throw new Error('Không thể chuyển camera.');
+    if (!track) {
+      stream.getTracks().forEach((t) => t.stop());
+      if (hadLocalVideo && !this.disposed) {
+        await this.restorePreviousCamera(previousDeviceId, previousFacingMode);
+      }
+      throw new Error('Không thể chuyển camera.');
+    }
     this.activeVideoDeviceId = deviceId;
     await this.attachLocalVideoTrack(track);
     if (this.disposed) {
@@ -494,24 +601,47 @@ export class WebRtcRoom {
 
   async switchCameraFacing(facingMode: 'user' | 'environment') {
     if (this.disposed) return;
+    const previousDeviceId = this.getActiveVideoDeviceId();
+    const previousFacingMode = this.activeVideoFacingMode;
+    const hadLocalVideo = Boolean(this.localVideoTrack);
+
+    // Stop the active video track first so single-camera-lock Android devices release hardware.
+    this.stopCurrentLocalVideoTrack();
+
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { exact: facingMode } },
-      });
-    } catch {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode },
-      });
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { exact: facingMode } },
+        });
+      } catch {
+        if (this.disposed) return;
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode },
+        });
+      }
+    } catch (failure) {
+      if (hadLocalVideo && !this.disposed) {
+        await this.restorePreviousCamera(previousDeviceId, previousFacingMode);
+      }
+      throw failure;
     }
+
     if (this.disposed) {
       stream.getTracks().forEach((t) => t.stop());
       return;
     }
     const track = stream.getVideoTracks()[0];
-    if (!track) throw new Error('Không thể đổi camera.');
+    if (!track) {
+      stream.getTracks().forEach((t) => t.stop());
+      if (hadLocalVideo && !this.disposed) {
+        await this.restorePreviousCamera(previousDeviceId, previousFacingMode);
+      }
+      throw new Error('Không thể đổi camera.');
+    }
+    this.activeVideoFacingMode = facingMode;
     await this.attachLocalVideoTrack(track);
     if (this.disposed) {
       track.stop();
@@ -547,7 +677,14 @@ export class WebRtcRoom {
     }
     const previous = this.localVideoTrack;
     this.localVideoTrack = track;
-    this.activeVideoDeviceId = track.getSettings?.().deviceId;
+    const settings = track.getSettings?.();
+    this.activeVideoDeviceId = settings?.deviceId ?? this.activeVideoDeviceId;
+    if (
+      settings?.facingMode === 'user' ||
+      settings?.facingMode === 'environment'
+    ) {
+      this.activeVideoFacingMode = settings.facingMode;
+    }
     if (previous && previous !== track) previous.stop();
     const localStream = this.buildLocalStream();
     for (const entry of this.peers.values()) {
@@ -572,7 +709,8 @@ export class WebRtcRoom {
     audioEnabled: boolean,
     videoEnabled: boolean,
   ): PeerConnectionEntry {
-    const existing = this.peers.get(userId);
+    const normalizedUserId = normalizeId(userId);
+    const existing = this.peers.get(normalizedUserId);
     if (existing) return existing;
 
     const pc = new RTCPeerConnection({
@@ -582,14 +720,14 @@ export class WebRtcRoom {
       iceCandidatePoolSize: 4,
     });
     const entry: PeerConnectionEntry = {
-      userId,
+      userId: normalizedUserId,
       displayName: displayName || 'Người tham gia',
       pc,
       audioEnabled,
       videoEnabled,
       makingOffer: false,
       ignoreOffer: false,
-      polite: this.localUserId > userId,
+      polite: this.localUserId > normalizedUserId,
       pendingCandidates: [],
       connected: false,
     };
@@ -606,7 +744,7 @@ export class WebRtcRoom {
       if (!event.candidate || this.disposed) return;
       this.socket.emit('webrtc:signal', {
         callId: this.callId,
-        targetUserId: userId,
+        targetUserId: normalizedUserId,
         type: 'ice-candidate',
         payload: event.candidate.toJSON() as Record<string, unknown>,
       });
@@ -670,7 +808,7 @@ export class WebRtcRoom {
       this.callbacks.onStateChange();
     };
 
-    this.peers.set(userId, entry);
+    this.peers.set(normalizedUserId, entry);
     return entry;
   }
 
@@ -711,12 +849,9 @@ export class WebRtcRoom {
   }
 
   private async handleSignal(event: SignalEvent) {
-    const entry = this.ensurePeer(
-      event.fromUserId,
-      'Người tham gia',
-      true,
-      true,
-    );
+    const fromUserId = normalizeId(event.fromUserId);
+    if (!fromUserId || fromUserId === this.localUserId) return;
+    const entry = this.ensurePeer(fromUserId, 'Người tham gia', true, true);
     const { pc } = entry;
     if (pc.signalingState === 'closed') return;
 
@@ -789,9 +924,10 @@ export class WebRtcRoom {
   }
 
   private removePeer(userId: string) {
-    const entry = this.peers.get(userId);
+    const normalizedUserId = normalizeId(userId);
+    const entry = this.peers.get(normalizedUserId);
     if (!entry) return;
-    this.peers.delete(userId);
+    this.peers.delete(normalizedUserId);
     entry.pc.onicecandidate = null;
     entry.pc.onnegotiationneeded = null;
     entry.pc.ontrack = null;

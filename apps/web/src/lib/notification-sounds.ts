@@ -1,15 +1,24 @@
 let context: AudioContext | undefined;
 
 function audioContext() {
-  if (typeof window === 'undefined' || !window.AudioContext) return undefined;
-  context ??= new window.AudioContext();
+  if (typeof window === 'undefined') return undefined;
+  const AudioContextCtor =
+    window.AudioContext ??
+    (window as Window & { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
+  if (!AudioContextCtor) return undefined;
+  if (context && context.state === 'closed') {
+    context = undefined;
+  }
+  context ??= new AudioContextCtor();
   return context;
 }
 
 async function readyContext() {
   const audio = audioContext();
   if (!audio) return undefined;
-  if (audio.state === 'suspended') {
+  const state = audio.state as AudioContextState | 'interrupted';
+  if (state === 'suspended' || state === 'interrupted') {
     try {
       await audio.resume();
     } catch {
@@ -41,14 +50,41 @@ function tone(
 }
 
 export function installAudioUnlock() {
+  if (typeof window === 'undefined') return () => {};
+  let hasInteracted = false;
+
   const unlock = () => {
+    hasInteracted = true;
+    if (context && context.state === 'running') return;
     void readyContext();
   };
-  window.addEventListener('pointerdown', unlock, { once: true, passive: true });
-  window.addEventListener('keydown', unlock, { once: true });
+
+  const onVisibilityChange = () => {
+    if (
+      typeof document === 'undefined' ||
+      document.visibilityState !== 'visible' ||
+      !hasInteracted
+    ) {
+      return;
+    }
+    if (context && context.state !== 'running') {
+      void readyContext();
+    }
+  };
+
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('touchend', unlock, { passive: true });
+  window.addEventListener('keydown', unlock, { passive: true });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
   return () => {
     window.removeEventListener('pointerdown', unlock);
+    window.removeEventListener('touchend', unlock);
     window.removeEventListener('keydown', unlock);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
   };
 }
 
