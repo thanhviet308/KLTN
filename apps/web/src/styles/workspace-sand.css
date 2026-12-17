@@ -290,10 +290,6 @@
   margin-bottom: 2px;
 }
 
-.home-shell .chat-message.mine {
-  padding-right: 22px;
-}
-
 .home-shell .chat-message:not(.mine) {
   gap: 8px;
   align-items: flex-end;
@@ -2838,7 +2834,12 @@
 
 .home-shell .read-avatars {
   gap: 0;
-  margin-top: 3px;
+  margin-top: 4px;
+  padding-right: 2px;
+}
+
+.home-shell .sent-status-row {
+  margin-top: 4px;
   padding-right: 2px;
 }
 
@@ -2847,9 +2848,9 @@
 }
 
 .home-shell .read-avatar {
-  width: 17px;
-  height: 17px;
-  min-width: 17px;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
   min-height: 0;
   margin: 0;
   padding: 0;
@@ -2857,7 +2858,7 @@
   border-radius: 50%;
   background: #eddfcf;
   color: #7c4927;
-  font-size: 8.5px;
+  font-size: 8px;
   font-weight: 700;
   box-shadow: 0 1px 3px rgba(28, 20, 14, 0.22);
   animation: seenAvatarPop 0.18s cubic-bezier(0.22, 1, 0.36, 1);
@@ -2866,13 +2867,6 @@
 
 .home-shell .read-avatar:hover {
   transform: scale(1.12);
-}
-
-.home-shell .read-avatar.is-inline {
-  width: 17px;
-  height: 17px;
-  border: 1.5px solid #ffffff;
-  box-shadow: 0 1px 3px rgba(28, 20, 14, 0.24);
 }
 
 .home-shell .read-avatar.is-overflow {
@@ -2933,7 +2927,8 @@
 .home-shell
   .message-timeline
   > .chat-message.mine:has(
-    > .read-avatars.is-multi:not(:has(.read-avatar:nth-child(5)))
+    > .read-avatars:not(:has(.read-avatar:nth-child(5))),
+    > .sent-status-row
   ):has(+ .typing-note:not(:empty)) {
   margin-bottom: 0;
 }
@@ -2941,7 +2936,8 @@
 .home-shell
   .message-timeline
   > .chat-message.mine:has(
-    > .read-avatars.is-multi:not(:has(.read-avatar:nth-child(5)))
+    > .read-avatars:not(:has(.read-avatar:nth-child(5))),
+    > .sent-status-row
   )
   + .typing-note:not(:empty) {
   margin-top: -10px;

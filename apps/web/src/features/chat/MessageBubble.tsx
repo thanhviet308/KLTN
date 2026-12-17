@@ -609,18 +609,6 @@ export function MessageBubble({
               controller={reactions}
             />
           )}
-          {!isCall &&
-            showStatus &&
-            !message.deletedAt &&
-            readers.length <= 1 && (
-              <SentStatus
-                readers={readers}
-                delivered={delivered}
-                peers={peers}
-                names={names}
-                onOpen={onOpenReceipts}
-              />
-            )}
         </div>
         {!mine &&
           !message.deletedAt &&
@@ -654,7 +642,7 @@ export function MessageBubble({
             onHide={onHideVoiceTranscript}
           />
         )}
-      {!isCall && showStatus && !message.deletedAt && readers.length > 1 && (
+      {!isCall && showStatus && !message.deletedAt && (
         <SentStatus
           readers={readers}
           delivered={delivered}

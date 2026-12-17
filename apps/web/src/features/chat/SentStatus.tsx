@@ -26,7 +26,7 @@ export function SentStatus({
         : 'Đã nhận'
       : 'Đã gửi';
     return (
-      <div className="sent-status-inline">
+      <div className="sent-status-row">
         <button
           type="button"
           className={`sent-status-badge ${delivered ? 'is-delivered' : 'is-sent'}`}
@@ -42,13 +42,15 @@ export function SentStatus({
 
   if (readers.length === 1) {
     const reader = readers[0];
-    const peer = peers.find((item) => item.id === reader.userId);
+    const peer = peers.find(
+      (item) => item.id.toLowerCase() === reader.userId.toLowerCase(),
+    );
     const readerName = names(reader.userId);
     return (
-      <div className="sent-status-inline" aria-label="Người đã đọc">
+      <div className="read-avatars is-single" aria-label="Người đã đọc">
         <button
           type="button"
-          className="read-avatar is-inline"
+          className="read-avatar"
           title={`${readerName} đã đọc`}
           aria-label={`${readerName} đã đọc. Xem trạng thái tin nhắn`}
           onClick={onOpen}
@@ -71,7 +73,9 @@ export function SentStatus({
   return (
     <div className="read-avatars is-multi" aria-label="Người đã đọc">
       {visibleReaders.map((reader) => {
-        const peer = peers.find((item) => item.id === reader.userId);
+        const peer = peers.find(
+          (item) => item.id.toLowerCase() === reader.userId.toLowerCase(),
+        );
         const readerName = names(reader.userId);
         return (
           <button

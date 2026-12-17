@@ -36,21 +36,18 @@ export function PendingMessage({
         )}
         <div className="message-body-anchor">
           <div className="message-body">{body}</div>
-          {status === 'sending' && (
-            <div
-              className="sent-status-inline"
-              role="status"
-              aria-label="Đang gửi…"
-              title="Đang gửi…"
-            >
-              <span
-                className="sent-status-badge is-sending"
-                aria-hidden="true"
-              />
-            </div>
-          )}
         </div>
       </div>
+      {status === 'sending' && (
+        <div
+          className="sent-status-row"
+          role="status"
+          aria-label="Đang gửi…"
+          title="Đang gửi…"
+        >
+          <span className="sent-status-badge is-sending" aria-hidden="true" />
+        </div>
+      )}
       {status === 'failed' && (
         <>
           <small className="field-error">{error}</small>

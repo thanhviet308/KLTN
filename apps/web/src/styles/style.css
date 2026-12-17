@@ -1170,19 +1170,12 @@ a:focus-visible {
   grid-template-rows: minmax(0, 1fr);
 }
 
-.sent-status-inline {
-  position: absolute;
-  right: -21px;
-  bottom: 1px;
+.sent-status-row {
   display: flex;
+  justify-content: flex-end;
   align-items: center;
-  justify-content: center;
-  width: 17px;
-  height: 17px;
-}
-
-.message-body-anchor:has(.reaction-badges) > .sent-status-inline {
-  bottom: 13px;
+  margin-top: 3px;
+  padding-right: 2px;
 }
 
 .sent-status-badge {
@@ -1250,9 +1243,10 @@ a:focus-visible {
 .read-avatars {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   flex-wrap: wrap;
   gap: 2px;
-  margin-top: 2px;
+  margin-top: 3px;
 }
 
 .chat-time-divider {
