@@ -2087,9 +2087,11 @@ export function Chat({
 
   return (
     <View style={[styles.page, isDarkTheme && styles.darkPage]}>
+      {/* App offsets this page by the top inset. Keyboard coordinates are screen-relative. */}
       <KeyboardAvoidingView
         accessibilityElementsHidden={infoOpen}
         behavior="padding"
+        keyboardVerticalOffset={insets.top}
         enabled={!infoOpen}
         importantForAccessibility={infoOpen ? 'no-hide-descendants' : 'auto'}
         style={[

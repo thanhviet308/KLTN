@@ -523,9 +523,13 @@ test('WebRtcRoom normalizes mixed-case UUIDs across join, media-state, signal, g
     }
     async setLocalDescription(desc) {
       this.localDescription = desc;
+      this.signalingState =
+        desc.type === 'offer' ? 'have-local-offer' : 'stable';
     }
     async setRemoteDescription(desc) {
       this.remoteDescription = desc;
+      this.signalingState =
+        desc.type === 'offer' ? 'have-remote-offer' : 'stable';
     }
     async addIceCandidate(candidate) {
       this.addedCandidates.push(candidate);
@@ -674,6 +678,40 @@ test('WebRtcRoom normalizes mixed-case UUIDs across join, media-state, signal, g
     });
     assert.equal(room.getRemotePeers().length, 0);
     assert.equal(createdPcs[0].closed, true);
+
+    // A mobile peer with a lower ID is the offerer even when web started the call.
+    const mobileId = '00000000-3333-4333-8333-333333333333';
+    dispatch('webrtc:peer-joined', {
+      callId: callIdUpper,
+      userId: mobileId,
+      displayName: 'Android',
+      audioEnabled: true,
+      videoEnabled: true,
+    });
+    const pc = createdPcs[1];
+    pc.onnegotiationneeded();
+    assert.equal(pc.offersCreated, 0);
+    dispatch('webrtc:signal', {
+      callId: callIdUpper,
+      fromUserId: mobileId,
+      type: 'offer',
+      payload: { type: 'offer', sdp: 'v=0-android-offer' },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(pc.signalingState, 'stable');
+    assert.equal(pc.answersCreated, 1);
+    assert.ok(
+      emitted.some(
+        ({ event, payload }) =>
+          event === 'webrtc:signal' &&
+          payload.targetUserId === mobileId &&
+          payload.type === 'answer',
+      ),
+    );
+    const track = { kind: 'video', id: 'android-camera', readyState: 'live' };
+    pc.ontrack({ track });
+    assert.equal(room.getRemotePeers()[0].videoEnabled, true);
+    assert.equal(room.getRemotePeers()[0].videoTrack, track);
 
     await room.disconnect();
   } finally {

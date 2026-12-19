@@ -2,17 +2,30 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
+  requireNativeComponent,
   StyleSheet,
   Text,
+  UIManager,
   View,
+  type ViewProps,
   useWindowDimensions,
 } from 'react-native';
 import { RTCView } from '@livekit/react-native-webrtc';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AudioRoute } from './audio-route';
 import { isOpen, type Call } from './call-model';
-import type { CallConnectionState, WebRtcRoom } from './webrtc-room';
+import type {
+  CallConnectionState,
+  RemotePeerView,
+  WebRtcRoom,
+} from './webrtc-room';
+
+const previewName = 'PingPongLocalPreview';
+const LocalPreview = requireNativeComponent<
+  ViewProps & { streamURL: string; mirror: boolean }
+>(previewName);
 
 const statusLabels: Record<Call['status'], string> = {
   ringing: 'Đang đổ chuông…',
@@ -254,6 +267,19 @@ function MediaControls({
   );
 }
 
+function RemoteVideo({ peer }: { peer: RemotePeerView }) {
+  return (
+    <RTCView
+      key={peer.videoTrackId ?? peer.streamUrl}
+      mirror={false}
+      objectFit="contain"
+      streamURL={peer.streamUrl}
+      zOrder={0}
+      style={s.remoteFullVideo}
+    />
+  );
+}
+
 function VideoStage({
   room,
   title,
@@ -269,10 +295,8 @@ function VideoStage({
   useEffect(() => room.subscribe(() => setVersion(v => v + 1)), [room]);
 
   const localStreamUrl = room.localStreamUrl;
-  const isFrontCamera =
-    typeof room.isFrontCamera === 'boolean'
-      ? room.isFrontCamera
-      : room.cameraFacing !== 'back';
+  const useTexturePreview =
+    Platform.OS === 'android' && UIManager.hasViewManagerConfig(previewName);
   const remotePeers = room
     .getRemotePeers()
     .filter(peer => peer.hasVideo && peer.streamUrl);
@@ -298,12 +322,7 @@ function VideoStage({
           <Text style={s.waitingHint}>Đang chờ hình ảnh từ đối phương…</Text>
         </View>
       ) : remotePeers.length === 1 ? (
-        <RTCView
-          objectFit="contain"
-          streamURL={remotePeers[0].streamUrl}
-          zOrder={0}
-          style={s.remoteFullVideo}
-        />
+        <RemoteVideo key={remotePeers[0].userId} peer={remotePeers[0]} />
       ) : (
         <View
           style={[
@@ -313,12 +332,7 @@ function VideoStage({
         >
           {remotePeers.map(peer => (
             <View key={peer.userId} style={s.groupTile}>
-              <RTCView
-                objectFit="contain"
-                streamURL={peer.streamUrl}
-                zOrder={0}
-                style={s.remoteFullVideo}
-              />
+              <RemoteVideo peer={peer} />
               <View style={s.tileBadge}>
                 <Text numberOfLines={1} style={s.tileBadgeText}>
                   {peer.displayName || 'Thành viên'}
@@ -336,13 +350,21 @@ function VideoStage({
           onPress={() => setCornerIdx(prev => (prev + 1) % CORNERS.length)}
           style={[s.pipTile, pipPosition]}
         >
-          <RTCView
-            mirror={isFrontCamera}
-            objectFit="cover"
-            streamURL={localStreamUrl}
-            zOrder={1}
-            style={s.pipVideo}
-          />
+          {useTexturePreview ? (
+            <LocalPreview
+              mirror={false}
+              streamURL={localStreamUrl}
+              style={s.pipVideo}
+            />
+          ) : (
+            <RTCView
+              mirror={false}
+              objectFit="cover"
+              streamURL={localStreamUrl}
+              zOrder={1}
+              style={s.pipVideo}
+            />
+          )}
           <View style={s.pipBadge}>
             <Text style={s.pipBadgeText}>Bạn · Đổi góc</Text>
           </View>
@@ -453,6 +475,7 @@ export function CallScreen({
           <>
             {isVideo ? (
               <VideoStage
+                key={call.id}
                 room={room}
                 title={title}
                 topOffset={insets.top + 82}

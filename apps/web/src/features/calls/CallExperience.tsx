@@ -171,7 +171,6 @@ export function CallExperience({
   const connectSeqRef = useRef(0);
   const roomRef = useRef<WebRtcRoom | undefined>(undefined);
   const roomSocketReleaseRef = useRef<(() => void) | undefined>(undefined);
-  const facingModeRef = useRef<'user' | 'environment'>('user');
   const fallbackActiveAt = useRef<number | null>(null);
   const chromeTimerRef = useRef<number | undefined>(undefined);
   const conversationMetaRef = useRef(conversationMeta);
@@ -214,7 +213,6 @@ export function CallExperience({
     setIsMinimized(false);
     setChromeHidden(false);
     setReconnecting(false);
-    facingModeRef.current = 'user';
     setFacingMode('user');
   }, [call?.id]);
 
@@ -331,7 +329,6 @@ export function CallExperience({
             kind: 'video',
             participantIdentity: user.id,
             participantName: user.displayName || 'Bạn',
-            isMirrored: facingModeRef.current !== 'environment',
             isSpeaking: false,
             audioMuted: localAudioMuted,
           });
@@ -355,7 +352,6 @@ export function CallExperience({
               kind: 'video',
               participantIdentity: peer.userId,
               participantName: displayName,
-              isMirrored: false,
               isSpeaking: false,
               audioMuted: remoteAudioMuted,
             });
@@ -823,7 +819,6 @@ export function CallExperience({
           videoDevices[(currentIndex + 1) % videoDevices.length];
         if (nextDevice?.deviceId) {
           await room.switchCameraDevice(nextDevice.deviceId);
-          facingModeRef.current = 'user';
           setFacingMode('user');
           setError('');
           return;
@@ -833,15 +828,7 @@ export function CallExperience({
       const nextFacing: 'user' | 'environment' =
         facingMode === 'user' ? 'environment' : 'user';
       await room.switchCameraFacing(nextFacing);
-      facingModeRef.current = nextFacing;
       setFacingMode(nextFacing);
-      setTracks((previous) =>
-        previous.map((item) =>
-          item.local && item.kind === 'video'
-            ? { ...item, isMirrored: nextFacing !== 'environment' }
-            : item,
-        ),
-      );
       setError('');
     } catch (failure) {
       if (!room.isVideoEnabled) setCamera(false);

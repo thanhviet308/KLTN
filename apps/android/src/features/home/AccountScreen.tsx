@@ -79,12 +79,16 @@ export function AccountScreen({
     };
   }, [onSubpageChange]);
 
+  function returnToAccount() {
+    setSection('main');
+    setError('');
+    setNotice('');
+  }
+
   useEffect(() => {
     if (!active || section === 'main') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      setSection('main');
-      setError('');
-      setNotice('');
+      returnToAccount();
       return true;
     });
     return () => sub.remove();
@@ -193,6 +197,7 @@ export function AccountScreen({
       style={{ flex: 1 }}
     >
       <ScrollView
+        key={section === 'business' ? 'business' : 'account'}
         contentContainerStyle={[
           accStyles.scrollContent,
           { paddingBottom: Math.max(insets.bottom, 16) + 20 },
@@ -513,23 +518,28 @@ export function AccountScreen({
             </View>
           </View>
         ) : (
-          <View style={accStyles.subPanelWrap}>
-            <Pressable
-              onPress={() => {
-                setSection('main');
-                setError('');
-                setNotice('');
-              }}
-              style={({ pressed }) => [
-                accStyles.backPill,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={accStyles.backPillText}>‹ Quay lại Tài khoản</Text>
-            </Pressable>
+          <View
+            style={
+              section === 'business'
+                ? accStyles.businessWrap
+                : accStyles.subPanelWrap
+            }
+          >
+            {section !== 'business' && (
+              <Pressable
+                onPress={returnToAccount}
+                style={({ pressed }) => [
+                  accStyles.backPill,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={accStyles.backPillText}>‹ Quay lại Tài khoản</Text>
+              </Pressable>
+            )}
 
             {section === 'business' ? (
               <BusinessPanel
+                onBack={returnToAccount}
                 user={user}
                 signal={businessSignal}
                 onExpired={onExpired}
@@ -1061,6 +1071,7 @@ const accStyles = StyleSheet.create({
     fontWeight: '800',
     color: '#a62b1f',
   },
+  businessWrap: { paddingHorizontal: 14 },
   subPanelWrap: {
     paddingHorizontal: 14,
     paddingTop: 12,

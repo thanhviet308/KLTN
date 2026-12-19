@@ -71,6 +71,58 @@ export function splitReportReason(rawReason: string): {
   return { presetCategory: null, userDetail: trimmed };
 }
 
+export function hasConcreteReportDetail(rawReason: string): boolean {
+  const { userDetail } = splitReportReason(rawReason ?? '');
+  if (!userDetail) return false;
+  const foldedDetail = normalizeFolded(userDetail);
+  if (
+    /\b(stk|so tai khoan|chuyen khoan|http|https|www\.|bit\.ly|t\.me|zalo\.me|otp|cccd|cmnd|ngan hang|\d{6,}|\d+\s*(k|tr|trieu|nghin|ngan|vnd|dong))\b/.test(
+      foldedDetail,
+    )
+  ) {
+    return true;
+  }
+  return userDetail.length >= 100;
+}
+
+export function enforceEvidenceScoreGuardrail(
+  triage: ReportAiTriage,
+  context: {
+    targetType: string;
+    reason: string;
+    hasEvidenceImage: boolean;
+    hasReportedMessage: boolean;
+    subjectStats?: {
+      totalReports?: number;
+      openReports?: number;
+      resolvedReports?: number;
+    } | null;
+  },
+): ReportAiTriage {
+  const hasObjectiveEvidence = Boolean(
+    context.hasEvidenceImage ||
+    context.hasReportedMessage ||
+    triage.analyzedEvidenceImage ||
+    context.targetType === 'attachment',
+  );
+  const resolvedCount = context.subjectStats?.resolvedReports ?? 0;
+  const openCount = context.subjectStats?.openReports ?? 0;
+  const hasHistoryRisk = resolvedCount >= 1 || openCount >= 2;
+  if (hasObjectiveEvidence || hasHistoryRisk) {
+    return triage;
+  }
+  const concrete = hasConcreteReportDetail(context.reason);
+  const cappedScore = concrete ? Math.min(triage.score, 15) : 0;
+  return {
+    ...triage,
+    priority: 'low',
+    priorityLabel: PRIORITY_LABELS.low,
+    score: cappedScore,
+    recommendedAction: 'dismiss_insufficient',
+    recommendedActionLabel: ACTION_LABELS.dismiss_insufficient,
+  };
+}
+
 export function hydrateStoredAiTriage(
   raw: unknown,
 ): ReportAiTriage | undefined {
@@ -91,10 +143,14 @@ export function hydrateStoredAiTriage(
   ) {
     return undefined;
   }
+  const parsedScore = Number(obj.score);
+  const score = Number.isFinite(parsedScore)
+    ? Math.max(0, Math.min(100, Math.round(parsedScore)))
+    : 0;
   return {
     priority: p,
     priorityLabel: PRIORITY_LABELS[p],
-    score: Math.max(5, Math.min(99, Math.round(Number(obj.score) || 50))),
+    score,
     categoryLabel: obj.categoryLabel,
     reasons: Array.isArray(obj.reasons)
       ? obj.reasons.filter((r): r is string => typeof r === 'string')
@@ -120,13 +176,6 @@ export function computeInstantReportTriage(input: {
     status?: string;
   } | null;
 }): ReportAiTriage {
-  const cached = hydrateStoredAiTriage(input.snapshot?.aiAnalysis);
-  if (cached) return cached;
-
-  const { presetCategory, userDetail } = splitReportReason(input.reason ?? '');
-  const foldedDetail = normalizeFolded(userDetail);
-  const foldedPreset = normalizeFolded(presetCategory ?? '');
-
   const hasEvidenceImage = Boolean(
     (input.snapshot?.evidenceImage &&
       typeof input.snapshot.evidenceImage === 'object') ||
@@ -134,6 +183,21 @@ export function computeInstantReportTriage(input: {
   );
   const isReportedMessage =
     input.targetType === 'message' && typeof input.snapshot?.body === 'string';
+
+  const cached = hydrateStoredAiTriage(input.snapshot?.aiAnalysis);
+  if (cached) {
+    return enforceEvidenceScoreGuardrail(cached, {
+      targetType: input.targetType,
+      reason: input.reason ?? '',
+      hasEvidenceImage,
+      hasReportedMessage: isReportedMessage,
+      subjectStats: input.subjectStats,
+    });
+  }
+
+  const { presetCategory, userDetail } = splitReportReason(input.reason ?? '');
+  const foldedDetail = normalizeFolded(userDetail);
+  const foldedPreset = normalizeFolded(presetCategory ?? '');
   const msgBody = isReportedMessage ? String(input.snapshot?.body ?? '') : '';
   const foldedMsgBody = normalizeFolded(msgBody);
 
@@ -181,7 +245,7 @@ export function computeInstantReportTriage(input: {
       );
       recommendedAction = 'delete_and_warn';
     } else {
-      score = 24;
+      score = 5;
       categoryLabel = 'Tin nhắn gốc chưa thấy dấu hiệu vi phạm rõ';
       reasons.push(
         'Bản chụp tin nhắn gốc chưa phát hiện mẫu lừa đảo, link độc hại hay từ khóa bạo lực.',
@@ -190,11 +254,7 @@ export function computeInstantReportTriage(input: {
     }
   } else {
     // CASE B: User / Call / Attachment report — evaluate reporter's free-text detail separately from dropdown preset!
-    const detailHasConcreteFacts =
-      userDetail.length >= 45 ||
-      /\b(stk|so tai khoan|chuyen khoan|http|www\.|bit\.ly|t\.me|otp|cccd|\d{6,})\b/.test(
-        foldedDetail,
-      );
+    const detailHasConcreteFacts = hasConcreteReportDetail(input.reason ?? '');
     const allegationSevere =
       /\b(lua dao|gia mao|de doa|bao luc)\b/.test(foldedPreset) ||
       /(?:\b(?:lua dao|chiem doat|chuyen khoan|ma otp|gia mao|tong tien|de doa|khieu dam)\b|(?:^|[^a-z0-9])18\+(?:$|[^a-z0-9]))/.test(
@@ -212,25 +272,25 @@ export function computeInstantReportTriage(input: {
       // CRITICAL ANTI-FALSE-REPORT GUARD:
       // 1-sided claim with ZERO screenshot/attachment evidence and ZERO prior/corroborated reports!
       if (!detailHasConcreteFacts) {
-        score = 26;
-        categoryLabel = 'Tố cáo một phía · Chưa kèm bằng chứng';
+        score = 0;
+        categoryLabel = 'Tố cáo một phía · Không có bằng chứng';
         reasons.push(
           userDetail
-            ? `Mô tả của người báo cáo còn ngắn/cảm tính ("${userDetail.slice(0, 60)}${userDetail.length > 60 ? '…' : ''}"), chưa nêu bằng chứng cụ thể.`
+            ? `Mô tả của người báo cáo còn ngắn/cảm tính ("${userDetail.slice(0, 60)}${userDetail.length > 60 ? '…' : ''}"), chưa nêu tình tiết hay bằng chứng cụ thể.`
             : 'Người báo cáo chỉ chọn danh mục mẫu, không ghi mô tả chi tiết sự việc.',
         );
         reasons.push(
-          'Chưa gửi kèm hình ảnh bằng chứng xác thực (không đủ căn cứ khóa tài khoản chỉ từ lời khai một phía).',
+          'Không có hình ảnh bằng chứng hoặc tin nhắn gốc xác thực (0 điểm bằng chứng).',
         );
         reasons.push(
           'Tài khoản bị báo cáo chưa có lịch sử vi phạm (0 vi phạm trước đó).',
         );
         recommendedAction = 'dismiss_insufficient';
       } else {
-        score = allegationSevere ? 48 : 40;
+        score = allegationSevere ? 15 : 10;
         categoryLabel = 'Cần xác minh thêm · Thiếu ảnh bằng chứng';
         reasons.push(
-          'Người báo cáo có mô tả tình tiết nhưng chưa đính kèm ảnh chụp màn hình bằng chứng.',
+          'Người báo cáo có mô tả tình tiết cụ thể nhưng chưa đính kèm ảnh chụp màn hình bằng chứng.',
         );
         reasons.push(
           'Tài khoản bị báo cáo chưa có tiền sử vi phạm hay báo cáo trùng lặp từ người khác.',
@@ -245,27 +305,27 @@ export function computeInstantReportTriage(input: {
           ? 'Nghi vấn đe dọa / Bạo lực (Có ảnh bằng chứng)'
           : 'Nghi vấn lừa đảo / Giả mạo (Có ảnh bằng chứng)';
         reasons.push(
-          'Người báo cáo đã đính kèm ảnh bằng chứng — hãy đối chiếu ảnh hoặc bấm "Phân tích sâu AI (Đọc cả ảnh)".',
+          'Người báo cáo đã đính kèm ảnh bằng chứng — hệ thống tự động đối chiếu nội dung ảnh bằng Gemini AI.',
         );
         recommendedAction =
           input.targetType === 'attachment' ? 'delete_and_warn' : 'warn_user';
       } else if (allegationModerate) {
-        score = 60;
+        score = 55;
         categoryLabel = 'Phản ánh vi phạm (Có ảnh bằng chứng)';
         reasons.push(
-          'Đã có hình ảnh bằng chứng đính kèm để Quản trị viên kiểm tra trực quan.',
+          'Đã có hình ảnh bằng chứng đính kèm để Quản trị viên và AI đối chiếu trực quan.',
         );
         recommendedAction =
           input.targetType === 'attachment' ? 'delete_and_warn' : 'warn_user';
       } else {
-        score = 50;
+        score = 45;
         categoryLabel = 'Báo cáo kèm hình ảnh cần đối chiếu';
         reasons.push('Có tệp hình ảnh bằng chứng đính kèm.');
         recommendedAction = 'warn_user';
       }
     } else {
       // No image on this specific report, BUT hasHistoryRisk is true (repeat offender or multi-user reports)!
-      score = allegationSevere ? 66 : 56;
+      score = allegationSevere ? 58 : 48;
       categoryLabel = allegationSevere
         ? 'Tố cáo nghiêm trọng từ nhiều nguồn / Tái phạm'
         : 'Tài khoản bị nhiều người dùng phản ánh';
@@ -299,7 +359,7 @@ export function computeInstantReportTriage(input: {
     reasons.push(`Tài khoản đã bị phản ánh tổng cộng ${totalCount} lần.`);
   }
 
-  score = Math.max(12, Math.min(98, Math.round(score)));
+  score = Math.max(0, Math.min(100, Math.round(score)));
   const priority: TriagePriority =
     score >= 82
       ? 'urgent'

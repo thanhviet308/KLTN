@@ -41,7 +41,6 @@ export interface MediaTrackItem {
   kind: 'audio' | 'video';
   participantIdentity: string;
   participantName: string;
-  isMirrored?: boolean;
   isSpeaking?: boolean;
   audioMuted?: boolean;
 }
@@ -154,7 +153,6 @@ function AttachedTrack({
     item.local ? 'local' : 'remote',
     roleClass,
     isPip ? `corner-${pipCorner}` : '',
-    item.isMirrored ? 'is-mirrored' : 'no-mirror',
     isPrimary && videoFit === 'cover' ? 'fit-cover' : '',
     item.isSpeaking ? 'is-speaking' : '',
   ]

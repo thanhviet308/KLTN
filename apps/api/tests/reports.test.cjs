@@ -371,6 +371,28 @@ test('queue, evidence and review reject non-admins before accessing data', async
     code('ADMIN_REQUIRED'),
   );
 });
+test('only a committed review can cancel pending AI analysis', async (t) => {
+  const { service, state } = fixture();
+  t.after(() => service.onModuleDestroy());
+  service.aiProvider = { available: () => true };
+  const { report } = await service.create('reporter', {
+    targetType: 'user',
+    targetId: 'peer',
+    reason: 'Suspicious messages',
+  });
+  state.row = { ...state.saves[0], createdAt: new Date() };
+  const decision = { status: 'resolved', resolution: 'Confirmed violation' };
+  await assert.rejects(
+    service.review({ id: 'reporter', role: 'admin' }, report.id, decision),
+    code('REPORT_SELF_REVIEW'),
+  );
+  assert.equal(service.autoAnalysisTimers.has(report.id), true);
+  assert.equal(service.autoAnalysisTokens.has(report.id), true);
+  await service.review(admin, report.id, decision);
+  assert.equal(service.autoAnalysisTimers.size, 0);
+  assert.equal(service.autoAnalysisTokens.size, 0);
+});
+
 test('review enforces ownership and terminal states; resolution notifies the reporter once', async () => {
   const { service, state } = fixture();
   state.row = {
@@ -1031,4 +1053,139 @@ test('call reports initiated by the reporter never misidentify the reporter as s
   assert.equal(page.items[0].subjectUser.id, offenderId);
   assert.equal(page.items[0].subjectUser.displayName, 'Call Harasser');
   assert.equal(page.items[1].subjectUser, null);
+});
+
+test('attachEvidenceImage automatically runs Gemini multimodal triage, saves snapshot.aiAnalysis, and cancels coalesced create timer', async () => {
+  const reportId = '10000000-0000-4000-8000-000000000501';
+  const reporterId = '10000000-0000-4000-8000-000000000010';
+  const offenderId = '10000000-0000-4000-8000-000000000020';
+  let storedRow = null;
+  const adminEvents = [];
+  const geminiCalls = [];
+
+  const makeQb = () => {
+    const qb = {
+      setLock: () => qb,
+      addSelect: () => qb,
+      where: () => qb,
+      andWhere: () => qb,
+      getOne: async () => (storedRow ? { ...storedRow } : null),
+    };
+    return qb;
+  };
+
+  const reportRepo = {
+    findOneBy: async ({ id }) =>
+      storedRow && (!id || storedRow.id === id) ? { ...storedRow } : null,
+    countBy: async () => 0,
+    create: (value) => ({ id: reportId, ...value }),
+    save: async (value) => {
+      storedRow = { id: reportId, ...value };
+      return { ...storedRow };
+    },
+    update: async (_criteria, patch) => {
+      storedRow = { ...storedRow, ...patch };
+      return { affected: 1 };
+    },
+    createQueryBuilder: makeQb,
+  };
+
+  const manager = {
+    query: async () => [],
+    getRepository: (entity) => {
+      if (entity === Report) return reportRepo;
+      if (entity === User) {
+        return {
+          findOneBy: async () => ({
+            id: offenderId,
+            displayName: 'Suspect',
+            email: 'suspect@example.com',
+            status: 'active',
+            role: 'user',
+            createdAt: new Date('2026-10-01T00:00:00Z'),
+          }),
+        };
+      }
+      throw new Error('Unexpected repository');
+    },
+  };
+
+  const db = {
+    transaction: (work) => work(manager),
+    getRepository: manager.getRepository,
+    query: async () => [
+      { totalReports: 1, openReports: 1, resolvedReports: 0 },
+    ],
+  };
+
+  let resolveAnalysis;
+  const analysisFinished = new Promise((resolve) => {
+    resolveAnalysis = resolve;
+  });
+
+  const aiProvider = {
+    available: () => true,
+    analyzeModerationReport: async (payload) => {
+      geminiCalls.push(payload);
+      return {
+        priority: 'high',
+        score: 82,
+        categoryLabel: 'Lừa đảo kèm ảnh chụp bằng chứng',
+        reasons: ['Ảnh chụp màn hình chứa yêu cầu chuyển tiền đáng ngờ.'],
+        recommendedAction: 'block_user',
+        suggestedResolution:
+          'Đã xác minh ảnh chụp bằng chứng lừa đảo và khóa tài khoản.',
+      };
+    },
+  };
+
+  const files = {
+    readBuffer: async (objectKey) => {
+      assert.equal(objectKey, 'reports/evidence-1.webp');
+      return Buffer.from('fake-webp-bytes');
+    },
+  };
+
+  const events = {
+    adminChanged: (event) => {
+      adminEvents.push(event);
+      if (event.action === 'report_ai_analyzed') resolveAnalysis();
+    },
+  };
+
+  const service = new ReportsService(db, {}, aiProvider, files, events);
+  try {
+    const created = await service.create(reporterId, {
+      targetType: 'user',
+      targetId: offenderId,
+      reason: 'Lừa đảo hoặc giả mạo: Gửi link lừa đảo',
+    });
+    assert.equal(created.duplicate, false);
+
+    // Uploading evidence within the coalesce window cancels the text-only timer
+    // and immediately triggers multimodal analysis with the screenshot.
+    await service.attachEvidenceImage(reporterId, reportId, {
+      objectKey: 'reports/evidence-1.webp',
+      fileName: 'proof.webp',
+      mimeType: 'image/webp',
+      size: 15,
+    });
+
+    await analysisFinished;
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(service.autoAnalysisTokens.size, 0);
+
+    assert.equal(geminiCalls.length, 1);
+    assert.equal(geminiCalls[0].hasEvidenceImage, true);
+    assert.equal(geminiCalls[0].evidenceImage.mimeType, 'image/webp');
+    assert.equal(storedRow.snapshot.aiAnalysis.source, 'gemini_multimodal');
+    assert.equal(storedRow.snapshot.aiAnalysis.analyzedEvidenceImage, true);
+    assert.equal(storedRow.snapshot.aiAnalysis.score, 82);
+    assert.deepEqual(
+      adminEvents.map((e) => e.action),
+      ['report_created', 'report_evidence', 'report_ai_analyzed'],
+    );
+  } finally {
+    service.onModuleDestroy();
+  }
 });

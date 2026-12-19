@@ -36,6 +36,7 @@ export interface RemotePeerView {
   userId: string;
   displayName: string;
   streamUrl?: string;
+  videoTrackId?: string;
   hasVideo: boolean;
   audioEnabled: boolean;
   videoEnabled: boolean;
@@ -189,6 +190,7 @@ export class WebRtcRoom {
         userId: entry.userId,
         displayName: entry.displayName,
         streamUrl: hasVideo ? entry.remoteStream.toURL() : undefined,
+        videoTrackId: hasVideo ? videoTracks[0].id : undefined,
         hasVideo,
         audioEnabled: entry.audioEnabled,
         videoEnabled: entry.videoEnabled,
@@ -702,6 +704,8 @@ export class WebRtcRoom {
 
     pc.addEventListener('negotiationneeded', () => {
       if (this.disposed || this.peers.get(entry.userId) !== entry) return;
+      // join/peer-joined already elects one initial offerer on both platforms.
+      if (!pc.localDescription && !pc.remoteDescription) return;
       void this.negotiatePeer(entry);
     });
 
@@ -719,6 +723,7 @@ export class WebRtcRoom {
       const existingTracks = entry.remoteStream
         .getTracks()
         .filter(item => item.kind === track.kind);
+      if (existingTracks.includes(track)) return;
       for (const old of existingTracks) {
         entry.remoteStream.removeTrack(old);
       }
@@ -862,7 +867,7 @@ export class WebRtcRoom {
         entry.ignoreOffer = !entry.polite && offerCollision;
         if (entry.ignoreOffer) return;
 
-        if (offerCollision) {
+        if (offerCollision && pc.signalingState === 'have-local-offer') {
           await pc.setLocalDescription({ type: 'rollback', sdp: '' });
         }
         await pc.setRemoteDescription(

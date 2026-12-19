@@ -1,4 +1,10 @@
-import { HttpException, Inject, Injectable, Optional } from '@nestjs/common';
+import {
+  HttpException,
+  Inject,
+  Injectable,
+  type OnModuleDestroy,
+  Optional,
+} from '@nestjs/common';
 import { DataSource, In, MoreThan } from 'typeorm';
 import type { EntityManager } from 'typeorm';
 import { Report } from '../database/entities/report.entity';
@@ -107,7 +113,14 @@ function extractSubjectUserId(row: {
 }
 
 @Injectable()
-export class ReportsService {
+export class ReportsService implements OnModuleDestroy {
+  private readonly autoAnalysisTimers = new Map<
+    string,
+    ReturnType<typeof setTimeout>
+  >();
+  private readonly autoAnalysisTokens = new Map<string, number>();
+  private autoAnalysisSeq = 0;
+
   constructor(
     @Inject(DataSource) private readonly db: DataSource,
     @Inject(ConversationsService)
@@ -122,6 +135,59 @@ export class ReportsService {
     @Inject(RealtimeEvents)
     private readonly events?: RealtimeEvents,
   ) {}
+
+  onModuleDestroy() {
+    for (const timer of this.autoAnalysisTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.autoAnalysisTimers.clear();
+    this.autoAnalysisTokens.clear();
+  }
+
+  private cancelAutoAiAnalysis(reportId: string) {
+    const key = reportId.toLowerCase();
+    const pending = this.autoAnalysisTimers.get(key);
+    if (pending) {
+      clearTimeout(pending);
+      this.autoAnalysisTimers.delete(key);
+    }
+    this.autoAnalysisTokens.delete(key);
+  }
+
+  private scheduleAutoAiAnalysis(reportId: string, delayMs: number) {
+    if (!this.aiProvider?.available()) return;
+    const key = reportId.toLowerCase();
+    const pending = this.autoAnalysisTimers.get(key);
+    if (pending) {
+      clearTimeout(pending);
+      this.autoAnalysisTimers.delete(key);
+    }
+    const token = ++this.autoAnalysisSeq;
+    this.autoAnalysisTokens.set(key, token);
+    if (delayMs <= 0) {
+      void this.runAutoAiAnalysis(reportId, token);
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.autoAnalysisTimers.delete(key);
+      void this.runAutoAiAnalysis(reportId, token);
+    }, delayMs);
+    timer.unref?.();
+    this.autoAnalysisTimers.set(key, timer);
+  }
+
+  private async runAutoAiAnalysis(reportId: string, token: number) {
+    try {
+      await this.executeAiAnalysis(reportId, { expectedToken: token });
+    } catch {
+      // Auto AI triage is best-effort; instant triage always remains available.
+    } finally {
+      const key = reportId.toLowerCase();
+      if (this.autoAnalysisTokens.get(key) === token) {
+        this.autoAnalysisTokens.delete(key);
+      }
+    }
+  }
 
   private admin(user: User) {
     if (user.role !== 'admin') fail(403, 'ADMIN_REQUIRED');
@@ -313,6 +379,9 @@ export class ReportsService {
             action: 'report_created',
             reportId: outcome.report.id,
           });
+          // Brief coalesce window avoids double Gemini calls when the client
+          // uploads an evidence screenshot right after creating the report.
+          this.scheduleAutoAiAnalysis(outcome.report.id, 1500);
         }
         return outcome;
       });
@@ -561,13 +630,45 @@ export class ReportsService {
     id: string,
   ): Promise<{ aiTriage: ReportAiTriage }> {
     this.admin(user);
+    const aiTriage = await this.executeAiAnalysis(id);
+    if (!aiTriage) fail(404, 'REPORT_NOT_FOUND');
+    return { aiTriage };
+  }
+
+  private async executeAiAnalysis(
+    id: string,
+    options?: { expectedToken?: number },
+  ): Promise<ReportAiTriage | null> {
+    const key = id.toLowerCase();
+    const expectedToken = options?.expectedToken;
+    const isAuto = expectedToken !== undefined;
+    if (isAuto && this.autoAnalysisTokens.get(key) !== expectedToken) {
+      return null;
+    }
+
     const repository = this.db.getRepository(Report);
     const row = await repository
       .createQueryBuilder('report')
       .addSelect('report.snapshot')
       .where('report.id = :id', { id })
       .getOne();
-    if (!row) fail(404, 'REPORT_NOT_FOUND');
+    if (!row) {
+      if (isAuto) return null;
+      fail(404, 'REPORT_NOT_FOUND');
+    }
+    if (isAuto && row.status !== 'open' && row.status !== 'reviewing') {
+      return null;
+    }
+
+    const evidenceObj =
+      row.snapshot?.evidenceImage &&
+      typeof row.snapshot.evidenceImage === 'object'
+        ? (row.snapshot.evidenceImage as Record<string, unknown>)
+        : null;
+    const expectedEvidenceUploadedAt =
+      typeof evidenceObj?.uploadedAt === 'string'
+        ? evidenceObj.uploadedAt
+        : null;
 
     const subjectId = extractSubjectUserId(row);
     let subjectStats: {
@@ -616,11 +717,11 @@ export class ReportsService {
     let evidenceImagePayload: { base64: string; mimeType: string } | null =
       null;
     if (this.files) {
-      let imgMeta = await this.image(user, id).catch(() => null);
+      let imgMeta = await this.resolveReportImage(id).catch(() => null);
       if (!imgMeta && row.snapshot?.evidenceImage) {
-        imgMeta = await this.image(user, id, { source: 'evidence' }).catch(
-          () => null,
-        );
+        imgMeta = await this.resolveReportImage(id, {
+          source: 'evidence',
+        }).catch(() => null);
       }
       if (
         imgMeta &&
@@ -641,6 +742,9 @@ export class ReportsService {
 
     if (this.aiProvider?.available()) {
       try {
+        if (isAuto && this.autoAnalysisTokens.get(key) !== expectedToken) {
+          return null;
+        }
         const gemini = await this.aiProvider.analyzeModerationReport({
           targetType: row.targetType,
           reason: row.reason,
@@ -653,6 +757,9 @@ export class ReportsService {
           subjectStats,
           evidenceImage: evidenceImagePayload,
         });
+        if (isAuto && this.autoAnalysisTokens.get(key) !== expectedToken) {
+          return null;
+        }
         const storedRaw = {
           ...gemini,
           source: 'gemini_multimodal' as const,
@@ -660,6 +767,7 @@ export class ReportsService {
           analyzedAt: new Date().toISOString(),
         };
         const aiTriage = hydrateStoredAiTriage(storedRaw)!;
+        let saved = false;
         if (typeof this.db.transaction === 'function') {
           await this.db.transaction(async (manager) => {
             const txRepo = manager.getRepository(Report);
@@ -670,6 +778,26 @@ export class ReportsService {
               .where('report.id = :id', { id })
               .getOne();
             if (!freshRow) return;
+            if (isAuto) {
+              if (
+                this.autoAnalysisTokens.get(key) !== expectedToken ||
+                (freshRow.status !== 'open' && freshRow.status !== 'reviewing')
+              ) {
+                return;
+              }
+              const freshEvidence =
+                freshRow.snapshot?.evidenceImage &&
+                typeof freshRow.snapshot.evidenceImage === 'object'
+                  ? (freshRow.snapshot.evidenceImage as Record<string, unknown>)
+                  : null;
+              const freshEvidenceUploadedAt =
+                typeof freshEvidence?.uploadedAt === 'string'
+                  ? freshEvidence.uploadedAt
+                  : null;
+              if (freshEvidenceUploadedAt !== expectedEvidenceUploadedAt) {
+                return;
+              }
+            }
             const mergedSnapshot = {
               ...(freshRow.snapshot ?? {}),
               aiAnalysis: storedRaw,
@@ -683,6 +811,7 @@ export class ReportsService {
               freshRow.snapshot = mergedSnapshot;
               await txRepo.save(freshRow);
             }
+            saved = true;
           });
         } else {
           row.snapshot = {
@@ -690,12 +819,22 @@ export class ReportsService {
             aiAnalysis: storedRaw,
           };
           await repository.save(row);
+          saved = true;
         }
-        return { aiTriage };
+        if (saved) {
+          this.events?.adminChanged({
+            scope: 'reports',
+            action: 'report_ai_analyzed',
+            reportId: row.id,
+          });
+        }
+        return aiTriage;
       } catch {
         // Fall through to deterministic triage if provider quota/network fails.
       }
     }
+
+    if (isAuto) return null;
 
     const fallback = computeInstantReportTriage({
       targetType: row.targetType,
@@ -703,7 +842,7 @@ export class ReportsService {
       snapshot: { ...(row.snapshot ?? {}), aiAnalysis: undefined },
       subjectStats,
     });
-    return { aiTriage: fallback };
+    return fallback;
   }
 
   async assertCanAttachEvidence(actorId: string, reportId: string) {
@@ -782,6 +921,7 @@ export class ReportsService {
           action: 'report_evidence',
           reportId,
         });
+        this.scheduleAutoAiAnalysis(reportId, 0);
         return outcome;
       });
   }
@@ -792,7 +932,13 @@ export class ReportsService {
     options?: { source?: string },
   ): Promise<{ objectKey: string; mimeType: string; size: string | number }> {
     this.admin(user);
+    return this.resolveReportImage(id, options);
+  }
 
+  private async resolveReportImage(
+    id: string,
+    options?: { source?: string },
+  ): Promise<{ objectKey: string; mimeType: string; size: string | number }> {
     if (options?.source === 'evidence') {
       const reportWithSnap = await this.db
         .getRepository(Report)
@@ -1043,6 +1189,9 @@ export class ReportsService {
         return { report: row, autoResolvedCount };
       })
       .then((outcome) => {
+        if (input.status === 'resolved' || input.status === 'dismissed') {
+          this.cancelAutoAiAnalysis(id);
+        }
         this.events?.adminChanged({
           scope: 'reports',
           action: 'report_reviewed',

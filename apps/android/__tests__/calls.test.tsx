@@ -450,6 +450,9 @@ test('accept connects with server ICE config and publishes audio/video; remote e
   expect(room.connect).toHaveBeenCalled();
   expect(room.setMicrophoneEnabled).toHaveBeenCalledWith(true);
   expect(room.setCameraEnabled).toHaveBeenCalledWith(true);
+  expect(room.setCameraEnabled.mock.invocationCallOrder[0]).toBeLessThan(
+    room.connect.mock.invocationCallOrder[0],
+  );
   await receive(ended, 'call:updated');
   expect(room.disconnect).toHaveBeenCalled();
   expect(screen().room).toBeUndefined();
@@ -871,7 +874,7 @@ test('WebRtcRoom stops leaked mic and camera tracks when disposed mid-getUserMed
   expect(videoTrack.stop).toHaveBeenCalled();
 });
 
-test('WebRtcRoom queues overlapping renegotiations and restarts ICE on reconnect', async () => {
+function setupSignaling(self: string) {
   const { WebRtcRoom: RealWebRtcRoom } = jest.requireActual<
     typeof import('../src/features/calls/webrtc-room')
   >('../src/features/calls/webrtc-room');
@@ -915,8 +918,92 @@ test('WebRtcRoom queues overlapping renegotiations and restarts ICE on reconnect
     for (const fn of [...(handlers.get(event) ?? [])]) fn(...args);
   };
 
-  // user-a < user-b => impolite (offerer)
-  const room = new RealWebRtcRoom(socket, 'CALL-1', 'USER-A', []);
+  const room = new RealWebRtcRoom(socket, 'CALL-1', self, []);
+  return {
+    room,
+    socket,
+    trigger,
+    setConnected(value: boolean) {
+      connected = value;
+    },
+  };
+}
+
+test.each(['USER-A', 'USER-C'])(
+  'Android %s joins web video calls with both tracks and only one initial offerer',
+  async self => {
+    const { room, socket, trigger } = setupSignaling(self);
+    const mic: MockTrack = {
+      id: 'mic',
+      kind: 'audio',
+      enabled: true,
+      readyState: 'live',
+      stop: jest.fn(),
+    };
+    const camera: MockTrack = { ...mic, id: 'cam', kind: 'video' };
+    mockGetUserMedia
+      .mockResolvedValueOnce(new MockMediaStream([mic]))
+      .mockResolvedValueOnce(new MockMediaStream([camera]));
+    await room.setMicrophoneEnabled(true);
+    await room.setCameraEnabled(true);
+    await room.connect();
+    expect(socket.emitWithTimeout).toHaveBeenCalledWith(
+      expect.any(Number),
+      'webrtc:join',
+      expect.objectContaining({ audioEnabled: true, videoEnabled: true }),
+      expect.any(Function),
+    );
+    const pc = MockRTCPeerConnection.instances[0];
+    expect(pc.addTrack.mock.calls.map(([track]) => track.id)).toEqual([
+      'mic',
+      'cam',
+    ]);
+    const answering = self === 'USER-C';
+    if (answering) pc.dispatch('negotiationneeded', {});
+    const type = answering ? 'offer' : 'answer';
+    await act(async () => {
+      trigger('webrtc:signal', {
+        callId: 'CALL-1',
+        fromUserId: 'USER-B',
+        type,
+        payload: { type, sdp: 'v=0 web' },
+      });
+    });
+    expect(pc.createOffer).toHaveBeenCalledTimes(answering ? 0 : 1);
+    expect(pc.signalingState).toBe('stable');
+    expect(socket.emit).toHaveBeenCalledWith(
+      'webrtc:signal',
+      expect.objectContaining({
+        type: answering ? 'answer' : 'offer',
+        targetUserId: 'user-b',
+      }),
+    );
+    const setPeerVideo = (videoEnabled: boolean) =>
+      trigger('webrtc:media-state', {
+        callId: 'CALL-1',
+        userId: 'USER-B',
+        audioEnabled: true,
+        videoEnabled,
+      });
+    pc.dispatch('track', { track: { ...camera, id: 'web-camera' } });
+    expect(room.getRemotePeers()[0]).toMatchObject({
+      hasVideo: true,
+      videoTrackId: 'web-camera',
+    });
+    setPeerVideo(false);
+    expect(room.getRemotePeers()[0].hasVideo).toBe(false);
+    pc.dispatch('track', { track: { ...camera, id: 'web-camera-2' } });
+    setPeerVideo(true);
+    expect(room.getRemotePeers()[0]).toMatchObject({
+      hasVideo: true,
+      videoTrackId: 'web-camera-2',
+    });
+    await room.disconnect();
+  },
+);
+
+test('WebRtcRoom queues overlapping renegotiations and restarts ICE on reconnect', async () => {
+  const { room, trigger, setConnected } = setupSignaling('USER-A');
   await room.connect();
 
   const pc = MockRTCPeerConnection.instances[0];
@@ -955,13 +1042,13 @@ test('WebRtcRoom queues overlapping renegotiations and restarts ICE on reconnect
   expect(pc.signalingState).toBe('stable');
 
   // Simulate Wi-Fi -> 4G switch: socket disconnect, ICE failed, socket reconnect
-  connected = false;
+  setConnected(false);
   trigger('disconnect');
   expect(room.state).toBe('reconnecting');
   pc.iceConnectionState = 'failed';
   pc.dispatch('iceconnectionstatechange', {});
 
-  connected = true;
+  setConnected(true);
   trigger('connect');
   await Promise.resolve();
   await Promise.resolve();
@@ -987,7 +1074,14 @@ test('CallScreen fits all 5 video controls within 360dp width and keeps hangup e
     isCameraEnabled: true,
     localStreamUrl: undefined,
     subscribe: jest.fn(() => () => {}),
-    getRemotePeers: jest.fn(() => []),
+    getRemotePeers: jest.fn(() => [
+      {
+        userId: 'peer',
+        displayName: 'Peer',
+        streamUrl: 'remote://peer',
+        hasVideo: true,
+      },
+    ]),
     setMicrophoneEnabled: jest.fn().mockResolvedValue(undefined),
     setCameraEnabled: jest.fn().mockResolvedValue(undefined),
     switchCamera: jest.fn().mockResolvedValue(undefined),
@@ -1036,6 +1130,10 @@ test('CallScreen fits all 5 video controls within 360dp width and keeps hangup e
       'Loa ngoài',
       'Kết thúc',
     ]);
+    expect(mockRTCView.mock.calls.at(-1)?.[0]).toMatchObject({
+      streamURL: 'remote://peer',
+      mirror: false,
+    });
     const hangupBtn = buttons.find(
       btn => btn.props.accessibilityLabel === 'Kết thúc',
     )!;
@@ -1122,7 +1220,17 @@ test('CallProvider starts foreground call service after media permissions/captur
   expect(AudioRoute.stop).toHaveBeenCalled();
 });
 
-test('WebRtcRoom tracks cameraFacing across switchCamera/setCameraEnabled/disconnect and CallScreen toggles local mirror & resets deviceError', async () => {
+test.each([true, false])(
+  'CallScreen keeps both cameras unmirrored and recovers from errors with texture preview available: %s',
+  checkCameraPreview,
+);
+
+async function checkCameraPreview(textureAvailable: boolean) {
+  jest
+    .spyOn(RN.UIManager, 'hasViewManagerConfig')
+    .mockImplementation(
+      name => name === 'PingPongLocalPreview' && textureAvailable,
+    );
   const { WebRtcRoom: RealWebRtcRoom } = jest.requireActual<
     typeof import('../src/features/calls/webrtc-room')
   >('../src/features/calls/webrtc-room');
@@ -1191,26 +1299,37 @@ test('WebRtcRoom tracks cameraFacing across switchCamera/setCameraEnabled/discon
     await act(async () => {
       screenTree = Renderer.create(renderCallScreen(active, room));
     });
-    expect(mockRTCView).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        streamURL: 'mock://stream',
-        mirror: true,
-      }),
-    );
+    const previewProps = () =>
+      textureAvailable
+        ? screenTree!.root.findByProps({ streamURL: 'mock://stream' }).props
+        : mockRTCView.mock.calls.at(-1)?.[0];
+    expect(previewProps()).toMatchObject({
+      streamURL: 'mock://stream',
+      mirror: false,
+    });
+    if (textureAvailable) {
+      expect(previewProps()).not.toHaveProperty('zOrder');
+      const tile = screenTree!.root.findByProps({
+        accessibilityLabel: 'Camera của bạn, chạm để đổi góc',
+      });
+      expect(StyleSheet.flatten(tile.props.style)).toMatchObject({
+        overflow: 'hidden',
+        borderRadius: 18,
+      });
+    }
 
-    // Switch to rear camera -> mirror must become false!
     await act(async () => {
-      await room.switchCamera();
+      screenTree!.root
+        .findByProps({ accessibilityLabel: 'Đổi cam' })
+        .props.onPress();
     });
     expect(switchSpy).toHaveBeenCalledTimes(1);
     expect(room.cameraFacing).toBe('back');
     expect(room.isFrontCamera).toBe(false);
-    expect(mockRTCView).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        streamURL: 'mock://stream',
-        mirror: false,
-      }),
-    );
+    expect(previewProps()).toMatchObject({
+      streamURL: 'mock://stream',
+      mirror: false,
+    });
 
     // Trigger a deviceError via failed microphone toggle
     const micErrSpy = jest
@@ -1292,4 +1411,4 @@ test('WebRtcRoom tracks cameraFacing across switchCamera/setCameraEnabled/discon
     }
     await room.disconnect();
   }
-});
+}

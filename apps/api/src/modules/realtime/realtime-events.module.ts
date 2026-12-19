@@ -36,6 +36,7 @@ export interface AdminRealtimePayload {
     | 'order_paid'
     | 'report_created'
     | 'report_evidence'
+    | 'report_ai_analyzed'
     | 'report_reviewed';
   orderCode?: string;
   planId?: string;

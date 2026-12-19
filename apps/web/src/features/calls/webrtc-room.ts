@@ -751,6 +751,8 @@ export class WebRtcRoom {
     };
 
     pc.onnegotiationneeded = () => {
+      // Initial addTrack events must not race the offer elected by join.
+      if (!pc.localDescription && !pc.remoteDescription) return;
       void this.negotiatePeer(entry);
     };
 
@@ -825,8 +827,13 @@ export class WebRtcRoom {
   }
 
   private async negotiatePeer(entry: PeerConnectionEntry) {
-    if (this.disposed) return;
-    if (entry.pc.signalingState === 'closed') return;
+    if (
+      this.disposed ||
+      this.peers.get(entry.userId) !== entry ||
+      entry.makingOffer ||
+      entry.pc.signalingState !== 'stable'
+    )
+      return;
     try {
       entry.makingOffer = true;
       const offer = await entry.pc.createOffer();
@@ -867,7 +874,7 @@ export class WebRtcRoom {
         entry.ignoreOffer = !entry.polite && offerCollision;
         if (entry.ignoreOffer) return;
 
-        if (offerCollision) {
+        if (offerCollision && pc.signalingState === 'have-local-offer') {
           await pc.setLocalDescription({ type: 'rollback' });
         }
         await pc.setRemoteDescription(description);

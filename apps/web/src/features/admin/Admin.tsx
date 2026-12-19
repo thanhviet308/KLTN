@@ -1519,7 +1519,6 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
             <ReportQueue
               user={user}
               refreshSeq={reportsRefreshSeq}
-              reportStats={dashboard?.breakdown?.reports}
               onCount={setPending}
               onInspectUser={(targetUserId) => navigate('users', targetUserId)}
               onAuditChanged={() => void loadDashboard(period, true)}

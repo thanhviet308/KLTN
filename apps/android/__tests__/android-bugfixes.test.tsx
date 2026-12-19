@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
+import { BUSINESS_PLANS, formatVnd } from '@chat/contracts';
 import {
   Alert,
   BackHandler,
@@ -42,6 +43,7 @@ import {
 import { AccountScreen } from '../src/features/home/AccountScreen';
 import { AutoReplyModal } from '../src/features/home/AutoReplyModal';
 import { BusinessPanel } from '../src/features/home/BusinessPanel';
+import { artwork } from '../src/features/home/business-icons';
 import {
   ConversationList,
   applyIncomingMessageToConversations,
@@ -745,37 +747,52 @@ describe('Android Critical/High bugfixes (A-C1, A-H1, A-H5..A-H11)', () => {
     jest.restoreAllMocks();
   });
 
-  test('A-C1: Chat uses KeyboardAvoidingView behavior="padding" on Android 10-14 (e.g. API 30)', async () => {
-    jest.spyOn(Platform, 'Version', 'get').mockReturnValue(30);
-    const msg = makeTextMessage('msg-kav', 1, 'Hello');
-    const history = new ChatHistoryCache();
-    jest.spyOn(api, 'authenticated').mockImplementation(async path => {
-      if (path.includes('/messages?')) {
-        return { items: [msg], nextCursor: null, highWatermark: '1' };
-      }
-      return { items: [], conversation: sampleConversation };
-    });
-    jest.spyOn(api, 'accessToken').mockResolvedValue('tok');
-
-    let tree!: ReactTestRenderer.ReactTestRenderer;
-    try {
-      await act(async () => {
-        tree = ReactTestRenderer.create(
-          <Chat
-            conversation={sampleConversation}
-            history={history}
-            user={sampleUser}
-            onBack={jest.fn()}
-            onExpired={jest.fn()}
-          />,
-        );
+  test.each([
+    { version: 30, top: 0, bottom: 0 },
+    { version: 36, top: 26.67, bottom: 24 },
+  ])(
+    'A-C1: Chat accounts for the top safe area above the keyboard on Android API $version',
+    async ({ version, top, bottom }) => {
+      jest.spyOn(Platform, 'Version', 'get').mockReturnValue(version);
+      const msg = makeTextMessage('msg-kav', 1, 'Hello');
+      const history = new ChatHistoryCache();
+      jest.spyOn(api, 'authenticated').mockImplementation(async path => {
+        if (path.includes('/messages?')) {
+          return { items: [msg], nextCursor: null, highWatermark: '1' };
+        }
+        return { items: [], conversation: sampleConversation };
       });
-      const kav = tree.root.findByType(KeyboardAvoidingView);
-      expect(kav.props.behavior).toBe('padding');
-    } finally {
-      await act(async () => tree?.unmount());
-    }
-  });
+      jest.spyOn(api, 'accessToken').mockResolvedValue('tok');
+
+      let tree!: ReactTestRenderer.ReactTestRenderer;
+      try {
+        await act(async () => {
+          tree = ReactTestRenderer.create(
+            <SafeAreaInsetsContext.Provider
+              value={{ top, bottom, left: 0, right: 0 }}
+            >
+              <Chat
+                conversation={sampleConversation}
+                history={history}
+                user={sampleUser}
+                onBack={jest.fn()}
+                onExpired={jest.fn()}
+              />
+            </SafeAreaInsetsContext.Provider>,
+          );
+        });
+        const kav = tree.root.findByType(KeyboardAvoidingView);
+        expect(kav.props.behavior).toBe('padding');
+        expect(kav.props.keyboardVerticalOffset).toBe(top);
+        const composer = kav.findByProps({
+          accessibilityLabel: 'Nội dung tin nhắn',
+        });
+        expect(composer.props.multiline).toBe(true);
+      } finally {
+        await act(async () => tree?.unmount());
+      }
+    },
+  );
 
   test('A-H1: offline cold start shows Vietnamese retry screen instead of kicking logged-in user to Login', async () => {
     const restoreSpy = jest
@@ -1534,6 +1551,90 @@ describe('Android Medium/Low bugfixes (Batch 2: A-M1, A-M6, A-M11, A-L1..A-L3)',
       ).toBe(true);
     } finally {
       await act(async () => loginTree?.unmount());
+    }
+  });
+
+  test('Business shows the selected billing period and keeps details and invoices accessible', async () => {
+    const request = jest
+      .spyOn(api, 'authenticated')
+      .mockResolvedValueOnce({ plans: BUSINESS_PLANS, tier: null })
+      .mockResolvedValueOnce([]);
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    const press = async (label: string) => {
+      await act(async () => {
+        findButtonByText(tree, label)!.props.onPress();
+      });
+    };
+    try {
+      await act(async () => {
+        tree = ReactTestRenderer.create(<BusinessPanel />);
+      });
+      expect(textOf(tree.root)).toContain(formatVnd(290000));
+      const planIcons = () =>
+        tree.root
+          .findAllByType(Image)
+          .filter(image => image.props.testID?.startsWith('business-plan-art-'))
+          .map(image => image.props.source.uri);
+      const expected = [artwork.free.uri, artwork.lite.uri, artwork.pro.uri];
+      expect(new Set(expected).size).toBe(3);
+      expect(
+        expected.every(uri => uri.startsWith('data:image/png;base64,')),
+      ).toBe(true);
+      expect(planIcons()).toEqual(expected);
+      expect(textOf(tree.root)).not.toContain('Nhóm tối đa 100');
+      expect(textOf(tree.root)).toContain('Tiết kiệm ' + formatVnd(58000));
+      expect(textOf(tree.root)).toContain('Tiết kiệm ' + formatVnd(118000));
+      await act(async () => {
+        tree.root
+          .findByProps({ accessibilityLabel: 'Xem quyền lợi Tiêu chuẩn' })
+          .props.onPress();
+      });
+      expect(textOf(tree.root)).toContain('Nhóm tối đa 100');
+      await press('Theo tháng');
+      expect(planIcons()).toEqual(expected);
+      expect(textOf(tree.root)).not.toContain('Tiết kiệm');
+      expect(textOf(tree.root)).toContain(formatVnd(29000));
+      expect(textOf(tree.root)).toContain(formatVnd(59000));
+      expect(textOf(tree.root)).not.toContain(formatVnd(290000));
+      await press('Hóa đơn của tôi');
+      expect(textOf(tree.root)).toContain('Chưa có hóa đơn.');
+      await act(async () => {
+        tree.root.findByProps({ accessibilityLabel: 'Đóng' }).props.onPress();
+      });
+      expect(textOf(tree.root)).not.toContain('Chưa có hóa đơn.');
+      await press('Thêm thông tin hóa đơn');
+      await press('Doanh nghiệp');
+      expect(textOf(tree.root)).toContain('Tên doanh nghiệp');
+      await press('Hủy');
+      expect(textOf(tree.root)).toContain('Thêm thông tin hóa đơn');
+      expect(request.mock.calls.map(([path]) => path)).toEqual([
+        '/business',
+        '/business/invoices',
+      ]);
+    } finally {
+      await act(async () => tree?.unmount());
+    }
+  });
+
+  test('Business keeps Lite disabled when Pro is active', async () => {
+    jest.spyOn(api, 'authenticated').mockResolvedValue({
+      plans: BUSINESS_PLANS,
+      tier: 'pro',
+      expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    });
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = ReactTestRenderer.create(<BusinessPanel />);
+      });
+      expect(
+        findButtonByText(tree, 'Đã bao gồm trong Pro')?.props.disabled,
+      ).toBe(true);
+      expect(
+        findButtonByText(tree, 'Gia hạn Business Pro')?.props.disabled,
+      ).toBe(false);
+    } finally {
+      await act(async () => tree?.unmount());
     }
   });
 

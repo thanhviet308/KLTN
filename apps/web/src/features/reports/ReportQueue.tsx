@@ -23,7 +23,6 @@ import {
   exportReportsCsv,
   formatBytes,
   printReportsListReport,
-  type AdminDashboardBreakdown,
 } from '../admin/admin-export';
 import {
   AdminPeriodBar,
@@ -31,6 +30,7 @@ import {
   type AdminCalendarPeriod,
 } from '../admin/AdminPeriodBar';
 import { reportError } from './ReportDialog';
+import { reportMetrics, type ReportQueueSummary } from './report-metrics';
 
 interface HydratedReportUser {
   id: string;
@@ -463,14 +463,12 @@ function ReportReview({
   onDone,
   onNotice,
   onAuditChanged,
-  onTriageUpdated,
 }: {
   row: Report;
   userId: string;
   onDone: () => Promise<void>;
   onNotice: (message: string) => void;
   onAuditChanged?: () => void;
-  onTriageUpdated?: (reportId: string, triage: ReportAiTriage) => void;
 }) {
   const offender = resolveFallbackOffender(row);
   const canDeleteContent =
@@ -496,53 +494,10 @@ function ReportReview({
   );
   const [alsoDeleteContent, setAlsoDeleteContent] = useState(canDeleteContent);
   const [busy, setBusy] = useState(false);
-  const [aiAnalyzing, setAiAnalyzing] = useState(false);
-  const [localTriage, setLocalTriage] = useState<ReportAiTriage | undefined>(
-    row.aiTriage,
-  );
   const [error, setError] = useState('');
   const lock = useRef(false);
 
-  useEffect(() => {
-    setLocalTriage(row.aiTriage);
-  }, [row.aiTriage]);
-
-  const activeTriage = localTriage ?? row.aiTriage;
-  const hasVisualEvidence = Boolean(
-    (row.snapshot.evidenceImage &&
-      typeof row.snapshot.evidenceImage === 'object') ||
-    row.targetType === 'attachment',
-  );
-
-  async function runDeepAiTriage() {
-    if (aiAnalyzing || busy) return;
-    setAiAnalyzing(true);
-    setError('');
-    try {
-      const res = await api.authenticated<{ aiTriage: ReportAiTriage }>(
-        `/admin/reports/${row.id}/ai-analyze`,
-        {},
-        'POST',
-        45_000,
-      );
-      setLocalTriage(res.aiTriage);
-      onTriageUpdated?.(row.id, res.aiTriage);
-      if (!resolution.trim() && res.aiTriage.suggestedResolution) {
-        setResolution(res.aiTriage.suggestedResolution);
-      }
-      onNotice(
-        res.aiTriage.source === 'gemini_multimodal'
-          ? res.aiTriage.analyzedEvidenceImage
-            ? 'AI đã phân tích sâu mô tả tố cáo và ảnh chụp bằng chứng.'
-            : 'AI đã phân tích sâu hồ sơ báo cáo và gợi ý kết luận xử lý.'
-          : 'Đã cập nhật đánh giá mức độ ưu tiên và gợi ý xử lý.',
-      );
-    } catch (cause) {
-      setError(reportError(cause));
-    } finally {
-      setAiAnalyzing(false);
-    }
-  }
+  const activeTriage = row.aiTriage;
 
   async function review(status: 'reviewing' | 'resolved' | 'dismissed') {
     if (lock.current) return;
@@ -774,8 +729,8 @@ function ReportReview({
             <span className="report-ai-source-tag">
               {activeTriage.source === 'gemini_multimodal'
                 ? activeTriage.analyzedEvidenceImage
-                  ? 'Gemini AI · Đã đọc ảnh bằng chứng'
-                  : 'Gemini AI · Phân tích chuyên sâu'
+                  ? 'Gemini AI · Tự động phân tích kèm ảnh'
+                  : 'Gemini AI · Tự động phân tích'
                 : 'Phân loại tự động · Bảo mật riêng tư'}
             </span>
           </div>
@@ -796,7 +751,7 @@ function ReportReview({
               <button
                 type="button"
                 className="admin-mini-btn"
-                disabled={busy || aiAnalyzing}
+                disabled={busy}
                 onClick={() => {
                   setResolution(activeTriage.suggestedResolution);
                   setError('');
@@ -804,19 +759,6 @@ function ReportReview({
               >
                 <Check size={13} />
                 Áp dụng kết luận gợi ý
-              </button>
-              <button
-                type="button"
-                className="admin-mini-btn is-positive"
-                disabled={busy || aiAnalyzing}
-                onClick={() => void runDeepAiTriage()}
-              >
-                <Sparkles size={13} />
-                {aiAnalyzing
-                  ? 'Đang phân tích AI…'
-                  : hasVisualEvidence
-                    ? 'Phân tích sâu AI (Đọc cả ảnh)'
-                    : 'Phân tích sâu bằng Gemini AI'}
               </button>
             </div>
           </div>
@@ -1064,32 +1006,15 @@ function ReportReview({
   );
 }
 
-interface ReportQueueSummary {
-  total: number;
-  open: number;
-  reviewing: number;
-  resolved: number;
-  dismissed: number;
-  byTarget?: {
-    user?: number;
-    message?: number;
-    attachment?: number;
-    call?: number;
-    conversation?: number;
-  };
-}
-
 export function ReportQueue({
   user,
   refreshSeq,
-  reportStats,
   onCount,
   onInspectUser,
   onAuditChanged,
 }: {
   user?: api.User;
   refreshSeq?: number;
-  reportStats?: AdminDashboardBreakdown['reports'];
   onCount: (count: number) => void;
   onInspectUser?: (userId: string) => void;
   onAuditChanged?: () => void;
@@ -1099,7 +1024,6 @@ export function ReportQueue({
     null,
   );
   const [cursor, setCursor] = useState<string | null>(null);
-  const [pending, setPending] = useState(0);
   const [statusFilter, setStatusFilter] = useState<'' | Report['status']>('');
   const [targetFilter, setTargetFilter] = useState('');
   const [sortMode, setSortMode] = useState<'ai_priority' | 'newest'>(
@@ -1163,7 +1087,11 @@ export function ReportQueue({
               ),
             ];
           }
-          if (silent && previous.length > page.items.length) {
+          if (
+            silent &&
+            page.nextCursor &&
+            previous.length > page.items.length
+          ) {
             const freshIds = new Set(page.items.map((item) => item.id));
             return [
               ...page.items,
@@ -1177,10 +1105,14 @@ export function ReportQueue({
         if (!next || page.summary) {
           setPeriodSummary(page.summary ?? null);
         }
-        if (!silent || next || itemsCountRef.current <= page.items.length) {
+        if (
+          !silent ||
+          !page.nextCursor ||
+          itemsCountRef.current <= page.items.length
+        ) {
           setCursor(page.nextCursor);
         }
-        setPending(page.pendingCount);
+        // The sidebar always shows the global backlog, independent of this page's dates.
         onCountRef.current(page.pendingCount);
         if (silent) setError('');
       } catch (cause) {
@@ -1188,7 +1120,7 @@ export function ReportQueue({
           setError(reportError(cause));
         }
       } finally {
-        if (alive.current && req === requestSeq.current && !silent) {
+        if (alive.current && req === requestSeq.current) {
           setLoading(false);
         }
       }
@@ -1250,36 +1182,17 @@ export function ReportQueue({
     customTo,
   );
   const hasPeriodFilter = Boolean(activePeriod.from || activePeriod.to);
-  const totalReports = hasPeriodFilter
-    ? (periodSummary?.total ?? items.length)
-    : (reportStats?.total ?? periodSummary?.total ?? items.length);
-  const openCount = hasPeriodFilter
-    ? (periodSummary?.open ?? items.filter((r) => r.status === 'open').length)
-    : (reportStats?.open ??
-      periodSummary?.open ??
-      items.filter((r) => r.status === 'open').length);
-  const reviewingCount = hasPeriodFilter
-    ? (periodSummary?.reviewing ??
-      items.filter((r) => r.status === 'reviewing').length)
-    : (reportStats?.reviewing ??
-      periodSummary?.reviewing ??
-      items.filter((r) => r.status === 'reviewing').length);
-  const resolvedCount = hasPeriodFilter
-    ? (periodSummary?.resolved ??
-      items.filter((r) => r.status === 'resolved').length)
-    : (reportStats?.resolved ??
-      periodSummary?.resolved ??
-      items.filter((r) => r.status === 'resolved').length);
-  const dismissedCount = hasPeriodFilter
-    ? (periodSummary?.dismissed ??
-      items.filter((r) => r.status === 'dismissed').length)
-    : (reportStats?.dismissed ??
-      periodSummary?.dismissed ??
-      items.filter((r) => r.status === 'dismissed').length);
-  const pendingTotal = openCount + reviewingCount;
-  const handledTotal = resolvedCount + dismissedCount;
-  const resolutionRate =
-    totalReports > 0 ? Math.round((handledTotal / totalReports) * 100) : 100;
+  const {
+    total: totalReports,
+    open: openCount,
+    reviewing: reviewingCount,
+    resolved: resolvedCount,
+    dismissed: dismissedCount,
+    byTarget,
+    pendingTotal,
+    handledTotal,
+    resolutionRate,
+  } = reportMetrics(periodSummary, items);
   const highPriorityPending = items.filter(
     (r) =>
       (r.status === 'open' || r.status === 'reviewing') &&
@@ -1317,27 +1230,8 @@ export function ReportQueue({
               {hasPeriodFilter ? activePeriod.label : 'Toàn hệ thống'}
             </span>{' '}
             <span>
-              Tin:{' '}
-              {hasPeriodFilter
-                ? (periodSummary?.byTarget?.message ??
-                  items.filter((r) => r.targetType === 'message').length)
-                : (reportStats?.byTarget.message ??
-                  periodSummary?.byTarget?.message ??
-                  0)}{' '}
-              · User:{' '}
-              {hasPeriodFilter
-                ? (periodSummary?.byTarget?.user ??
-                  items.filter((r) => r.targetType === 'user').length)
-                : (reportStats?.byTarget.user ??
-                  periodSummary?.byTarget?.user ??
-                  0)}{' '}
-              · Ảnh:{' '}
-              {hasPeriodFilter
-                ? (periodSummary?.byTarget?.attachment ??
-                  items.filter((r) => r.targetType === 'attachment').length)
-                : (reportStats?.byTarget.attachment ??
-                  periodSummary?.byTarget?.attachment ??
-                  0)}
+              Tin: {byTarget.message} · User: {byTarget.user} · Ảnh:{' '}
+              {byTarget.attachment}
             </span>
           </p>
         </article>
@@ -1348,7 +1242,7 @@ export function ReportQueue({
               <AlertTriangle size={19} aria-hidden="true" />
             </span>
           </div>
-          <strong>{String(pendingTotal).padStart(2, '0')}</strong>
+          <strong>{pendingTotal.toLocaleString('vi-VN')}</strong>
           <p>
             <span
               className={pendingTotal > 0 ? 'admin-warning' : 'admin-positive'}
@@ -1367,7 +1261,11 @@ export function ReportQueue({
           </div>
           <strong>{handledTotal.toLocaleString('vi-VN')}</strong>
           <p>
-            <span className="admin-positive">Tỷ lệ {resolutionRate}%</span>{' '}
+            {resolutionRate === null ? (
+              <span className="admin-neutral">Chưa có báo cáo</span>
+            ) : (
+              <span className="admin-positive">Tỷ lệ {resolutionRate}%</span>
+            )}{' '}
             <span>
               {resolvedCount} đã xử lý · {dismissedCount} bác bỏ
             </span>
@@ -1380,7 +1278,7 @@ export function ReportQueue({
               <Sparkles size={19} aria-hidden="true" />
             </span>
           </div>
-          <strong>{String(highPriorityPending).padStart(2, '0')}</strong>
+          <strong>{highPriorityPending.toLocaleString('vi-VN')}</strong>
           <p>
             <span
               className={
@@ -1391,7 +1289,7 @@ export function ReportQueue({
                 ? 'Cần ưu tiên duyệt'
                 : 'Không có ca khẩn cấp'}
             </span>{' '}
-            <span>trong hàng đợi hiện tại</span>
+            <span>trong các báo cáo đã tải</span>
           </p>
         </article>
       </div>
@@ -1400,7 +1298,7 @@ export function ReportQueue({
           <div>
             <h2>
               Hàng đợi kiểm duyệt{' '}
-              <span className="admin-total">{pending} chờ xử lý</span>
+              <span className="admin-total">{pendingTotal} chờ xử lý</span>
             </h2>
             <p>
               {user
@@ -1650,13 +1548,6 @@ export function ReportQueue({
                     userId={user.id}
                     onNotice={setNotice}
                     onAuditChanged={onAuditChanged}
-                    onTriageUpdated={(reportId, triage) => {
-                      setItems((prev) =>
-                        prev.map((it) =>
-                          it.id === reportId ? { ...it, aiTriage: triage } : it,
-                        ),
-                      );
-                    }}
                     onDone={() => load(undefined, statusFilter, targetFilter)}
                   />
                 </div>
@@ -1672,7 +1563,7 @@ export function ReportQueue({
               {filteredItems.length !== items.length
                 ? ` / ${items.length}`
                 : ''}{' '}
-              báo cáo · {pending} báo cáo đang chờ xử lý
+              báo cáo · {pendingTotal} báo cáo đang chờ xử lý
             </span>
             {cursor && (
               <button

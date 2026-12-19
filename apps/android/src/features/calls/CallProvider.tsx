@@ -263,15 +263,7 @@ export function CallProvider({
           await AudioRoute.stop();
           return;
         }
-        await activeRoom.connect();
-        if (!valid()) {
-          await activeRoom.disconnect();
-          return;
-        }
-        setConnection(activeRoom.state);
-        if (activeRoom.state === 'connected') {
-          setRoom(activeRoom);
-        }
+        // Join with both tracks ready so the first offer/answer includes video.
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           await Promise.race([
@@ -294,6 +286,11 @@ export function CallProvider({
         } finally {
           clearTimeout(timer);
         }
+        if (!valid()) {
+          await activeRoom.disconnect();
+          return;
+        }
+        await activeRoom.connect();
         if (!valid()) {
           await activeRoom.disconnect();
           return;

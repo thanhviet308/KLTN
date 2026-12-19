@@ -15,6 +15,7 @@ const {
 } = require('../dist/modules/messages/spam-detection.service');
 const {
   computeInstantReportTriage,
+  hydrateStoredAiTriage,
 } = require('../dist/modules/reports/report-triage');
 const { ReportsService } = require('../dist/modules/reports/reports.service');
 const {
@@ -103,9 +104,10 @@ test('AI Report Triage scores urgent repeat-offender scams, low-evidence complai
     subjectStats: { totalReports: 1, openReports: 1, resolvedReports: 0 },
   });
   assert.equal(vague.priority, 'low');
+  assert.equal(vague.score, 0);
   assert.equal(vague.recommendedAction, 'dismiss_insufficient');
 
-  // Unsubstantiated preset category ("Đe dọa hoặc bạo lực: Tôi sợ hãi quá") with ZERO screenshot and 0 prior violations must NOT get urgent/high or block_user!
+  // Unsubstantiated preset category ("Đe dọa hoặc bạo lực: Tôi sợ hãi quá") with ZERO screenshot and 0 prior violations must score 0/100!
   const unverifiedPreset = computeInstantReportTriage({
     targetType: 'user',
     reason: 'Đe dọa hoặc bạo lực: Tôi sợ hãi quá',
@@ -113,8 +115,83 @@ test('AI Report Triage scores urgent repeat-offender scams, low-evidence complai
     subjectStats: { totalReports: 1, openReports: 1, resolvedReports: 0 },
   });
   assert.equal(unverifiedPreset.priority, 'low');
-  assert.ok(unverifiedPreset.score <= 35);
+  assert.equal(unverifiedPreset.score, 0);
   assert.equal(unverifiedPreset.recommendedAction, 'dismiss_insufficient');
+
+  // Detailed one-sided claim without screenshot stays conservative (10-15/100, low priority)
+  const detailedNoProof = computeInstantReportTriage({
+    targetType: 'user',
+    reason:
+      'Lừa đảo hoặc giả mạo: Người này nhắn yêu cầu chuyển khoản vào số tài khoản 1903888123456',
+    snapshot: { displayName: 'Thịnh Nguyễn' },
+    subjectStats: { totalReports: 1, openReports: 1, resolvedReports: 0 },
+  });
+  assert.equal(detailedNoProof.priority, 'low');
+  assert.equal(detailedNoProof.score, 15);
+  assert.equal(detailedNoProof.recommendedAction, 'dismiss_insufficient');
+
+  // Legacy cached Gemini aiAnalysis with inflated 25/100 on a zero-evidence report is clamped down to 0/100
+  const staleCachedZeroEvidence = computeInstantReportTriage({
+    targetType: 'user',
+    reason: 'Nội dung không phù hợp',
+    snapshot: {
+      displayName: 'Thịnh Nguyễn',
+      aiAnalysis: {
+        priority: 'low',
+        score: 25,
+        categoryLabel: 'Nội dung không phù hợp',
+        reasons: [
+          'Báo cáo không có hình ảnh bằng chứng đính kèm',
+          'Không có trích đoạn tin nhắn vi phạm cụ thể',
+          'Lịch sử tài khoản chưa ghi nhận vi phạm trước đó',
+        ],
+        recommendedAction: 'dismiss_insufficient',
+        suggestedResolution: 'Không đủ bằng chứng xác định vi phạm.',
+        source: 'gemini_multimodal',
+        analyzedEvidenceImage: false,
+      },
+    },
+    subjectStats: { totalReports: 1, openReports: 1, resolvedReports: 0 },
+  });
+  assert.equal(staleCachedZeroEvidence.priority, 'low');
+  assert.equal(staleCachedZeroEvidence.score, 0);
+  assert.equal(staleCachedZeroEvidence.source, 'gemini_multimodal');
+  assert.equal(
+    staleCachedZeroEvidence.recommendedAction,
+    'dismiss_insufficient',
+  );
+
+  // Emotional venting (50+ chars) without concrete facts or evidence still scores 0/100
+  const emotionalNoFacts = computeInstantReportTriage({
+    targetType: 'user',
+    reason:
+      'Quấy rối hoặc xúc phạm: Người này làm tôi cảm thấy rất khó chịu và sợ hãi quá luôn đó',
+    snapshot: { displayName: 'Thịnh Nguyễn' },
+    subjectStats: { totalReports: 1, openReports: 1, resolvedReports: 0 },
+  });
+  assert.equal(emotionalNoFacts.score, 0);
+
+  // Benign extracted message with no signals stays very low (5/100)
+  const benignMsg = computeInstantReportTriage({
+    targetType: 'message',
+    reason: 'Spam hoặc quảng cáo',
+    snapshot: { body: 'Chiều nay mấy giờ đi ăn cơm vậy?' },
+    subjectStats: { totalReports: 1, openReports: 1, resolvedReports: 0 },
+  });
+  assert.equal(benignMsg.priority, 'low');
+  assert.equal(benignMsg.score, 5);
+
+  // Stored score of 0 must be preserved (never coerced to 50 via falsy fallback)
+  const hydratedZero = hydrateStoredAiTriage({
+    priority: 'low',
+    score: 0,
+    categoryLabel: 'Tố cáo một phía · Không có bằng chứng',
+    reasons: ['Không có bằng chứng'],
+    recommendedAction: 'dismiss_insufficient',
+    suggestedResolution: 'Không đủ cơ sở xử lý.',
+    source: 'gemini_multimodal',
+  });
+  assert.equal(hydratedZero.score, 0);
 
   // Deep Multimodal AI analysis reads attached evidence screenshot without querying private chats
   const reportRow = {
