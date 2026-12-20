@@ -1011,6 +1011,15 @@
   color: var(--ink, #2d1d11);
 }
 
+.business-autoreply-message {
+  field-sizing: content;
+  min-height: 12em;
+  max-height: 55dvh;
+  resize: vertical;
+  font-family: inherit;
+  line-height: 1.5;
+}
+
 .business-hours-status {
   grid-column: 1 / -1;
   margin: 2px 0 0;
@@ -1039,6 +1048,7 @@
 
 .business-autoreply-preview p {
   margin: 0;
+  white-space: pre-wrap;
   font-size: 13px;
   line-height: 1.45;
   color: #2d1d11;

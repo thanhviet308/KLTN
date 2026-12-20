@@ -19,11 +19,15 @@ const {
 } = require('../dist/modules/reports/report-triage');
 const { ReportsService } = require('../dist/modules/reports/reports.service');
 const {
+  BusinessService,
+} = require('../dist/modules/business/business.service');
+const {
   composeBusinessReceptionistReply,
   decodeStoredAutoReplyBody,
   encodeStoredAutoReplyBody,
   loadAutoReplyConfig,
   saveAutoReplyConfig,
+  shouldTriggerAutoReply,
 } = require('../dist/modules/business/business-auto-reply');
 
 test('Hybrid Scam Shield classifies OTP phishing, CTV job scams, urgent transfers, stranger links, and clean greetings', async () => {
@@ -334,6 +338,7 @@ test('Business Pro 24/7 AI Receptionist persists encrypted knowledge base and an
   assert.equal(fallbackAnswer.aiGenerated, true);
   assert.ok(fallbackAnswer.body.includes('35.000đ'));
   assert.ok(fallbackAnswer.body.includes('Tiệm Cà Phê Mộc'));
+  assert.match(fallbackAnswer.body, /\n\n• Bạc xỉu đá: 35\.000đ/);
 
   // Uses Gemini provider when available
   const geminiAnswer = await composeBusinessReceptionistReply({
@@ -350,4 +355,87 @@ test('Business Pro 24/7 AI Receptionist persists encrypted knowledge base and an
   });
   assert.equal(geminiAnswer.aiGenerated, true);
   assert.ok(geminiAnswer.body.includes('45 Lê Lợi'));
+});
+
+test('AI receptionist respects the master switch and local opening and closing times', () => {
+  const config = {
+    enabled: true,
+    aiEnabled: true,
+    mode: 'outside_hours',
+    startMinute: 480,
+    endMinute: 570,
+    timezoneOffset: 420,
+  };
+  for (const [time, outside] of [
+    ['07:59:59', true],
+    ['08:00:00', false],
+    ['08:45:00', false],
+    ['09:29:59', false],
+    ['09:30:00', true],
+  ]) {
+    const now = new Date(`2026-12-20T${time}+07:00`);
+    assert.equal(shouldTriggerAutoReply(config, now), outside, time);
+    const always = { ...config, mode: 'always' };
+    assert.equal(shouldTriggerAutoReply(always, now), true, time);
+    assert.equal(
+      shouldTriggerAutoReply({ ...always, enabled: false }, now),
+      false,
+      time,
+    );
+  }
+});
+
+test('greetings match the preview while follow-up questions keep chat context', async () => {
+  const calls = [];
+  const aiProvider = {
+    available: () => true,
+    generateBusinessAutoReply: async (request) => {
+      calls.push(request);
+      return { reply: 'Dạ, mình có thể hỗ trợ gì cho bạn ạ?' };
+    },
+  };
+  const business = new BusinessService(
+    { query: async () => [{ rank: 2 }] },
+    {},
+    aiProvider,
+  );
+  const config = {
+    aiEnabled: true,
+    businessName: 'Premium Hub',
+    knowledgeBase: 'Cung cấp phần mềm và công cụ AI.',
+    body: 'Shop sẽ phản hồi sớm.',
+    mode: 'always',
+  };
+  const previous = { sender: 'business', text: 'Gói A giá 49.000đ/tháng.' };
+  async function live(incomingText) {
+    await composeBusinessReceptionistReply({
+      config,
+      customerName: 'Minh',
+      incomingText,
+      recentMessages: [previous, { sender: 'customer', text: incomingText }],
+      aiProvider,
+    });
+    return calls.at(-1);
+  }
+
+  for (const question of ['chào shop', 'Xin chào shop ạ! 👋', 'hello']) {
+    await business.previewAutoReply({ id: 'owner' }, { ...config, question });
+    const preview = calls.at(-1);
+    assert.deepEqual(preview.recentMessages, [
+      { sender: 'customer', text: question },
+    ]);
+    assert.deepEqual(await live(question), preview);
+  }
+
+  for (const question of [
+    'Gói đó bao nhiêu?',
+    'Chào shop, gói đó còn không?',
+  ]) {
+    const request = await live(question);
+    assert.equal(request.customerName, 'Minh');
+    assert.deepEqual(request.recentMessages, [
+      previous,
+      { sender: 'customer', text: question },
+    ]);
+  }
 });

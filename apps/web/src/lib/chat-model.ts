@@ -212,3 +212,22 @@ export function messageSummary(
     (message.type === 'image' ? 'Ảnh' : 'Tệp đính kèm')
   );
 }
+
+// Older receptionist replies stored whole price lists as one sentence.
+export function formatReceptionistReply(body: string): string {
+  if (body.includes('\n')) return body;
+  const list = body.match(/^(.+(?: như| gồm|:))\s+(.+\))(?: ạ)?[.!]?$/i);
+  if (!list) return body;
+
+  const items = list[2].split(/(?<=\))(?:,\s+(?:và\s+)?|\s+và\s+)/i);
+  if (items.length < 2) return body;
+  const bullets: string[] = [];
+  for (const item of items) {
+    const pair = item.match(
+      /^([^()]+?)\s*\(([\d.,]+\s*(?:đ|₫|VND)(?:\/[^()]+)?)\)$/i,
+    );
+    if (!pair) return body;
+    bullets.push(`• ${pair[1]} – ${pair[2]}`);
+  }
+  return [list[1], '', ...bullets].join('\n');
+}

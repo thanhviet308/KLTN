@@ -491,16 +491,16 @@ export function buildKnowledgeFallbackReply(input: {
     if (scored.length > 0) {
       const topFacts = scored
         .slice(0, 2)
-        .map((s) => s.line)
-        .join(' · ');
+        .map((s) => `• ${s.line}`)
+        .join('\n');
       const brandPrefix = input.businessName.trim()
-        ? `Chào bạn! Lễ tân tự động của ${input.businessName.trim()} xin thông tin: `
-        : 'Chào bạn! Mình gửi nhanh thông tin bạn cần: ';
+        ? `Chào bạn! ${input.businessName.trim()} gửi bạn thông tin sau.`
+        : 'Chào bạn! Mình gửi bạn thông tin sau.';
       const suffix = input.workingHoursLabel
-        ? ` (Khung giờ làm việc chính: ${input.workingHoursLabel} — chủ tài khoản sẽ hỗ trợ chi tiết thêm ngay khi online nhé!)`
-        : ' (Mình sẽ phản hồi chi tiết thêm ngay khi online nhé!)';
+        ? `Khung giờ làm việc chính: ${input.workingHoursLabel}. Chủ tài khoản sẽ hỗ trợ thêm khi online nhé!`
+        : 'Mình sẽ phản hồi chi tiết thêm khi online nhé!';
       return {
-        reply: `${brandPrefix}${topFacts}${suffix}`.slice(0, 750),
+        reply: `${brandPrefix}\n\n${topFacts}\n\n${suffix}`.slice(0, 750),
         matchedKnowledge: true,
       };
     }
@@ -510,6 +510,15 @@ export function buildKnowledgeFallbackReply(input: {
     reply: input.fallbackBody,
     matchedKnowledge: false,
   };
+}
+
+function isGreetingOnly(message: string): boolean {
+  const words = foldVietnamese(message)
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+  return /^(?:(?:xin chao|chao|hello|hi|alo|helo)(?: (?:shop|ban|ad|anh|chi|em))?|shop oi)(?: (?:a|nhe|nha))?$/.test(
+    words,
+  );
 }
 
 export async function composeBusinessReceptionistReply(input: {
@@ -542,9 +551,12 @@ export async function composeBusinessReceptionistReply(input: {
       ? `${formatTimeMinutes(input.config.startMinute)} – ${formatTimeMinutes(input.config.endMinute)}`
       : 'Phản hồi tự động 24/7';
 
-  const history = input.recentMessages?.length
-    ? input.recentMessages
-    : [{ sender: 'customer' as const, text: cleanIncoming }];
+  // A standalone greeting starts fresh, even after an earlier product discussion.
+  const greeting = isGreetingOnly(cleanIncoming);
+  const history = input.recentMessages ?? [];
+  const latest = history.at(-1);
+  const useHistory =
+    !greeting && latest?.sender === 'customer' && latest.text === cleanIncoming;
 
   if (input.aiProvider?.available()) {
     try {
@@ -553,8 +565,11 @@ export async function composeBusinessReceptionistReply(input: {
         knowledgeBase: input.config.knowledgeBase,
         fallbackBody: input.config.body,
         workingHoursLabel,
-        customerName: input.customerName || 'Khách hàng',
-        recentMessages: history,
+        customerName:
+          greeting || !input.customerName ? 'Khách hàng' : input.customerName,
+        recentMessages: useHistory
+          ? history
+          : [{ sender: 'customer', text: cleanIncoming }],
       });
       if (generated.reply.trim()) {
         return { body: generated.reply.trim(), aiGenerated: true };

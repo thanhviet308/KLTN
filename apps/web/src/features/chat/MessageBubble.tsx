@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import {
   extractMessageReply,
+  formatReceptionistReply,
   parseGameInviteBody,
   type Message,
   type Receipt,
@@ -465,6 +466,28 @@ export function MessageBubble({
     : '';
   const replyIcon = replyTypeIcon(replyType);
 
+  function renderTextBody() {
+    const content = message.content;
+    const text = renderBodyWithMentions(
+      content?.autoReply && content.aiGenerated && displayBody
+        ? formatReceptionistReply(displayBody)
+        : displayBody,
+      (content?.mentions ?? []).map((id) => names(id)),
+    );
+    if (!content?.autoReply) return text;
+
+    return (
+      <div className="message-auto-reply">
+        <span className="message-auto-reply-tag">
+          {content.aiGenerated
+            ? '✨ Lễ tân AI · Phản hồi tự động'
+            : '⏱ Phản hồi tự động'}
+        </span>
+        <div>{text}</div>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={bubbleRef}
@@ -683,19 +706,7 @@ export function MessageBubble({
                 </div>
               </div>
             ) : (
-              <>
-                {message.content?.autoReply && (
-                  <span className="message-auto-reply-tag">
-                    {message.content.aiGenerated
-                      ? '✨ Lễ tân AI · Phản hồi tự động'
-                      : '⏱ Phản hồi tự động'}
-                  </span>
-                )}
-                {renderBodyWithMentions(
-                  displayBody,
-                  (message.content?.mentions ?? []).map((id) => names(id)),
-                )}
-              </>
+              renderTextBody()
             )}
           </div>
           {!isCall && (

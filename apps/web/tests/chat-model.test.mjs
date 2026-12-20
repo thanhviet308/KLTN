@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   buildReplyDraftSummary,
   extractMessageReply,
+  formatReceptionistReply,
   mergeMessages,
   messageSummary,
   newestMessagesFirst,
@@ -17,6 +18,32 @@ const original = {
   body: 'Hello',
   createdAt: '2026-10-07T10:00:00Z',
 };
+
+test('legacy AI price lists keep each product with its price and period', () => {
+  const reply =
+    'Dạ, bên mình có phần mềm, công cụ AI như Canva Pro (49.000đ/tháng), ChatGPT Plus (499.000đ/tháng) và Microsoft 365 (99.000đ/tháng) ạ.';
+  assert.equal(
+    formatReceptionistReply(reply),
+    [
+      'Dạ, bên mình có phần mềm, công cụ AI như',
+      '',
+      '• Canva Pro – 49.000đ/tháng',
+      '• ChatGPT Plus – 499.000đ/tháng',
+      '• Microsoft 365 – 99.000đ/tháng',
+    ].join('\n'),
+  );
+});
+
+test('formatted replies, ordinary prose and incomplete price lists stay intact', () => {
+  for (const reply of [
+    'Bảng giá\n\n• Gói A – 49.000đ\n• Gói B – 99.000đ',
+    'Dạ, shop có gói cá nhân, gia đình và doanh nghiệp.',
+    'Dạ, bên mình có các gói như A (49.000đ) và B (liên hệ).',
+    'Dạ, gói A (49.000đ/tháng) ạ.',
+  ]) {
+    assert.equal(formatReceptionistReply(reply), reply);
+  }
+});
 
 test('a delayed history response cannot overwrite a newer edit', () => {
   const edited = {

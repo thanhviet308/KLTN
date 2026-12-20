@@ -264,9 +264,9 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
         ? body.body.trim().slice(0, 500)
         : 'Xin chào! Mình sẽ phản hồi ngay khi quay lại nhé.';
     const businessName =
-      typeof body.businessName === 'string' && body.businessName.trim()
+      typeof body.businessName === 'string'
         ? body.businessName.trim().slice(0, 120)
-        : user.displayName;
+        : '';
     const startMin = parseTimeMinutes(body.startTime) ?? 480;
     const endMin = parseTimeMinutes(body.endTime) ?? 1050;
     const mode = body.mode === 'always' ? 'always' : 'outside_hours';
@@ -281,7 +281,7 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
         startMinute: startMin,
         endMinute: endMin,
       },
-      customerName: 'Khách hàng thử nghiệm',
+      customerName: 'Khách hàng',
       incomingText: question,
       aiProvider: this.aiProvider,
     });

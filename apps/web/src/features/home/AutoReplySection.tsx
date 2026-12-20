@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Clock, Power, Send, Sparkles, X } from 'lucide-react';
 import * as api from '../../lib/api';
+import { formatReceptionistReply } from '../../lib/chat-model';
 import './business-panel.css';
 
 type AutoReplyMode = 'always' | 'outside_hours';
@@ -32,11 +33,10 @@ function parseMinutes(hhmm: string): number | null {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
-function checkOutsideNow(startTime: string, endTime: string): boolean {
+function checkOutsideNow(startTime: string, endTime: string, now: Date) {
   const start = parseMinutes(startTime);
   const end = parseMinutes(endTime);
-  if (start === null || end === null || start === end) return false;
-  const now = new Date();
+  if (start === null || end === null || start === end) return null;
   const cur = now.getHours() * 60 + now.getMinutes();
   return start < end ? cur < start || cur >= end : cur >= end && cur < start;
 }
@@ -125,16 +125,19 @@ export function AutoReplyDialog({
     void load();
   }, [load]);
 
-  const outsideNow = checkOutsideNow(startTime, endTime);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setNow(new Date()),
+      60_000 - (now.getTime() % 60_000),
+    );
+    return () => window.clearTimeout(timer);
+  }, [now]);
+  const outsideNow = checkOutsideNow(startTime, endTime, now);
 
-  async function save(
-    nextEnabled = enabled,
-    closeAfterSave = false,
-    previousEnabled = enabled,
-  ) {
+  async function save(nextEnabled: boolean, closeAfterSave = false) {
     const trimmedKnowledgeBase = knowledgeBase.trim();
     if (nextEnabled && aiEnabled && trimmedKnowledgeBase.length < 10) {
-      setEnabled(previousEnabled);
       setError(
         'Vui lòng nhập thông tin dịch vụ, bảng giá hoặc câu hỏi thường gặp (tối thiểu 10 ký tự) khi bật Lễ tân AI.',
       );
@@ -179,12 +182,11 @@ export function AutoReplyDialog({
       setSavedNotice(
         res.autoReply.enabled
           ? res.autoReply.aiEnabled
-            ? 'Đã bật Lễ tân AI 24/7 cho tài khoản Business.'
+            ? 'Đã bật Lễ tân AI theo lịch đã chọn.'
             : 'Đã bật phản hồi tự động.'
           : 'Đã lưu (trạng thái đang tắt).',
       );
     } catch (e) {
-      setEnabled(previousEnabled);
       setError(api.errorMessage(e));
     } finally {
       setSaving(false);
@@ -214,7 +216,9 @@ export function AutoReplyDialog({
         endTime,
         mode,
       });
-      setPreviewReply(res.reply);
+      setPreviewReply(
+        res.aiGenerated ? formatReceptionistReply(res.reply) : res.reply,
+      );
     } catch (e) {
       setError(api.errorMessage(e));
     } finally {
@@ -261,21 +265,23 @@ export function AutoReplyDialog({
 
       <div className="autoreply-status-row">
         <div>
-          <strong>Trạng thái kích hoạt</strong>
-          <span>Không áp dụng cho nhóm chat để tránh làm phiền</span>
+          <strong>Phản hồi tự động</strong>
+          <span>
+            {loading
+              ? 'Đang tải cài đặt…'
+              : enabled
+                ? 'Chỉ áp dụng cho bạn bè và cuộc trò chuyện riêng đã chấp nhận.'
+                : 'Bật công tắc này để trả lời tin nhắn riêng theo lịch.'}
+          </span>
         </div>
         <button
           type="button"
           role="switch"
+          aria-label="Phản hồi tự động"
           aria-checked={enabled}
           disabled={loading || saving}
           className={`business-autoreply-switch ${enabled ? 'is-on' : ''}`}
-          onClick={() => {
-            const previous = enabled;
-            const next = !previous;
-            setEnabled(next);
-            void save(next, false, previous);
-          }}
+          onClick={() => void save(!enabled)}
         >
           <Power size={14} aria-hidden="true" />
           <span>{enabled ? 'Đang bật' : 'Đang tắt'}</span>
@@ -301,7 +307,7 @@ export function AutoReplyDialog({
               onClick={() => setAiEnabled(true)}
             >
               <strong>
-                <Sparkles size={14} aria-hidden="true" /> Lễ tân AI 24/7
+                <Sparkles size={14} aria-hidden="true" /> Lễ tân AI
               </strong>
               <small>Tự trả lời đúng câu hỏi theo bảng giá &amp; dịch vụ</small>
             </button>
@@ -345,7 +351,7 @@ export function AutoReplyDialog({
               className={`business-mode-chip ${mode === 'always' ? 'is-active' : ''}`}
               onClick={() => setMode('always')}
             >
-              <strong>Luôn bật (24/7)</strong>
+              <strong>Cả ngày (24/7)</strong>
               <small>Tư vấn tự động ngay mọi lúc</small>
             </button>
           </div>
@@ -371,14 +377,15 @@ export function AutoReplyDialog({
                 onChange={(e) => setEndTime(e.target.value)}
               />
             </label>
-            <p className="business-hours-status">
-              Hiện tại:{' '}
-              <strong>
-                {outsideNow
-                  ? 'Ngoài giờ làm việc (sẽ tự phản hồi)'
-                  : 'Trong giờ làm việc (tạm nghỉ tự động)'}
-              </strong>
-            </p>
+            {!loading && outsideNow !== null && (
+              <p className="business-hours-status" role="status">
+                <strong>
+                  {outsideNow ? 'Ngoài giờ làm việc' : 'Trong giờ làm việc'}
+                </strong>
+                {!enabled && '. Phản hồi tự động đang tắt.'}
+                {enabled && !outsideNow && '. Tạm dừng phản hồi tự động.'}
+              </p>
+            )}
           </div>
         )}
 
@@ -497,7 +504,8 @@ export function AutoReplyDialog({
               : `Lời nhắn tự động (${body.length}/500)`}
           </span>
           <textarea
-            rows={2}
+            className="business-autoreply-message"
+            rows={7}
             maxLength={500}
             disabled={loading || saving}
             value={body}
@@ -532,7 +540,11 @@ export function AutoReplyDialog({
           disabled={loading || saving || !body.trim()}
           onClick={() => void save(enabled, true)}
         >
-          {saving ? 'Đang lưu…' : 'Lưu cài đặt'}
+          {saving
+            ? 'Đang lưu…'
+            : enabled || loading
+              ? 'Lưu cài đặt'
+              : 'Lưu mà không bật'}
         </button>
       </div>
     </dialog>,

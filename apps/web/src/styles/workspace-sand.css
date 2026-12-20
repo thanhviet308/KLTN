@@ -4566,11 +4566,15 @@
   }
 }
 
+.home-shell .message-auto-reply {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
 .home-shell .message-auto-reply-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 5px;
+  max-width: 100%;
   padding: 2px 8px;
   border-radius: 999px;
   background: rgb(183 80 32 / 11%);
@@ -4581,7 +4585,7 @@
   line-height: 1.3;
 }
 
-.home-shell .message-bubble.mine .message-auto-reply-tag {
+.home-shell .chat-message.mine .message-auto-reply-tag {
   background: rgb(255 255 255 / 20%);
   border-color: rgb(255 255 255 / 32%);
   color: #fffdf9;
