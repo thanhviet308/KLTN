@@ -4271,13 +4271,6 @@
   color: #a9471b;
 }
 
-@media (max-width: 768px) {
-  .home-shell .account-desktop-item,
-  .home-shell .account-desktop-banner:not(.is-active) {
-    display: none;
-  }
-}
-
 /* Clipboard / Drag-and-drop attachment preview tray */
 .pasted-attachments-bar {
   display: flex;
@@ -4397,7 +4390,10 @@
     transform 150ms ease;
 }
 
-.home-shell a.account-desktop-banner:hover {
+.home-shell button.account-desktop-banner {
+  text-align: left;
+}
+.home-shell :is(a, button).account-desktop-banner:hover {
   border-color: #d9b08e;
   background: linear-gradient(135deg, #fff6ec 0%, #f5e6d3 100%);
   transform: translateY(-1px);
@@ -4407,38 +4403,6 @@
   border-color: #c7e2d1;
   background: linear-gradient(135deg, #f6fcf8 0%, #ecf7f0 100%);
   box-shadow: none;
-}
-
-.home-shell .account-desktop-cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: #c8521f;
-  color: #fffdf9;
-  font-size: 13px;
-  font-weight: 800;
-  white-space: nowrap;
-  flex-shrink: 0;
-  box-shadow: 0 4px 12px rgb(200 82 31 / 22%);
-  transition: background-color 140ms ease;
-}
-
-.home-shell a.account-desktop-banner:hover .account-desktop-cta {
-  background: #ae4315;
-}
-
-@media (max-width: 640px) {
-  .home-shell .account-desktop-banner {
-    flex-wrap: wrap;
-  }
-
-  .home-shell .account-desktop-cta {
-    width: 100%;
-    justify-content: center;
-    margin-top: 4px;
-  }
 }
 
 /* ---- AI Scam & Phishing Shield (Message Requests + Bubbles) & AI Receptionist Tag ---- */

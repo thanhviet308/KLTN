@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Bell,
   Calendar,
   Camera,
   Check,
@@ -15,7 +16,6 @@ import {
   Mail,
   Monitor,
   MonitorSmartphone,
-  Smartphone,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import type { BusinessCheckoutSignal } from '@chat/contracts';
 import * as api from '../../lib/api';
-import { useAndroidDownload } from '../../hooks/useAndroidDownload';
+import { isStandalone, supportsBadge } from '../../lib/pwa';
 import { Avatar } from '../../components/Avatar';
 import {
   MAX_AVATAR_SOURCE_BYTES,
@@ -50,6 +50,8 @@ export function ProfileSettingsPanel({
   isProBusiness,
   autoReplyEnabled,
   runningInDesktop,
+  showBadge,
+  onShowBadge,
   businessSignal,
   section,
   onSelectSection,
@@ -65,6 +67,8 @@ export function ProfileSettingsPanel({
   isProBusiness: boolean;
   autoReplyEnabled: boolean;
   runningInDesktop: boolean;
+  showBadge: boolean;
+  onShowBadge: (next: boolean) => void;
   businessSignal: BusinessCheckoutSignal;
   section: ProfileSection;
   onSelectSection: (next: ProfileSection) => void;
@@ -80,7 +84,30 @@ export function ProfileSettingsPanel({
   ) => Promise<boolean | undefined>;
 }) {
   const [name, setName] = useState(user.displayName);
-  const android = useAndroidDownload();
+  const [requestingBadge, setRequestingBadge] = useState(false);
+  async function toggleBadge() {
+    setRequestingBadge(true);
+    try {
+      if (!showBadge && Notification.permission !== 'granted') {
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+          onError(
+            'Cho phép thông báo cho PingPong trong Cài đặt để hiển thị số tin chưa đọc.',
+          );
+          return;
+        }
+      }
+      localStorage.setItem(
+        `pingpong-badge:${user.id}`,
+        showBadge ? 'off' : 'on',
+      );
+      onShowBadge(!showBadge);
+    } catch {
+      onError('Chưa thể thay đổi huy hiệu trên thiết bị này.');
+    } finally {
+      setRequestingBadge(false);
+    }
+  }
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -347,32 +374,6 @@ export function ProfileSettingsPanel({
               </button>
             </div>
 
-            {android.url && (
-              <a
-                className="account-desktop-banner"
-                href={android.url}
-                rel="noreferrer"
-              >
-                <span className="account-tile-icon tone-sage">
-                  <Smartphone size={19} aria-hidden="true" />
-                </span>
-                <span className="account-tile-copy">
-                  <strong>
-                    Tải PingPong cho Android
-                    <span className="account-inline-status">
-                      Bản cài đặt .apk
-                    </span>
-                  </strong>
-                  <small>
-                    Mở tệp APK sau khi tải để cài đặt trên điện thoại.
-                  </small>
-                </span>
-                <span className="account-desktop-cta">
-                  <Download size={15} aria-hidden="true" />
-                  <span>Tải về</span>
-                </span>
-              </a>
-            )}
             {runningInDesktop ? (
               <div className="account-desktop-banner is-active" role="status">
                 <span className="account-tile-icon tone-sage">
@@ -391,32 +392,44 @@ export function ProfileSettingsPanel({
                   </small>
                 </span>
               </div>
-            ) : android.preferAndroid ? null : (
+            ) : isStandalone() ? (
+              supportsBadge() && (
+                <button
+                  type="button"
+                  className={`account-desktop-banner${showBadge ? ' is-active' : ''}`}
+                  aria-pressed={showBadge}
+                  disabled={requestingBadge}
+                  onClick={toggleBadge}
+                >
+                  <span className="account-tile-icon tone-sage">
+                    <Bell size={19} aria-hidden="true" />
+                  </span>
+                  <span className="account-tile-copy">
+                    <strong>Số tin chưa đọc trên biểu tượng</strong>
+                    <small>
+                      Cần quyền thông báo. Số tin cập nhật khi PingPong đang mở.
+                    </small>
+                  </span>
+                  <span className="account-inline-status">
+                    {showBadge ? 'Tắt' : 'Bật'}
+                  </span>
+                </button>
+              )
+            ) : (
               <a
                 className="account-desktop-banner"
-                href={api.DESKTOP_DOWNLOAD_URL}
+                href="/download"
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 <span className="account-tile-icon tone-peach">
-                  <Monitor size={19} aria-hidden="true" />
+                  <Download size={19} aria-hidden="true" />
                 </span>
                 <span className="account-tile-copy">
-                  <strong>
-                    Tải PingPong cho Windows
-                    <span className="account-inline-status">
-                      Bản cài đặt .exe
-                    </span>
-                  </strong>
-                  <small>
-                    Chạy nền khay hệ thống, đồng bộ tin nhắn tức thì và gọi
-                    video ổn định như ứng dụng máy tính độc lập.
-                  </small>
+                  <strong>Tải ứng dụng</strong>
+                  <small>PingPong cho máy tính và điện thoại</small>
                 </span>
-                <span className="account-desktop-cta">
-                  <Download size={15} aria-hidden="true" />
-                  <span>Tải về</span>
-                </span>
+                <ChevronRight size={18} aria-hidden="true" />
               </a>
             )}
 

@@ -614,109 +614,38 @@
   }
 }
 
-.page .auth-downloads {
-  display: flex;
-  gap: 12px;
-}
-
-.page .auth-desktop-download {
+.page .auth-download-link {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 6px 13px 6px 7px;
+  justify-content: center;
+  min-height: 44px;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 1px solid #e8cbd9;
   border-radius: 14px;
-  border: 1px solid rgb(232 203 217 / 90%);
-  background: rgb(255 253 254 / 92%);
-  backdrop-filter: blur(14px);
-  color: #54113f;
-  text-decoration: none;
-  box-shadow: 0 8px 24px rgb(84 17 63 / 10%);
-  flex-shrink: 0;
-  transition:
-    background-color 150ms ease,
-    border-color 150ms ease,
-    box-shadow 150ms ease,
-    transform 150ms ease;
-}
-
-.page .auth-desktop-icon {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #fff0ec 0%, #fde2ea 100%);
-  color: #de5450;
-  flex-shrink: 0;
-}
-
-.page .auth-desktop-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  text-align: left;
-}
-
-.page .auth-desktop-copy strong {
-  color: #54113f;
-  font-size: 12.5px;
-  font-weight: 800;
-  line-height: 1.18;
+  background: #fffdfb;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgb(84 17 63 / 6%);
   white-space: nowrap;
 }
-
-.page .auth-desktop-copy small {
-  color: #916d83;
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.15;
-  white-space: nowrap;
-}
-
-.page .auth-desktop-arrow {
-  color: #de5450;
-  flex-shrink: 0;
-  transition: transform 150ms ease;
-}
-
-.page .auth-desktop-download:hover {
-  background: #ffffff;
+.page .auth-download-link:hover {
+  background: #ffefeb;
   border-color: #dfadc4;
-  box-shadow: 0 10px 24px rgb(84 17 63 / 11%);
-  transform: translateY(-1px);
 }
-
-.page .auth-desktop-download:hover .auth-desktop-arrow {
-  transform: translateY(1.5px);
-}
-
-@media (max-width: 900px) {
-  .page .auth-desktop-copy small {
-    display: none;
-  }
-}
-
-@media (max-width: 768px) {
-  .page .auth-desktop-download:not(.auth-android-download) {
-    display: none;
-  }
-  .page .auth-android-download {
-    min-height: 44px;
-    padding: 6px 10px;
-    gap: 5px;
-  }
-  .page .auth-android-download .auth-desktop-icon {
-    display: none;
-  }
-}
-
-@media (max-width: 360px) {
+@media (max-width: 400px) {
   .page .auth-topbar {
     left: 12px;
     right: 12px;
-    gap: 4px;
+    gap: 6px;
   }
-  .page .auth-android-download .auth-desktop-arrow {
-    display: none;
+  .page .auth-topbar .brand {
+    gap: 6px;
+    font-size: 20px;
+  }
+  .page .auth-download-link {
+    padding: 8px 10px;
+    font-size: 13px;
   }
 }

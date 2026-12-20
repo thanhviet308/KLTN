@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "name": "PingPong",
+  "short_name": "PingPong",
+  "description": "Nhắn tin, gọi video và chia sẻ tệp với PingPong.",
+  "lang": "vi",
+  "display": "standalone",
+  "background_color": "#faf7f0",
+  "theme_color": "#f86b5b",
+  "icons": [
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#faf7f0" />
+    <title>PingPong · Mất kết nối</title>
+    <style>
+      body {
+        margin: 0;
+        display: grid;
+        place-items: center;
+        min-height: 100dvh;
+        background: #faf7f0;
+        color: #51143c;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        text-align: center;
+      }
+      main {
+        max-width: 340px;
+        padding: 32px;
+      }
+      img {
+        border-radius: 22%;
+      }
+      h1 {
+        font-size: 24px;
+        margin: 20px 0 8px;
+      }
+      p {
+        color: #78596b;
+        margin: 0 0 24px;
+      }
+      button {
+        background: #51143c;
+        color: white;
+        font: inherit;
+        font-weight: 600;
+        border: 0;
+        padding: 12px 28px;
+        border-radius: 14px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/apple-touch-icon.png" width="88" height="88" alt="PingPong" />
+      <h1>Chưa có kết nối mạng</h1>
+      <p>Kiểm tra Wi-Fi hoặc dữ liệu di động để tiếp tục trò chuyện.</p>
+      <button type="button">Thử lại</button>
+    </main>
+    <script>
+      document.querySelector('button').onclick = () => location.reload();
+      window.addEventListener('online', () => location.reload(), {
+        once: true,
+      });
+    </script>
+  </body>
+</html>

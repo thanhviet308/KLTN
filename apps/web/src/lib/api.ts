@@ -237,9 +237,19 @@ async function request<T>(
 ): Promise<T> {
   const effectiveMethod = method ?? (body === undefined ? 'GET' : 'POST');
   const canRetryTransient = effectiveMethod === 'GET';
+  // Safari blocks cross-site refresh cookies. Vercel forwards these requests
+  // under the web origin, preserving the backend's HttpOnly cookie path.
+  const sameOriginAuth =
+    path.startsWith('/auth/') &&
+    typeof navigator !== 'undefined' &&
+    (/iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (/Macintosh/.test(navigator.userAgent) &&
+        (navigator.maxTouchPoints > 1 ||
+          navigator.vendor === 'Apple Computer, Inc.'))) &&
+    !isDesktopApp();
   const send = () =>
     scheduledRequest(path, () =>
-      fetch(`${API_ORIGIN}/api/v1${path}`, {
+      fetch(`${sameOriginAuth ? '' : API_ORIGIN}/api/v1${path}`, {
         method: effectiveMethod,
         credentials: 'include',
         headers: {

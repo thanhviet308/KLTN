@@ -50,9 +50,26 @@ Lỗi kết nối giữ nguyên biểu mẫu hoặc tài khoản để người 
 
 Build: `npm.cmd run build --workspace=@chat/web`.
 Domain BE được đặt chung tại `src/config.ts`: `https://pingpongapi.id.vn`.
-Bản production gọi trực tiếp domain này cho REST và Socket.IO; đặt `WEB_ORIGIN` đúng địa chỉ HTTPS của web và `NODE_ENV=production` trên API.
-Vì web `pingpong.id.vn` và API `pingpongapi.id.vn` là hai site khác nhau, refresh cookie production dùng `SameSite=None; Secure`. Backend vẫn chỉ chấp nhận `WEB_ORIGIN` chính xác, yêu cầu `X-Auth-Client: web` và CORS credentials với origin cụ thể. Phương án vận hành bền vững hơn là dùng API dưới site của web (ví dụ `api.pingpong.id.vn`) hoặc reverse proxy `/api` và `/socket.io` cùng origin; khi đó có thể chuyển cookie về `SameSite=Strict`.
-Reverse proxy `/socket.io` cần hỗ trợ WebSocket upgrade. Backend realtime hiện chạy một instance theo doc 14.
+Bản production gọi trực tiếp API cho Socket.IO và REST, ngoại trừ luồng xác thực trên Safari và iOS.
+Các thiết bị này gọi `/api/v1/auth/*` cùng origin với web để tránh việc Safari chặn cookie bên thứ ba.
+Hai tệp `vercel.json` ở thư mục gốc và `apps/web` chuyển tiếp đường dẫn này đến API trước quy tắc trả `index.html`.
+Nếu đổi nền tảng triển khai, cần giữ đường dẫn, header `Origin`, `X-Auth-Client`, `Cookie`, `Set-Cookie` và `Cache-Control: no-store`.
+Đặt `WEB_ORIGIN` đúng địa chỉ HTTPS của web và `NODE_ENV=production` trên API.
+Cookie production giữ `HttpOnly`, `SameSite=None`, `Secure` và đường dẫn `/api/v1/auth`.
+
+## Cài PingPong bằng Safari trên iPhone và iPad
+
+1. Mở [trang tải PingPong](https://www.pingpong.id.vn/download#ios) trong Safari. Trên máy tính, có thể quét mã QR ở mục **iPhone và iPad**.
+2. Chọn **Chia sẻ** → **Thêm vào Màn hình chính**. Bật **Mở dưới dạng ứng dụng web** nếu có rồi nhấn **Thêm**.
+3. Chạm biểu tượng PingPong để vào màn hình đăng nhập hoặc trò chuyện. Có thể cần đăng nhập lần đầu trong ứng dụng.
+4. Trên thiết bị hỗ trợ, vào **Tài khoản của tôi** để bật số tin chưa đọc trên biểu tượng. Quyền thông báo chỉ được hỏi khi người dùng chọn bật. Huy hiệu cập nhật khi ứng dụng đang hoạt động. Chưa có Web Push khi đóng ứng dụng.
+
+Bản web dùng chung tên miền và quy trình triển khai hiện tại. Sau khi triển khai, tải lại trang để nhận bản mới.
+Service worker chỉ đăng ký trên bản production. Sau lần tải thành công, khi mất mạng lúc mở `/` hoặc `/download`, ứng dụng hiển thị trang thử lại.
+Service worker chỉ lưu `offline.html` và biểu tượng. Khi thay đổi hai tệp này, tăng phiên bản cache trong `public/sw.js`.
+
+Sau khi triển khai, kiểm tra trên iPhone thật bằng cách mở từ Màn hình chính, đăng nhập, đóng và mở lại ứng dụng, sau đó đăng xuất và mở lại để kiểm tra phiên đã bị xóa.
+Vite preview không chạy các quy tắc chuyển tiếp của Vercel.
 
 Kiểm tra thực tế với API/DB đang chạy: đăng ký email mới, email trùng, mật khẩu dưới 6 ký tự,
 đăng nhập đúng/sai, tải lại trang, hết phiên, mất kết nối, đăng xuất rồi tải lại,

@@ -9,6 +9,7 @@ const loadAuth = () =>
   import('./features/auth/AuthPage').then((m) => ({ default: m.AuthPage }));
 const Home = lazy(loadHome);
 const AuthPage = lazy(loadAuth);
+const DownloadPage = lazy(() => import('./features/download/DownloadPage'));
 const Admin = lazy(() =>
   import('./features/admin/Admin').then((m) => ({ default: m.Admin })),
 );
@@ -64,6 +65,17 @@ function WorkspaceBootScreen() {
 }
 
 export function App() {
+  if (/^\/download\/?$/.test(location.pathname)) {
+    return (
+      <Suspense fallback={<div role="status">Đang mở trang tải ứng dụng…</div>}>
+        <DownloadPage />
+      </Suspense>
+    );
+  }
+  return <SessionApp />;
+}
+
+function SessionApp() {
   const [user, setUser] = useState<api.User>();
   const [booting, setBooting] = useState(true);
   const [expectingSession, setExpectingSession] = useState(() =>

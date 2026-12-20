@@ -52,7 +52,7 @@ test('an old 401 retries with an already renewed token without rotating again', 
   }
 });
 
-async function client(key) {
+async function client(key, backend = '') {
   const source = (
     await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8')
   )
@@ -62,12 +62,12 @@ async function client(key) {
     )
     .replace(
       "import { BACKEND_ORIGIN } from './config';",
-      "const BACKEND_ORIGIN = '';",
+      `const BACKEND_ORIGIN = ${JSON.stringify(backend)};`,
     )
     // The fetch mock resolves explicitly; retaining production timeout signals
     // would keep the Node test worker alive after every successful request.
     .replace(/signal: AbortSignal\.timeout\([^)]+\),/g, 'signal: undefined,')
-    .replace('import.meta.env.DEV', 'true');
+    .replace('import.meta.env.DEV', String(!backend));
   const compiled = ts.transpileModule(source, {
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,
@@ -78,6 +78,37 @@ async function client(key) {
     `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}#${key}`
   );
 }
+
+test('iPhone uses the web origin for session cookies and the API origin for messages', async (t) => {
+  const origin = 'https://api.example.org';
+  const requests = [];
+  t.mock.getter(
+    navigator,
+    'userAgent',
+    () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)',
+  );
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests.push(url);
+    assert.equal(options.credentials, 'include');
+    assert.equal(options.headers['X-Auth-Client'], 'web');
+    return Response.json({
+      accessToken: 'test',
+      expiresIn: 900,
+      user: { id: 'u' },
+    });
+  });
+  const api = await client('iphone-web', origin);
+  await api.login('test@example.com', 'unused');
+  await api.refresh();
+  await api.authenticated('/conversations');
+  await api.logout();
+  assert.deepEqual(requests, [
+    '/api/v1/auth/login',
+    '/api/v1/auth/refresh',
+    origin + '/api/v1/conversations',
+    '/api/v1/auth/logout',
+  ]);
+});
 
 test('chat files share one download, survive reopen, and clear on account switch', async () => {
   const originalFetch = globalThis.fetch;

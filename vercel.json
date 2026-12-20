@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/v1/auth/:path*",
+      "destination": "https://pingpongapi.id.vn/api/v1/auth/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

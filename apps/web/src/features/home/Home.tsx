@@ -5,7 +5,6 @@ import {
   type ProfileSection,
 } from './ProfileSettingsPanel';
 import { useTransientNotice } from '../../hooks/useTransientNotice';
-import { useAndroidDownload } from '../../hooks/useAndroidDownload';
 import '../../styles/workspace.css';
 import '../../styles/workspace-sand.css';
 import '../ai/ai.css';
@@ -22,6 +21,7 @@ import {
   UserCog,
 } from 'lucide-react';
 import * as api from '../../lib/api';
+import { badgeEnabled, isStandalone, syncBadge } from '../../lib/pwa';
 import { acquireChatSocket } from '../../lib/realtime';
 import { Conversations } from '../conversations/Conversations';
 import { AiChatbox } from '../ai/AiChatbox';
@@ -109,10 +109,11 @@ export function Home({
   const [unreadCount, setUnreadCount] = useState(0);
   const [incomingCount, setIncomingCount] = useState(0);
   const runningInDesktop = api.isDesktopApp();
-  const android = useAndroidDownload();
+  const [showBadge, setShowBadge] = useState(() => badgeEnabled(user.id));
   useEffect(() => {
     api.getDesktopBridge()?.setUnreadCount?.(unreadCount);
-  }, [unreadCount]);
+    void syncBadge(showBadge ? unreadCount : 0);
+  }, [unreadCount, showBadge]);
   const presence = usePresence(user.id);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileSection, setProfileSection] = useState<ProfileSection>(null);
@@ -656,31 +657,17 @@ export function Home({
                 <UserCog size={18} strokeWidth={1.8} aria-hidden="true" />
                 Tài khoản của tôi
               </button>
-              {android.url && (
+              {!runningInDesktop && !isStandalone() && (
                 <a
-                  className="account-menu-link account-desktop-item"
+                  className="account-menu-link"
                   role="menuitem"
-                  href={android.url}
-                  rel="noreferrer"
-                  onClick={() => setAccountOpen(false)}
-                >
-                  <Download size={18} strokeWidth={1.8} aria-hidden="true" />
-                  <span>Tải cho Android</span>
-                  <span className="account-menu-pill is-warm">.apk</span>
-                </a>
-              )}
-              {!runningInDesktop && !android.preferAndroid && (
-                <a
-                  className="account-menu-link account-desktop-item"
-                  role="menuitem"
-                  href={api.DESKTOP_DOWNLOAD_URL}
+                  href="/download"
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => setAccountOpen(false)}
                 >
                   <Download size={18} strokeWidth={1.8} aria-hidden="true" />
-                  <span>Tải cho Windows</span>
-                  <span className="account-menu-pill is-warm">.exe</span>
+                  <span>Tải ứng dụng</span>
                 </a>
               )}
               <button
@@ -807,6 +794,8 @@ export function Home({
               isProBusiness={isProBusiness}
               autoReplyEnabled={autoReplyEnabled}
               runningInDesktop={runningInDesktop}
+              showBadge={showBadge}
+              onShowBadge={setShowBadge}
               businessSignal={businessSignal}
               section={profileSection}
               onSelectSection={selectProfileSection}
