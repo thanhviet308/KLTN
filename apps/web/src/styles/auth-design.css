@@ -614,6 +614,11 @@
   }
 }
 
+.page .auth-downloads {
+  display: flex;
+  gap: 12px;
+}
+
 .page .auth-desktop-download {
   display: inline-flex;
   align-items: center;
@@ -692,7 +697,26 @@
 }
 
 @media (max-width: 768px) {
-  .page .auth-desktop-download {
+  .page .auth-desktop-download:not(.auth-android-download) {
+    display: none;
+  }
+  .page .auth-android-download {
+    min-height: 44px;
+    padding: 6px 10px;
+    gap: 5px;
+  }
+  .page .auth-android-download .auth-desktop-icon {
+    display: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .page .auth-topbar {
+    left: 12px;
+    right: 12px;
+    gap: 4px;
+  }
+  .page .auth-android-download .auth-desktop-arrow {
     display: none;
   }
 }

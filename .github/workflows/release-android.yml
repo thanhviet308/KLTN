@@ -1,0 +1,106 @@
+name: Release PingPong Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/android/**'
+      - 'packages/contracts/**'
+      - 'package-lock.json'
+      - '.github/workflows/release-android.yml'
+  workflow_dispatch:
+    inputs:
+      required_update:
+        description: 'Bắt buộc các bản cũ cập nhật lên ít nhất bản này'
+        required: true
+        type: boolean
+        default: false
+      notes:
+        description: 'Nội dung cập nhật hiển thị trong ứng dụng'
+        type: string
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  android:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Prepare Android SDK and workspace
+        run: |
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          npm ci --prefer-offline --no-audit --no-fund
+      - name: Check Android
+        run: |
+          npm run typecheck --workspace=@chat/android
+          npm test --workspace=@chat/android -- --runInBand
+      - name: Build universal APK
+        working-directory: apps/android/android
+        run: |
+          code=$((GITHUB_RUN_NUMBER + 1))
+          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
+          bash gradlew --no-daemon :app:assembleRelease -PpingPongVersionCode="$code"
+      - name: Sign and verify APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_BASE64" || -z "$STORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            echo "::error::Missing signing secrets. See apps/android/README.md."
+            exit 1
+          fi
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          apk="PingPong-$VERSION_CODE.apk"
+          "$signer" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "$apk" apps/android/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$signer" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/verification.txt"
+          # Build Tools 37 labels signers by scheme (e.g. "V3.0 Signer:").
+          fingerprint=$(awk '/ certificate SHA-256 digest: / { print $NF }' "$RUNNER_TEMP/verification.txt" | sort -u)
+          [[ "$fingerprint" =~ ^[a-f0-9]{64}$ ]]
+          echo "CERT_SHA256=$fingerprint" >> "$GITHUB_ENV"
+      - name: Publish signed APK before advertising the update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUIRED_UPDATE: ${{ inputs.required_update }}
+          UPDATE_NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          tag=android-latest
+          apk="PingPong-$VERSION_CODE.apk"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release download "$tag" --pattern android.json --output previous.json
+            node apps/android/scripts/release-manifest.mjs previous.json
+            gh release upload "$tag" "$apk" --clobber
+            gh release upload "$tag" android.json --clobber
+          else
+            node apps/android/scripts/release-manifest.mjs
+            gh release create "$tag" "$apk" android.json --target "$GITHUB_SHA" \
+              --title "PingPong cho Android" --latest=false \
+              --notes "Chọn tệp PingPong có số phiên bản lớn nhất để cài đặt trên Android."
+          fi

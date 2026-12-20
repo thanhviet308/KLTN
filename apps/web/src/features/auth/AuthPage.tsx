@@ -1,4 +1,5 @@
 import { useTransientNotice } from '../../hooks/useTransientNotice';
+import { useAndroidDownload } from '../../hooks/useAndroidDownload';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
@@ -10,6 +11,7 @@ import {
   Mail,
   MessagesSquare,
   Monitor,
+  Smartphone,
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import * as api from '../../lib/api';
@@ -38,6 +40,7 @@ export function AuthPage({
   onAuthenticated,
 }: AuthPageProps) {
   const reducedMotion = useReducedMotion();
+  const android = useAndroidDownload();
   const [avatarPreview, setAvatarPreview] = useState('nova');
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [forgotPassword, setForgotPassword] = useState(false);
@@ -265,28 +268,51 @@ export function AuthPage({
             Ping<span className="brand-coral">Pong</span>
           </span>
         </a>
-        {!api.isDesktopApp() && (
-          <a
-            className="auth-desktop-download"
-            href={api.DESKTOP_DOWNLOAD_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Tải bộ cài đặt PingPong Desktop cho Windows (.exe)"
-          >
-            <span className="auth-desktop-icon" aria-hidden="true">
-              <Monitor size={15} />
-            </span>
-            <span className="auth-desktop-copy">
-              <strong>Tải cho Windows</strong>
-              <small>Ứng dụng PC · .exe</small>
-            </span>
-            <Download
-              size={14}
-              className="auth-desktop-arrow"
-              aria-hidden="true"
-            />
-          </a>
-        )}
+        <div className="auth-downloads">
+          {android.url && (
+            <a
+              className="auth-desktop-download auth-android-download"
+              href={android.url}
+              title="Tải PingPong cho Android (.apk)"
+              rel="noreferrer"
+            >
+              <span className="auth-desktop-icon" aria-hidden="true">
+                <Smartphone size={16} />
+              </span>
+              <span className="auth-desktop-copy">
+                <strong>Tải cho Android</strong>
+                <small>Điện thoại · .apk</small>
+              </span>
+              <Download
+                size={14}
+                className="auth-desktop-arrow"
+                aria-hidden="true"
+              />
+            </a>
+          )}
+          {!api.isDesktopApp() && !android.preferAndroid && (
+            <a
+              className="auth-desktop-download"
+              href={api.DESKTOP_DOWNLOAD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Tải bộ cài đặt PingPong Desktop cho Windows (.exe)"
+            >
+              <span className="auth-desktop-icon" aria-hidden="true">
+                <Monitor size={15} />
+              </span>
+              <span className="auth-desktop-copy">
+                <strong>Tải cho Windows</strong>
+                <small>Ứng dụng PC · .exe</small>
+              </span>
+              <Download
+                size={14}
+                className="auth-desktop-arrow"
+                aria-hidden="true"
+              />
+            </a>
+          )}
+        </div>
       </header>
       <aside className="story">
         <div className="story-content">

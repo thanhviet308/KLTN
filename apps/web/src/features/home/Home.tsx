@@ -5,6 +5,7 @@ import {
   type ProfileSection,
 } from './ProfileSettingsPanel';
 import { useTransientNotice } from '../../hooks/useTransientNotice';
+import { useAndroidDownload } from '../../hooks/useAndroidDownload';
 import '../../styles/workspace.css';
 import '../../styles/workspace-sand.css';
 import '../ai/ai.css';
@@ -108,6 +109,7 @@ export function Home({
   const [unreadCount, setUnreadCount] = useState(0);
   const [incomingCount, setIncomingCount] = useState(0);
   const runningInDesktop = api.isDesktopApp();
+  const android = useAndroidDownload();
   useEffect(() => {
     api.getDesktopBridge()?.setUnreadCount?.(unreadCount);
   }, [unreadCount]);
@@ -654,7 +656,20 @@ export function Home({
                 <UserCog size={18} strokeWidth={1.8} aria-hidden="true" />
                 Tài khoản của tôi
               </button>
-              {!runningInDesktop && (
+              {android.url && (
+                <a
+                  className="account-menu-link account-desktop-item"
+                  role="menuitem"
+                  href={android.url}
+                  rel="noreferrer"
+                  onClick={() => setAccountOpen(false)}
+                >
+                  <Download size={18} strokeWidth={1.8} aria-hidden="true" />
+                  <span>Tải cho Android</span>
+                  <span className="account-menu-pill is-warm">.apk</span>
+                </a>
+              )}
+              {!runningInDesktop && !android.preferAndroid && (
                 <a
                   className="account-menu-link account-desktop-item"
                   role="menuitem"

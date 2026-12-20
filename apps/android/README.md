@@ -66,5 +66,63 @@ npm.cmd run lint --workspace=@chat/android
 npm.cmd test --workspace=@chat/android -- --runInBand
 ```
 
-Release hiện vẫn dùng debug keystore do template mặc định. Không phát hành APK
-production trước khi cấu hình signing key riêng ngoài repository.
+## Phát hành APK và cập nhật
+
+### Thiết lập lần đầu
+
+1. Dùng khóa phát hành hiện có nếu đã từng phân phối APK chính thức. Nếu đây là
+   lần phát hành đầu tiên, có thể tạo khóa mới bằng PowerShell. Lệnh sẽ hỏi mật
+   khẩu trong terminal. Giữ bản sao lưu khóa và mật khẩu ở nơi riêng, an toàn.
+
+   ```powershell
+   $store = Join-Path $HOME 'pingpong-release.p12'
+   & "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -keystore $store -storetype PKCS12 -alias pingpong -keyalg RSA -keysize 3072 -validity 10000
+   ```
+
+2. Trong GitHub, mở **Settings → Secrets and variables → Actions** của repository.
+   Tạo bốn repository secrets. Không đưa giá trị vào Git, tệp cấu hình hoặc log.
+
+   | Secret                      | Giá trị                                                |
+   | --------------------------- | ------------------------------------------------------ |
+   | `ANDROID_KEYSTORE_BASE64`   | Nội dung nhị phân của kho khóa đã mã hóa Base64        |
+   | `ANDROID_KEYSTORE_PASSWORD` | Mật khẩu kho khóa                                      |
+   | `ANDROID_KEY_ALIAS`         | Tên khóa, ví dụ `pingpong`                             |
+   | `ANDROID_KEY_PASSWORD`      | Mật khẩu khóa, giống mật khẩu kho với lệnh PKCS12 trên |
+
+   Nếu đã đăng nhập GitHub CLI, có thể đưa trực tiếp kho khóa vào secret bằng
+   PowerShell mà không in nội dung ra màn hình.
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes($store)) | gh secret set ANDROID_KEYSTORE_BASE64 --repo thanhviet308/KLTN
+   ```
+
+3. Chạy **Actions → Release PingPong Android → Run workflow** từ `main`.
+   Bản phát hành cần truy cập công khai được từ thiết bị. Web sẽ hiển thị liên kết
+   khi GitHub trả về APK đã tải lên tại tag `android-latest`. Nếu GitHub không
+   phản hồi hoặc giới hạn truy vấn, nút tải tạm ẩn. Tải lại trang để kiểm tra lại.
+
+Máy đã cài bản thử ký bằng debug keystore phải gỡ bản đó trước khi cài bản
+chính thức có chữ ký khác. Việc gỡ sẽ xóa dữ liệu ứng dụng trên máy.
+Người đang dùng APK cũ chưa tích hợp tính năng cập nhật cần cài bản mới thủ công
+lần đầu. Các bản tiếp theo dùng cùng mã ứng dụng và cùng khóa để cài đè.
+
+### Các lần phát hành sau
+
+- Thay đổi Android, hợp đồng dùng chung, lockfile hoặc workflow trên `main`
+  sẽ tạo bản cập nhật tùy chọn. Mỗi lần chạy có số phiên bản mới. Gradle tạo
+  APK chưa ký, sau đó GitHub Actions ký và kiểm tra trước khi đăng.
+- Để yêu cầu mọi bản cũ cập nhật, chạy workflow thủ công, chọn
+  `required_update` và nhập `notes` (tối đa 1.500 ký tự). Bản tùy chọn kế
+  tiếp giữ nguyên ngưỡng bắt buộc. Không xóa tag hoặc tệp `android.json`
+  vì chúng lưu ngưỡng này, số phiên bản và dấu vân tay chứng thư.
+- App release kiểm tra khi mở và khi quay lại sau ít nhất một giờ. Khi không
+  kết nối được, app chỉ chặn nếu đã lưu yêu cầu bắt buộc từ lần trước.
+  Bản debug bỏ qua bước kiểm tra. Đây là kiểm soát tại giao diện ứng dụng.
+- Khi người dùng nhấn **Cập nhật ngay**, app kiểm tra SHA-256, mã ứng dụng,
+  số phiên bản và chữ ký APK. Nếu Android mở cài đặt quyền, cho phép PingPong
+  cài ứng dụng từ nguồn này, quay lại, nhấn **Cài đặt** và xác nhận trên Android.
+
+Kiểm thử trên thiết bị bằng hai bản ký cùng khóa. Cài bản đầu, đăng nhập,
+phát hành bản sau, thử **Để sau**, mở lại app rồi cập nhật. Kiểm tra phiên
+đăng nhập, phiên bản mới và việc thông báo biến mất. Lặp lại với bản bắt buộc
+để kiểm tra nút Quay lại và trường hợp mất mạng.

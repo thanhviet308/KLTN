@@ -53,7 +53,7 @@ export const DESKTOP_DOWNLOAD_URL =
   (
     import.meta as { env?: Record<string, string | undefined> }
   ).env?.VITE_DESKTOP_DOWNLOAD_URL?.trim() ||
-  'https://github.com/thanhviet308/KLTN/releases/latest/download/PingPong-Setup.exe';
+  'https://github.com/thanhviet308/KLTN/releases/download/desktop-latest/PingPong-Setup.exe';
 
 export function getDesktopBridge(): PingPongDesktopBridge | undefined {
   if (typeof window === 'undefined') return undefined;

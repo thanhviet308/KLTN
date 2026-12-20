@@ -3,6 +3,9 @@
 **/*.pem
 **/*.key
 **/*.pfx
+**/*.p12
+**/*.jks
+**/*.keystore
 **/credentials.json
 **/auth.json
 **/secrets/**

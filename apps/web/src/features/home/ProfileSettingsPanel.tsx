@@ -15,6 +15,7 @@ import {
   Mail,
   Monitor,
   MonitorSmartphone,
+  Smartphone,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import type { BusinessCheckoutSignal } from '@chat/contracts';
 import * as api from '../../lib/api';
+import { useAndroidDownload } from '../../hooks/useAndroidDownload';
 import { Avatar } from '../../components/Avatar';
 import {
   MAX_AVATAR_SOURCE_BYTES,
@@ -78,6 +80,7 @@ export function ProfileSettingsPanel({
   ) => Promise<boolean | undefined>;
 }) {
   const [name, setName] = useState(user.displayName);
+  const android = useAndroidDownload();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -344,6 +347,32 @@ export function ProfileSettingsPanel({
               </button>
             </div>
 
+            {android.url && (
+              <a
+                className="account-desktop-banner"
+                href={android.url}
+                rel="noreferrer"
+              >
+                <span className="account-tile-icon tone-sage">
+                  <Smartphone size={19} aria-hidden="true" />
+                </span>
+                <span className="account-tile-copy">
+                  <strong>
+                    Tải PingPong cho Android
+                    <span className="account-inline-status">
+                      Bản cài đặt .apk
+                    </span>
+                  </strong>
+                  <small>
+                    Mở tệp APK sau khi tải để cài đặt trên điện thoại.
+                  </small>
+                </span>
+                <span className="account-desktop-cta">
+                  <Download size={15} aria-hidden="true" />
+                  <span>Tải về</span>
+                </span>
+              </a>
+            )}
             {runningInDesktop ? (
               <div className="account-desktop-banner is-active" role="status">
                 <span className="account-tile-icon tone-sage">
@@ -362,7 +391,7 @@ export function ProfileSettingsPanel({
                   </small>
                 </span>
               </div>
-            ) : (
+            ) : android.preferAndroid ? null : (
               <a
                 className="account-desktop-banner"
                 href={api.DESKTOP_DOWNLOAD_URL}

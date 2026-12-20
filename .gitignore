@@ -20,6 +20,8 @@ __pycache__/
 local.properties
 *.jks
 *.keystore
+*.p12
+*.pfx
 !debug.keystore
 credentials*.json
 service-account*.json

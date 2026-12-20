@@ -16,11 +16,13 @@ import { Home } from './src/features/home/HomeScreen';
 import { usePresence } from './src/presence';
 import { styles } from './src/styles';
 import { CallProvider } from './src/features/calls/CallProvider';
+import { UpdatePrompt } from './src/features/updates/UpdatePrompt';
 
 function App() {
   return (
     <SafeAreaProvider>
       <Root />
+      <UpdatePrompt />
     </SafeAreaProvider>
   );
 }

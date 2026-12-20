@@ -85,8 +85,9 @@ android {
         applicationId "com.pingpong.android"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        def buildNumber = providers.gradleProperty("pingPongVersionCode").getOrElse("1").toInteger()
+        versionCode buildNumber
+        versionName "1.0.${buildNumber - 1}"
     }
     signingConfigs {
         debug {
@@ -102,9 +103,7 @@ android {
             manifestPlaceholders = [usesCleartextTraffic: "true"]
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // CI signs the unsigned APK with apksigner after Gradle finishes.
             manifestPlaceholders = [usesCleartextTraffic: "false"]
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
