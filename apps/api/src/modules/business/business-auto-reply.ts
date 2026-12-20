@@ -239,20 +239,16 @@ export function toAutoReplyView(
   };
 }
 
-export async function saveAutoReplyConfig(
-  db: DataSource,
-  userId: string,
+export function parseAutoReplySchedule(
   payload: Record<string, unknown>,
-): Promise<AutoReplyView> {
-  const enabled = Boolean(payload.enabled);
-  const mode = payload.mode;
-  if (mode !== 'always' && mode !== 'outside_hours') {
-    throw new BadRequestException('Invalid auto-reply mode');
-  }
+  mode: AutoReplyMode,
+) {
   const startMinute = parseTimeMinutes(payload.startTime);
   const endMinute = parseTimeMinutes(payload.endTime);
   if (startMinute === null || endMinute === null) {
-    throw new BadRequestException('Invalid working hours');
+    throw new BadRequestException(
+      'Vui lòng nhập giờ mở cửa và đóng cửa hợp lệ.',
+    );
   }
   if (mode === 'outside_hours' && startMinute === endMinute) {
     throw new BadRequestException(
@@ -266,6 +262,23 @@ export async function saveAutoReplyConfig(
     payload.timezoneOffset <= 840
       ? payload.timezoneOffset
       : 420;
+  return { startMinute, endMinute, timezoneOffset };
+}
+
+export async function saveAutoReplyConfig(
+  db: DataSource,
+  userId: string,
+  payload: Record<string, unknown>,
+): Promise<AutoReplyView> {
+  const enabled = Boolean(payload.enabled);
+  const mode = payload.mode;
+  if (mode !== 'always' && mode !== 'outside_hours') {
+    throw new BadRequestException('Invalid auto-reply mode');
+  }
+  const { startMinute, endMinute, timezoneOffset } = parseAutoReplySchedule(
+    payload,
+    mode,
+  );
   const cooldownHours =
     typeof payload.cooldownHours === 'number' &&
     Number.isInteger(payload.cooldownHours) &&
@@ -428,6 +441,17 @@ export function buildKnowledgeFallbackReply(input: {
 }): { reply: string; matchedKnowledge: boolean } {
   const kb = input.knowledgeBase.trim();
   const questionFolded = foldVietnamese(input.customerMessage);
+  if (
+    input.workingHoursLabel &&
+    /\b(?:mo cua|dong cua|gio (?:hoat dong|lam viec|mo shop|dong shop)|(?:shop|cua hang) (?:mo|dong) (?:luc|may gio))\b/.test(
+      questionFolded,
+    )
+  ) {
+    return {
+      reply: `Dạ, theo lịch hiện tại, cửa hàng mở cửa từ ${input.workingHoursLabel}.`,
+      matchedKnowledge: true,
+    };
+  }
   const stopWords = new Set([
     'cho',
     'hoi',
@@ -521,6 +545,16 @@ function isGreetingOnly(message: string): boolean {
   );
 }
 
+// Only strip the hours clause from old templates. A line may also contain
+// an address, delivery times or another policy after the schedule.
+function omitLegacyHours(line: string): string {
+  const label =
+    /^\s*[-•*]?\s*(?:khung )?gio (?:mo cua|hoat dong|lam viec)\s*:\s*\d/;
+  if (!label.test(foldVietnamese(line))) return line;
+  const separator = line.search(/[,|]|\.\s/);
+  return separator < 0 ? '' : line.slice(separator + 1).trimStart();
+}
+
 export async function composeBusinessReceptionistReply(input: {
   config: Pick<
     AutoReplyConfig,
@@ -528,9 +562,9 @@ export async function composeBusinessReceptionistReply(input: {
     | 'businessName'
     | 'knowledgeBase'
     | 'body'
-    | 'mode'
     | 'startMinute'
     | 'endMinute'
+    | 'timezoneOffset'
   >;
   customerName: string;
   incomingText: string;
@@ -546,10 +580,19 @@ export async function composeBusinessReceptionistReply(input: {
     return { body: input.config.body, aiGenerated: false };
   }
 
+  // Reply availability and store opening hours are independent.
+  const { startMinute, endMinute, timezoneOffset } = input.config;
   const workingHoursLabel =
-    input.config.mode === 'outside_hours'
-      ? `${formatTimeMinutes(input.config.startMinute)} – ${formatTimeMinutes(input.config.endMinute)}`
-      : 'Phản hồi tự động 24/7';
+    startMinute === endMinute
+      ? ''
+      : `${formatTimeMinutes(startMinute)} đến ${formatTimeMinutes(endMinute)}${startMinute > endMinute ? ' hôm sau' : ''}`;
+  const knowledgeBase = workingHoursLabel
+    ? input.config.knowledgeBase
+        .split(/\r?\n|;/)
+        .map(omitLegacyHours)
+        .join('\n')
+        .trim()
+    : input.config.knowledgeBase;
 
   // A standalone greeting starts fresh, even after an earlier product discussion.
   const greeting = isGreetingOnly(cleanIncoming);
@@ -562,9 +605,12 @@ export async function composeBusinessReceptionistReply(input: {
     try {
       const generated = await input.aiProvider.generateBusinessAutoReply({
         businessName: input.config.businessName,
-        knowledgeBase: input.config.knowledgeBase,
+        knowledgeBase,
         fallbackBody: input.config.body,
         workingHoursLabel,
+        openNow: workingHoursLabel
+          ? !isOutsideWorkingHours(startMinute, endMinute, timezoneOffset)
+          : null,
         customerName:
           greeting || !input.customerName ? 'Khách hàng' : input.customerName,
         recentMessages: useHistory
@@ -581,7 +627,7 @@ export async function composeBusinessReceptionistReply(input: {
 
   const localMatch = buildKnowledgeFallbackReply({
     businessName: input.config.businessName,
-    knowledgeBase: input.config.knowledgeBase,
+    knowledgeBase,
     fallbackBody: input.config.body,
     workingHoursLabel,
     customerMessage: cleanIncoming,

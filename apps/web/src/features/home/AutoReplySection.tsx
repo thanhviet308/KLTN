@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Clock, Power, Send, Sparkles, X } from 'lucide-react';
+import {
+  Check,
+  Clock,
+  Maximize2,
+  Power,
+  Send,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import * as api from '../../lib/api';
 import { formatReceptionistReply } from '../../lib/chat-model';
 import './business-panel.css';
@@ -22,7 +30,6 @@ interface AutoReplyView {
 }
 
 const SAMPLE_KNOWLEDGE = `- Dịch vụ & Bảng giá: Gói Cơ bản 199.000đ, Gói Cao cấp 399.000đ (giảm 10% cho nhóm từ 3 người).
-- Giờ mở cửa: 08:00 - 21:00 tất cả các ngày trong tuần (kể cả Chủ nhật).
 - Địa chỉ: 120 Nguyễn Văn Cừ, Quận 5, TP.HCM.
 - Giao hàng: Miễn phí giao nội thành cho đơn từ 300.000đ, nhận hàng trong 2 giờ.
 - Bảo hành & Đổi trả: Hỗ trợ đổi trả miễn phí trong 7 ngày nếu có lỗi kỹ thuật.`;
@@ -39,6 +46,132 @@ function checkOutsideNow(startTime: string, endTime: string, now: Date) {
   if (start === null || end === null || start === end) return null;
   const cur = now.getHours() * 60 + now.getMinutes();
   return start < end ? cur < start || cur >= end : cur >= end && cur < start;
+}
+
+function KnowledgeBaseEditor({
+  value,
+  onChange,
+  disabled,
+  onSample,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+  onSample: () => void;
+}) {
+  const editor = useRef<HTMLDialogElement>(null);
+  const compact = useRef<HTMLTextAreaElement>(null);
+  const expanded = useRef<HTMLTextAreaElement>(null);
+  const field = {
+    'aria-label': 'Kiến thức cửa hàng',
+    value,
+    maxLength: 3000,
+    disabled,
+    placeholder:
+      'Nhập dịch vụ, bảng giá, địa chỉ, chính sách giao hàng/đổi trả…',
+    onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) =>
+      onChange(e.target.value),
+  };
+
+  function expand() {
+    const source = compact.current;
+    const target = expanded.current;
+    if (!source || !target) return;
+    editor.current?.showModal();
+    target.focus();
+    target.setSelectionRange(source.selectionStart, source.selectionEnd);
+  }
+
+  function collapse() {
+    const source = expanded.current;
+    if (source) {
+      compact.current?.setSelectionRange(
+        source.selectionStart,
+        source.selectionEnd,
+      );
+    }
+    editor.current?.close();
+  }
+
+  return (
+    <div className="business-autoreply-field">
+      <div className="business-kb-label-row">
+        <span className="business-autoreply-label">
+          Kiến thức cửa hàng ({value.length}/{field.maxLength})
+        </span>
+        <div className="business-kb-actions">
+          <button
+            type="button"
+            className="business-kb-sample-btn"
+            disabled={disabled}
+            onClick={onSample}
+          >
+            Điền mẫu
+          </button>
+          <button
+            type="button"
+            className="business-kb-sample-btn"
+            disabled={disabled}
+            aria-haspopup="dialog"
+            onClick={expand}
+          >
+            <Maximize2 size={13} aria-hidden="true" /> Mở rộng
+          </button>
+        </div>
+      </div>
+      <textarea
+        {...field}
+        ref={compact}
+        rows={5}
+        className="business-kb-input"
+      />
+      <small className="business-kb-hint">
+        Lễ tân AI lấy giờ mở cửa từ lịch bạn đặt phía trên. Bạn không cần nhập
+        lại giờ ở đây.
+      </small>
+      <dialog
+        ref={editor}
+        className="autoreply-dialog business-kb-editor"
+        aria-label="Soạn kiến thức cửa hàng"
+        onCancel={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          collapse();
+        }}
+        onClose={(e) => e.stopPropagation()}
+      >
+        <div className="autoreply-dialog-head">
+          <div className="autoreply-dialog-title">
+            <h2>Kiến thức cửa hàng</h2>
+          </div>
+          <button
+            type="button"
+            className="autoreply-close-btn"
+            aria-label="Thu gọn"
+            onClick={collapse}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <textarea {...field} ref={expanded} />
+        <div className="autoreply-dialog-footer">
+          <div className="business-kb-hint">
+            <strong>
+              {value.length}/{field.maxLength} ký tự
+            </strong>
+            <div>Quay lại phần cài đặt để lưu thay đổi.</div>
+          </div>
+          <button
+            type="button"
+            className="autoreply-save-btn"
+            onClick={collapse}
+          >
+            Xong
+          </button>
+        </div>
+      </dialog>
+    </div>
+  );
 }
 
 export function AutoReplyDialog({
@@ -70,7 +203,15 @@ export function AutoReplyDialog({
     'Shop ơi cho mình hỏi bảng giá và chính sách giao hàng với ạ?',
   );
   const [testingAi, setTestingAi] = useState(false);
-  const [previewReply, setPreviewReply] = useState('');
+  const [preview, setPreview] = useState<{
+    startTime: string;
+    endTime: string;
+    reply: string;
+  } | null>(null);
+  const previewReply =
+    preview?.startTime === startTime && preview.endTime === endTime
+      ? preview.reply
+      : '';
   const [savedNotice, setSavedNotice] = useState('');
   const [error, setError] = useState('');
 
@@ -197,7 +338,7 @@ export function AutoReplyDialog({
     if (!testQuestion.trim() || testingAi) return;
     if (knowledgeBase.trim().length < 10) {
       setError(
-        'Hãy nhập hoặc bấm "Điền mẫu gợi ý" cho kiến thức cửa hàng trước khi hỏi thử.',
+        'Hãy nhập kiến thức cửa hàng hoặc bấm “Điền mẫu” trước khi hỏi thử.',
       );
       return;
     }
@@ -214,11 +355,14 @@ export function AutoReplyDialog({
         body: body.trim(),
         startTime,
         endTime,
+        timezoneOffset: -new Date().getTimezoneOffset(),
         mode,
       });
-      setPreviewReply(
-        res.aiGenerated ? formatReceptionistReply(res.reply) : res.reply,
-      );
+      setPreview({
+        startTime,
+        endTime,
+        reply: res.aiGenerated ? formatReceptionistReply(res.reply) : res.reply,
+      });
     } catch (e) {
       setError(api.errorMessage(e));
     } finally {
@@ -357,10 +501,10 @@ export function AutoReplyDialog({
           </div>
         </div>
 
-        {mode === 'outside_hours' && (
+        {(mode === 'outside_hours' || aiEnabled) && (
           <div className="business-hours-row">
             <label>
-              <span>Bắt đầu làm việc</span>
+              <span>Giờ mở cửa</span>
               <input
                 type="time"
                 value={startTime}
@@ -369,7 +513,7 @@ export function AutoReplyDialog({
               />
             </label>
             <label>
-              <span>Kết thúc làm việc</span>
+              <span>Giờ đóng cửa</span>
               <input
                 type="time"
                 value={endTime}
@@ -383,7 +527,13 @@ export function AutoReplyDialog({
                   {outsideNow ? 'Ngoài giờ làm việc' : 'Trong giờ làm việc'}
                 </strong>
                 {!enabled && '. Phản hồi tự động đang tắt.'}
-                {enabled && !outsideNow && '. Tạm dừng phản hồi tự động.'}
+                {enabled &&
+                  mode === 'outside_hours' &&
+                  !outsideNow &&
+                  '. Tạm dừng phản hồi tự động.'}
+                {enabled &&
+                  mode === 'always' &&
+                  '. Lễ tân AI vẫn trả lời cả ngày.'}
               </p>
             )}
           </div>
@@ -405,39 +555,16 @@ export function AutoReplyDialog({
               />
             </label>
 
-            <div className="business-autoreply-field">
-              <div className="business-kb-label-row">
-                <span className="business-autoreply-label">
-                  Kiến thức cửa hàng ({knowledgeBase.length}/3000)
-                </span>
-                <button
-                  type="button"
-                  className="business-kb-sample-btn"
-                  disabled={loading || saving}
-                  onClick={() => {
-                    if (!businessName.trim()) {
-                      setBusinessName('PingPong Studio');
-                    }
-                    setKnowledgeBase(SAMPLE_KNOWLEDGE);
-                    setError('');
-                  }}
-                >
-                  Điền mẫu gợi ý
-                </button>
-              </div>
-              <textarea
-                rows={5}
-                maxLength={3000}
-                disabled={loading || saving}
-                value={knowledgeBase}
-                placeholder="Nhập dịch vụ, bảng giá, giờ mở cửa, địa chỉ, chính sách giao hàng/đổi trả để AI trả lời khách chính xác…"
-                onChange={(e) => setKnowledgeBase(e.target.value)}
-              />
-              <small className="business-kb-hint">
-                Lễ tân AI chỉ trả lời dựa trên thông tin bạn cung cấp tại đây,
-                tuyệt đối không tự bịa giá hoặc cam kết ngoài danh mục.
-              </small>
-            </div>
+            <KnowledgeBaseEditor
+              value={knowledgeBase}
+              onChange={setKnowledgeBase}
+              disabled={loading || saving}
+              onSample={() => {
+                if (!businessName.trim()) setBusinessName('PingPong Studio');
+                setKnowledgeBase(SAMPLE_KNOWLEDGE);
+                setError('');
+              }}
+            />
 
             <div className="business-ai-sandbox">
               <span className="business-autoreply-label">

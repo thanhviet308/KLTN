@@ -385,6 +385,75 @@ test('AI receptionist respects the master switch and local opening and closing t
   }
 });
 
+test('AI uses the edited shop hours independently of the reply schedule', async (t) => {
+  t.mock.timers.enable({
+    apis: ['Date'],
+    now: Date.parse('2026-12-20T10:00:00+07:00'),
+  });
+  const calls = [];
+  const aiProvider = {
+    available: () => true,
+    generateBusinessAutoReply: async (request) => {
+      calls.push(request);
+      return { reply: request.workingHoursLabel };
+    },
+  };
+  const service = new BusinessService(
+    { query: async () => [{ rank: 2 }] },
+    {},
+    aiProvider,
+  );
+  const question = 'Shop mở cửa mấy giờ?';
+  const draft = {
+    question,
+    mode: 'always',
+    startTime: '09:15',
+    endTime: '16:45',
+    timezoneOffset: 420,
+    businessName: 'My Store',
+    knowledgeBase:
+      '- Giờ mở cửa: 08:00 - 21:00 tất cả các ngày trong tuần.\n- Giao hàng lúc 14:00.',
+    body: 'Xin chào!',
+  };
+  const user = { id: 'owner' };
+  await service.previewAutoReply(user, draft);
+  assert.equal(calls[0].workingHoursLabel, '09:15 đến 16:45');
+  assert.equal(calls[0].openNow, true);
+  assert.equal(calls[0].knowledgeBase, '- Giao hàng lúc 14:00.');
+
+  const live = {
+    config: { ...draft, aiEnabled: true, startMinute: 555, endMinute: 1005 },
+    incomingText: question,
+    customerName: 'Khách hàng',
+  };
+  await composeBusinessReceptionistReply({ ...live, aiProvider });
+  assert.deepEqual(calls[1], calls[0]);
+  const offline = await composeBusinessReceptionistReply(live);
+  assert.match(offline.body, /09:15 đến 16:45/);
+  assert.doesNotMatch(offline.body, /21:00|24\/7/);
+
+  await service.previewAutoReply(user, {
+    ...draft,
+    startTime: '22:00',
+    endTime: '05:30',
+  });
+  assert.equal(calls[2].workingHoursLabel, '22:00 đến 05:30 hôm sau');
+  assert.equal(calls[2].openNow, false);
+  await service.previewAutoReply(user, {
+    ...draft,
+    knowledgeBase:
+      'Giờ mở cửa: 08:00 - 21:00, Địa chỉ: 12 Lê Lợi. Giao hàng lúc 14:00.',
+  });
+  assert.equal(
+    calls[3].knowledgeBase,
+    'Địa chỉ: 12 Lê Lợi. Giao hàng lúc 14:00.',
+  );
+  await assert.rejects(
+    service.previewAutoReply(user, { ...draft, endTime: '' }),
+    /giờ mở cửa/,
+  );
+});
+
 test('greetings match the preview while follow-up questions keep chat context', async () => {
   const calls = [];
   const aiProvider = {
@@ -405,6 +474,11 @@ test('greetings match the preview while follow-up questions keep chat context', 
     knowledgeBase: 'Cung cấp phần mềm và công cụ AI.',
     body: 'Shop sẽ phản hồi sớm.',
     mode: 'always',
+    startTime: '09:00',
+    endTime: '17:00',
+    startMinute: 540,
+    endMinute: 1020,
+    timezoneOffset: 420,
   };
   const previous = { sender: 'business', text: 'Gói A giá 49.000đ/tháng.' };
   async function live(incomingText) {

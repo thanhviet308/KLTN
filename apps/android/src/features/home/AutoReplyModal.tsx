@@ -31,7 +31,6 @@ interface AutoReplyView {
 }
 
 const SAMPLE_KNOWLEDGE = `- Dịch vụ & Bảng giá: Gói Cơ bản 199.000đ, Gói Cao cấp 399.000đ.
-- Giờ mở cửa: 08:00 - 21:00 tất cả các ngày trong tuần.
 - Địa chỉ: 120 Nguyễn Văn Cừ, Quận 5, TP.HCM.
 - Giao hàng: Miễn phí nội thành đơn từ 300.000đ.`;
 
@@ -41,10 +40,10 @@ function parseMinutes(hhmm: string): number | null {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
-function checkOutsideNow(startTime: string, endTime: string): boolean {
+function checkOutsideNow(startTime: string, endTime: string) {
   const start = parseMinutes(startTime);
   const end = parseMinutes(endTime);
-  if (start === null || end === null || start === end) return false;
+  if (start === null || end === null || start === end) return null;
   const now = new Date();
   const cur = now.getHours() * 60 + now.getMinutes();
   return start < end ? cur < start || cur >= end : cur >= end && cur < start;
@@ -81,7 +80,15 @@ export function AutoReplyModal({
     'Shop ơi báo giá và chính sách giao hàng giúp mình nhé?',
   );
   const [testingAi, setTestingAi] = useState(false);
-  const [previewReply, setPreviewReply] = useState('');
+  const [preview, setPreview] = useState<{
+    startTime: string;
+    endTime: string;
+    reply: string;
+  } | null>(null);
+  const previewReply =
+    preview?.startTime === startTime && preview.endTime === endTime
+      ? preview.reply
+      : '';
   const [error, setError] = useState('');
   const [savedNotice, setSavedNotice] = useState('');
 
@@ -174,7 +181,7 @@ export function AutoReplyModal({
       setSavedNotice(
         res.autoReply.enabled
           ? res.autoReply.aiEnabled
-            ? 'Đã bật Lễ tân AI 24/7.'
+            ? 'Đã bật Lễ tân AI theo lịch đã chọn.'
             : 'Đã bật phản hồi tự động.'
           : 'Đã lưu (trạng thái đang tắt).',
       );
@@ -205,10 +212,11 @@ export function AutoReplyModal({
           body: body.trim(),
           startTime: startTime.trim(),
           endTime: endTime.trim(),
+          timezoneOffset: -new Date().getTimezoneOffset(),
           mode,
         },
       );
-      setPreviewReply(res.reply);
+      setPreview({ startTime, endTime, reply: res.reply });
     } catch (e) {
       if (e instanceof api.ApiError && e.status === 401) onExpired?.();
       else setError(api.errorMessage(e));
@@ -307,9 +315,7 @@ export function AutoReplyModal({
                         aiEnabled && modalStyles.modeChipActive,
                       ]}
                     >
-                      <Text style={modalStyles.modeTitle}>
-                        ✨ Lễ tân AI 24/7
-                      </Text>
+                      <Text style={modalStyles.modeTitle}>✨ Lễ tân AI</Text>
                       <Text style={modalStyles.modeSub}>
                         Tự trả lời theo bảng giá &amp; dịch vụ
                       </Text>
@@ -353,21 +359,19 @@ export function AutoReplyModal({
                         mode === 'always' && modalStyles.modeChipActive,
                       ]}
                     >
-                      <Text style={modalStyles.modeTitle}>
-                        Luôn bật (Đang bận)
-                      </Text>
+                      <Text style={modalStyles.modeTitle}>Cả ngày (24/7)</Text>
                       <Text style={modalStyles.modeSub}>
                         Phản hồi ngay mọi lúc
                       </Text>
                     </Pressable>
                   </View>
 
-                  {mode === 'outside_hours' && (
+                  {(mode === 'outside_hours' || aiEnabled) && (
                     <View style={modalStyles.hoursBox}>
                       <View style={modalStyles.row}>
                         <View style={{ flex: 1 }}>
                           <Text style={modalStyles.smallLabel}>
-                            Bắt đầu (HH:MM)
+                            Giờ mở cửa (HH:MM)
                           </Text>
                           <TextInput
                             editable={!saving}
@@ -381,7 +385,7 @@ export function AutoReplyModal({
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text style={modalStyles.smallLabel}>
-                            Kết thúc (HH:MM)
+                            Giờ đóng cửa (HH:MM)
                           </Text>
                           <TextInput
                             editable={!saving}
@@ -394,14 +398,23 @@ export function AutoReplyModal({
                           />
                         </View>
                       </View>
-                      <Text style={modalStyles.hoursStatus}>
-                        Hiện tại:{' '}
-                        <Text style={{ fontWeight: '700', color: '#2d1d11' }}>
-                          {outsideNow
-                            ? 'Ngoài giờ làm việc (sẽ tự phản hồi)'
-                            : 'Trong giờ làm việc (tạm nghỉ tự động)'}
+                      {outsideNow !== null && (
+                        <Text style={modalStyles.hoursStatus}>
+                          <Text style={{ fontWeight: '700', color: '#2d1d11' }}>
+                            {outsideNow
+                              ? 'Ngoài giờ làm việc'
+                              : 'Trong giờ làm việc'}
+                          </Text>
+                          {!enabled && '. Phản hồi tự động đang tắt.'}
+                          {enabled &&
+                            mode === 'outside_hours' &&
+                            !outsideNow &&
+                            '. Tạm dừng phản hồi tự động.'}
+                          {enabled &&
+                            mode === 'always' &&
+                            '. Lễ tân AI vẫn trả lời cả ngày.'}
                         </Text>
-                      </Text>
+                      )}
                     </View>
                   )}
 
@@ -464,13 +477,16 @@ export function AutoReplyModal({
                         maxLength={3000}
                         multiline
                         onChangeText={setKnowledgeBase}
-                        placeholder="Nhập dịch vụ, bảng giá, giờ mở cửa, địa chỉ, chính sách giao hàng…"
+                        placeholder="Nhập dịch vụ, bảng giá, địa chỉ, chính sách giao hàng…"
                         placeholderTextColor="#8c7662"
                         style={[modalStyles.input, { minHeight: 96 }]}
                         textAlignVertical="top"
                         value={knowledgeBase}
                       />
 
+                      <Text style={[modalStyles.smallLabel, { marginTop: 4 }]}>
+                        Lễ tân AI lấy giờ mở cửa từ lịch bạn đặt phía trên.
+                      </Text>
                       <Text style={[modalStyles.smallLabel, { marginTop: 4 }]}>
                         Hỏi thử Lễ tân AI
                       </Text>

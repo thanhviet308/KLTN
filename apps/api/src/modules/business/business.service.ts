@@ -29,7 +29,7 @@ import {
 import {
   composeBusinessReceptionistReply,
   loadAutoReplyConfig,
-  parseTimeMinutes,
+  parseAutoReplySchedule,
   saveAutoReplyConfig,
   toAutoReplyView,
 } from './business-auto-reply';
@@ -267,9 +267,11 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
       typeof body.businessName === 'string'
         ? body.businessName.trim().slice(0, 120)
         : '';
-    const startMin = parseTimeMinutes(body.startTime) ?? 480;
-    const endMin = parseTimeMinutes(body.endTime) ?? 1050;
     const mode = body.mode === 'always' ? 'always' : 'outside_hours';
+    const { startMinute, endMinute, timezoneOffset } =
+      body.startTime === undefined && body.endTime === undefined
+        ? await loadAutoReplyConfig(this.db, user.id)
+        : parseAutoReplySchedule(body, mode);
 
     const preview = await composeBusinessReceptionistReply({
       config: {
@@ -277,9 +279,9 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
         businessName,
         knowledgeBase,
         body: fallbackBody,
-        mode,
-        startMinute: startMin,
-        endMinute: endMin,
+        startMinute,
+        endMinute,
+        timezoneOffset,
       },
       customerName: 'Khách hàng',
       incomingText: question,
