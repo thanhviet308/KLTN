@@ -235,11 +235,20 @@ class PingPongMessagingService : FirebaseMessagingService() {
       }
       val remaining = deadline - System.currentTimeMillis()
       if (remaining <= 0 || PushAlerts.visible || prefs.getString("user", null) != recipient) return
+      val useFullScreen = PushAlerts.fullScreenAllowed(this)
       builder.setCategory(NotificationCompat.CATEGORY_CALL)
         .setOngoing(true).setTimeoutAfter(remaining)
-        .setStyle(NotificationCompat.CallStyle.forIncomingCall(person.build(), action("reject"), action("answer")).setIsVideo(data["video"] == "1"))
         .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
-      if (PushAlerts.fullScreenAllowed(this)) builder.setFullScreenIntent(action("screen"), true)
+      if (useFullScreen) {
+        builder
+          .setStyle(NotificationCompat.CallStyle.forIncomingCall(person.build(), action("reject"), action("answer")).setIsVideo(data["video"] == "1"))
+          .setFullScreenIntent(action("screen"), true)
+      } else {
+        // Android 14+ rejects CallStyle notifications posted outside a foreground service without fullScreenIntent.
+        builder
+          .addAction(0, "Từ chối", action("reject"))
+          .addAction(0, "Trả lời", action("answer"))
+      }
       if (Build.VERSION.SDK_INT < 26) android.os.Handler(mainLooper).postDelayed({PushAlerts.cancel(this, id)},remaining)
     } else {
       builder.setCategory(NotificationCompat.CATEGORY_MESSAGE).setDefaults(NotificationCompat.DEFAULT_ALL)
@@ -248,8 +257,20 @@ class PingPongMessagingService : FirebaseMessagingService() {
         return
       }
     }
-    val notice = builder.build()
-    if (incoming) notice.flags = notice.flags or android.app.Notification.FLAG_INSISTENT
-    try { PushAlerts.manager(this).notify(tag, 1, notice) } catch (_: SecurityException) { /* Permission revoked. */ }
+    fun post(b: NotificationCompat.Builder) {
+      val notice = b.build()
+      if (incoming) notice.flags = notice.flags or android.app.Notification.FLAG_INSISTENT
+      PushAlerts.manager(this).notify(tag, 1, notice)
+    }
+    try {
+      post(builder)
+    } catch (_: IllegalArgumentException) {
+      if (incoming) {
+        builder.setStyle(null).clearActions()
+          .addAction(0, "Từ chối", action("reject"))
+          .addAction(0, "Trả lời", action("answer"))
+        runCatching { post(builder) }
+      }
+    } catch (_: SecurityException) { /* Permission revoked. */ }
   }
 }

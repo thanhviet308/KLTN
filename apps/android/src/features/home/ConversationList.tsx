@@ -1,11 +1,18 @@
 import { CloudAvatar } from '../chat/CloudLibrary';
 import { GROUP_MEMBER_LIMIT } from '@chat/contracts';
-import React, { useCallback, useContext, useEffect, useState } from 'react';
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   BackHandler,
   FlatList,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Pressable,
   RefreshControl,
@@ -14,6 +21,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Sound from 'react-native-nitro-sound';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import * as api from '../../api';
 import { acquireChatSocket } from '../../realtime';
@@ -399,6 +407,8 @@ export function ConversationList({
   const [noteBody, setNoteBody] = useState('');
   const [noteMusicTitle, setNoteMusicTitle] = useState('');
   const [noteMusicArtist, setNoteMusicArtist] = useState('');
+  const [noteMusicUrl, setNoteMusicUrl] = useState('');
+  const [noteMusicPreviewUrl, setNoteMusicPreviewUrl] = useState('');
   const [notePickingMusic, setNotePickingMusic] = useState(false);
   const [noteMusicQuery, setNoteMusicQuery] = useState('');
   const [noteTracks, setNoteTracks] = useState<MusicCatalogTrack[]>(
@@ -406,6 +416,97 @@ export function ConversationList({
   );
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteError, setNoteError] = useState('');
+
+  // 24h Note Viewer & Music Preview Player state
+  const [viewingNote, setViewingNote] = useState<FriendNote | null>(null);
+  const [playingNoteAudio, setPlayingNoteAudio] = useState(false);
+  const [loadingNoteAudio, setLoadingNoteAudio] = useState(false);
+  const [noteAudioError, setNoteAudioError] = useState('');
+  const noteAudioSeqRef = useRef(0);
+
+  const stopNoteAudio = useCallback(() => {
+    noteAudioSeqRef.current += 1;
+    setPlayingNoteAudio(false);
+    setLoadingNoteAudio(false);
+    Sound.removePlaybackEndListener();
+    void Sound.stopPlayer().catch(() => undefined);
+  }, []);
+
+  const closeViewingNote = useCallback(() => {
+    stopNoteAudio();
+    setNoteAudioError('');
+    setViewingNote(null);
+  }, [stopNoteAudio]);
+
+  const startNoteAudio = useCallback(async (note: FriendNote) => {
+    if (!note.musicTitle) return;
+    const seq = ++noteAudioSeqRef.current;
+    setNoteAudioError('');
+    setLoadingNoteAudio(true);
+    setPlayingNoteAudio(false);
+    Sound.removePlaybackEndListener();
+    await Sound.stopPlayer().catch(() => undefined);
+    try {
+      let preview = note.musicPreviewUrl?.trim() || '';
+      if (!preview) {
+        const queryText = [note.musicTitle, note.musicArtist]
+          .filter(Boolean)
+          .join(' ')
+          .trim();
+        if (queryText) {
+          const res = await api
+            .authenticated<{ items: MusicCatalogTrack[] }>(
+              `/notes/music/search?q=${encodeURIComponent(queryText)}`,
+            )
+            .catch(() => ({ items: [] as MusicCatalogTrack[] }));
+          preview =
+            res.items.find(track => track.previewUrl)?.previewUrl?.trim() || '';
+        }
+      }
+      if (noteAudioSeqRef.current !== seq) return;
+      if (!preview) {
+        setLoadingNoteAudio(false);
+        setNoteAudioError('Bài hát này chưa có đoạn nghe thử.');
+        return;
+      }
+      Sound.addPlaybackEndListener(() => {
+        if (noteAudioSeqRef.current === seq) {
+          setPlayingNoteAudio(false);
+        }
+      });
+      await Sound.startPlayer(preview);
+      if (noteAudioSeqRef.current !== seq) {
+        await Sound.stopPlayer().catch(() => undefined);
+        return;
+      }
+      setLoadingNoteAudio(false);
+      setPlayingNoteAudio(true);
+    } catch {
+      if (noteAudioSeqRef.current !== seq) return;
+      setLoadingNoteAudio(false);
+      setPlayingNoteAudio(false);
+      setNoteAudioError('Không thể phát đoạn nhạc nghe thử.');
+    }
+  }, []);
+
+  const openViewingNote = useCallback(
+    (note: FriendNote) => {
+      setNoteAudioError('');
+      setViewingNote(note);
+      if (note.musicTitle) {
+        void startNoteAudio(note);
+      } else {
+        stopNoteAudio();
+      }
+    },
+    [startNoteAudio, stopNoteAudio],
+  );
+
+  useEffect(() => {
+    if (!active) stopNoteAudio();
+  }, [active, stopNoteAudio]);
+
+  useEffect(() => () => stopNoteAudio(), [stopNoteAudio]);
 
   const load = useCallback(
     async (mode: boolean | 'silent' = false) => {
@@ -854,9 +955,12 @@ export function ConversationList({
   ];
 
   function openNoteModal() {
+    closeViewingNote();
     setNoteBody(myNote?.body ?? '');
     setNoteMusicTitle(myNote?.musicTitle ?? '');
     setNoteMusicArtist(myNote?.musicArtist ?? '');
+    setNoteMusicUrl(myNote?.musicUrl ?? '');
+    setNoteMusicPreviewUrl(myNote?.musicPreviewUrl ?? '');
     setNotePickingMusic(false);
     setNoteMusicQuery('');
     setNoteTracks(DEFAULT_TRENDING_TRACKS);
@@ -880,6 +984,8 @@ export function ConversationList({
             ? {
                 musicTitle: noteMusicTitle.trim(),
                 musicArtist: noteMusicArtist.trim() || undefined,
+                musicUrl: noteMusicUrl.trim() || undefined,
+                musicPreviewUrl: noteMusicPreviewUrl.trim() || undefined,
               }
             : {}),
         },
@@ -1439,7 +1545,10 @@ export function ConversationList({
                 myNote ? `Sửa ghi chú: ${myNote.body}` : 'Tạo ghi chú mới'
               }
               accessibilityRole="button"
-              onPress={openNoteModal}
+              onPress={() => {
+                if (myNote?.musicTitle) openViewingNote(myNote);
+                else openNoteModal();
+              }}
               style={[styles.notePerson, styles.notePersonMine]}
             >
               <View style={styles.noteBubbleWrap}>
@@ -1489,7 +1598,10 @@ export function ConversationList({
                     );
                     if (existing) onPreload(existing);
                   }}
-                  onPress={() => void openDirectWithPeer(friend.id)}
+                  onPress={() => {
+                    if (note) openViewingNote(note);
+                    else void openDirectWithPeer(friend.id);
+                  }}
                   style={styles.notePerson}
                 >
                   {note ? (
@@ -2032,6 +2144,8 @@ export function ConversationList({
                           onPress={() => {
                             setNoteMusicTitle(track.title);
                             setNoteMusicArtist(track.artist);
+                            setNoteMusicUrl(track.trackUrl ?? '');
+                            setNoteMusicPreviewUrl(track.previewUrl ?? '');
                             closeMusicPicker();
                           }}
                           style={styles.noteTrackRow}
@@ -2118,6 +2232,8 @@ export function ConversationList({
                         onPress={() => {
                           setNoteMusicTitle('');
                           setNoteMusicArtist('');
+                          setNoteMusicUrl('');
+                          setNoteMusicPreviewUrl('');
                         }}
                         style={styles.noteCloseBtn}
                       >
@@ -2180,6 +2296,146 @@ export function ConversationList({
             </Pressable>
           </Pressable>
         </KeyboardAvoidingView>
+      </Modal>
+
+      <Modal
+        animationType="fade"
+        onRequestClose={closeViewingNote}
+        transparent
+        visible={!!viewingNote}
+      >
+        <Pressable onPress={closeViewingNote} style={styles.sheetBackdrop}>
+          <Pressable
+            onPress={() => undefined}
+            style={[styles.noteComposerModal, { padding: 20 }]}
+          >
+            {viewingNote && (
+              <>
+                <View style={styles.rowBetween}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                      flex: 1,
+                    }}
+                  >
+                    <Avatar peer={viewingNote.user} size={40} circular />
+                    <View style={{ flex: 1 }}>
+                      <Text numberOfLines={1} style={styles.noteComposerTitle}>
+                        {viewingNote.user.id === currentUser.id
+                          ? 'Ghi chú của bạn'
+                          : viewingNote.user.displayName}
+                      </Text>
+                      <Text style={styles.personPresence}>Ghi chú 24 giờ</Text>
+                    </View>
+                  </View>
+                  <Pressable
+                    accessibilityLabel="Đóng ghi chú"
+                    onPress={closeViewingNote}
+                    style={styles.noteCloseBtn}
+                  >
+                    <UiGlyph name="close" color="#5d493f" size={16} />
+                  </Pressable>
+                </View>
+
+                <Text
+                  style={{
+                    marginTop: 14,
+                    fontSize: 16,
+                    lineHeight: 23,
+                    color: '#2c1e14',
+                    fontWeight: '500',
+                  }}
+                >
+                  {viewingNote.body}
+                </Text>
+
+                {!!viewingNote.musicTitle && (
+                  <View
+                    style={[styles.noteSelectedSongCard, { marginTop: 14 }]}
+                  >
+                    <View style={styles.noteTrackArt}>
+                      <UiGlyph name="music" color="#a44b35" size={18} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text numberOfLines={1} style={styles.conversationName}>
+                        {viewingNote.musicTitle}
+                      </Text>
+                      <Text numberOfLines={1} style={styles.personPresence}>
+                        {viewingNote.musicArtist || 'Bài hát đính kèm'}
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityLabel={
+                        playingNoteAudio ? 'Dừng nghe nhạc' : 'Nghe thử bài hát'
+                      }
+                      disabled={loadingNoteAudio}
+                      onPress={() => {
+                        if (playingNoteAudio) stopNoteAudio();
+                        else void startNoteAudio(viewingNote);
+                      }}
+                      style={styles.smallSecondary}
+                    >
+                      {loadingNoteAudio ? (
+                        <ActivityIndicator color="#a44b35" size="small" />
+                      ) : (
+                        <Text style={styles.smallSecondaryText}>
+                          {playingNoteAudio ? 'Dừng' : 'Nghe thử'}
+                        </Text>
+                      )}
+                    </Pressable>
+                  </View>
+                )}
+
+                {!!noteAudioError && (
+                  <Text
+                    style={{
+                      marginTop: 8,
+                      fontSize: 12.5,
+                      color: '#a2342f',
+                    }}
+                  >
+                    {noteAudioError}
+                  </Text>
+                )}
+
+                <View style={[styles.noteFooterActions, { marginTop: 16 }]}>
+                  {!!viewingNote.musicUrl && (
+                    <Pressable
+                      onPress={() => {
+                        const url = viewingNote.musicUrl;
+                        if (url) void Linking.openURL(url).catch(() => {});
+                      }}
+                      style={styles.smallSecondary}
+                    >
+                      <Text style={styles.smallSecondaryText}>Mở bài hát</Text>
+                    </Pressable>
+                  )}
+                  {viewingNote.user.id === currentUser.id ? (
+                    <Pressable
+                      onPress={openNoteModal}
+                      style={styles.noteSaveBtn}
+                    >
+                      <Text style={styles.noteSaveBtnText}>Sửa ghi chú</Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      onPress={() => {
+                        const peerId = viewingNote.user.id;
+                        closeViewingNote();
+                        void openDirectWithPeer(peerId);
+                      }}
+                      style={styles.noteSaveBtn}
+                    >
+                      <Text style={styles.noteSaveBtnText}>Nhắn tin</Text>
+                    </Pressable>
+                  )}
+                </View>
+              </>
+            )}
+          </Pressable>
+        </Pressable>
       </Modal>
     </View>
   );

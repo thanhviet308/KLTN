@@ -22,7 +22,7 @@ export const sections: {
     id: 'business',
     label: 'Doanh thu & Hóa đơn',
     description:
-      'Thống kê gói PingPong Business, đối soát giao dịch SePay, xuất CSV và in hóa đơn.',
+      'Báo cáo tổng doanh thu PingPong (Business & Cloud), đối soát giao dịch SePay, xuất CSV và in hóa đơn.',
   },
   {
     id: 'cloud',

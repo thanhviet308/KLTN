@@ -8,7 +8,6 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
-  Cloud,
   Crown,
   Printer,
   QrCode,
@@ -676,6 +675,12 @@ function printBusinessInvoice(
   return true;
 }
 
+interface CloudRevenueRow {
+  planId: CloudPlanId;
+  orders: number;
+  revenue: string;
+}
+
 function printBusinessRevenueReport(
   scoped: AdminBusinessFilteredSummary,
   overall: AdminBusinessSummary,
@@ -683,26 +688,52 @@ function printBusinessRevenueReport(
   scopeDescription: string,
   showTierTable: boolean,
   adminName: string,
+  cloudRows: CloudRevenueRow[] = [],
 ) {
   const win = window.open('', '_blank');
   if (!win) return false;
   const issuedAt = formatDateTime(new Date().toISOString());
+  const cloudRevenue = cloudRows.reduce(
+    (total, row) => total + Number(row.revenue),
+    0,
+  );
+  const cloudPaidOrders = cloudRows.reduce(
+    (total, row) => total + Number(row.orders),
+    0,
+  );
+  const combinedRevenue = overall.totalRevenue + cloudRevenue;
+  const combinedPaidOrders = overall.paidOrders + cloudPaidOrders;
   const tierRows = [
     {
       label: 'Business Lite',
       revenue: overall.liteRevenue,
       paidOrders: overall.litePaid,
-      activeSubscribers: overall.activeLiteSubscribers,
+      activeSubscribers: String(overall.activeLiteSubscribers),
     },
     {
       label: 'Business Pro',
       revenue: overall.proRevenue,
       paidOrders: overall.proPaid,
-      activeSubscribers: overall.activeProSubscribers,
+      activeSubscribers: String(overall.activeProSubscribers),
     },
+    ...(cloudRows.length > 0
+      ? cloudRows.map((row) => ({
+          label: `PingPong Cloud · ${planLabel(row.planId)}`,
+          revenue: Number(row.revenue),
+          paidOrders: Number(row.orders),
+          activeSubscribers: '—',
+        }))
+      : [
+          {
+            label: 'PingPong Cloud',
+            revenue: 0,
+            paidOrders: 0,
+            activeSubscribers: '—',
+          },
+        ]),
   ];
   const planRowsHtml = showTierTable
-    ? `<h2>Cơ cấu doanh thu theo gói</h2>
+    ? `<h2>Cơ cấu tổng doanh thu theo gói (Business &amp; Cloud)</h2>
       <table>
         <thead>
           <tr>
@@ -717,18 +748,25 @@ function printBusinessRevenueReport(
           ${tierRows
             .map((entry) => {
               const share =
-                overall.totalRevenue > 0
-                  ? Math.round((entry.revenue / overall.totalRevenue) * 100)
+                combinedRevenue > 0
+                  ? Math.round((entry.revenue / combinedRevenue) * 100)
                   : 0;
               return `<tr>
                 <td><strong>${escapeHtml(entry.label)}</strong></td>
                 <td class="right">${entry.paidOrders}</td>
-                <td class="right">${entry.activeSubscribers}</td>
+                <td class="right">${escapeHtml(entry.activeSubscribers)}</td>
                 <td class="right"><strong>${escapeHtml(formatVnd(entry.revenue))}</strong></td>
                 <td class="right">${share}%</td>
               </tr>`;
             })
             .join('')}
+          <tr>
+            <td><strong>Tổng cộng hệ thống</strong></td>
+            <td class="right"><strong>${combinedPaidOrders}</strong></td>
+            <td class="right"><strong>${overall.activeSubscribers}</strong></td>
+            <td class="right"><strong>${escapeHtml(formatVnd(combinedRevenue))}</strong></td>
+            <td class="right"><strong>${combinedRevenue > 0 ? '100%' : '0%'}</strong></td>
+          </tr>
         </tbody>
       </table>`
     : '';
@@ -757,7 +795,7 @@ function printBusinessRevenueReport(
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
-  <title>Báo cáo doanh thu PingPong Business</title>
+  <title>Báo cáo tổng doanh thu PingPong</title>
   <style>
     * { box-sizing: border-box; }
     body { font-family: "Segoe UI", "Be Vietnam Pro", system-ui, sans-serif; color: #111; margin: 0; background: #e9e9e9; font-size: 14.5px; line-height: 1.5; }
@@ -809,7 +847,7 @@ function printBusinessRevenueReport(
 </head>
 <body>
   <div class="toolbar">
-    <span class="toolbar-title">Báo cáo doanh thu Business · ${escapeHtml(scopeDescription)}</span>
+    <span class="toolbar-title">Báo cáo tổng doanh thu · ${escapeHtml(scopeDescription)}</span>
     <div class="toolbar-actions">
       <button type="button" class="btn btn-primary" onclick="window.print()">In / Lưu PDF (A4)</button>
       <button type="button" class="btn" onclick="window.close()">Đóng</button>
@@ -819,8 +857,8 @@ function printBusinessRevenueReport(
     <div class="report">
     <div class="head">
       <div>
-        <div class="eyebrow">PingPong Admin · Báo cáo tài chính</div>
-        <h1>Thống kê Doanh thu &amp; Giao dịch Business</h1>
+        <div class="eyebrow">PingPong Admin · Báo cáo tài chính tổng hợp</div>
+        <h1>${showTierTable ? 'Báo cáo Tổng Doanh thu &amp; Giao dịch PingPong' : 'Thống kê Doanh thu &amp; Giao dịch Business'}</h1>
         <div class="scope">Phạm vi báo cáo: <strong>${escapeHtml(scopeDescription)}</strong></div>
       </div>
       <div class="meta">
@@ -830,14 +868,14 @@ function printBusinessRevenueReport(
     </div>
     <div class="kpis">
       <div class="kpi">
-        <span>Doanh thu (theo bộ lọc)</span>
-        <strong>${escapeHtml(formatVnd(scoped.totalRevenue))}</strong>
-        <small>${showTierTable ? `Pro: ${escapeHtml(formatVnd(overall.proRevenue))} · Lite: ${escapeHtml(formatVnd(overall.liteRevenue))}` : `Chiếm ${shareOfTotal}% tổng (${escapeHtml(formatVnd(overall.totalRevenue))})`}</small>
+        <span>${showTierTable ? 'Tổng doanh thu hệ thống' : 'Doanh thu (theo bộ lọc)'}</span>
+        <strong>${escapeHtml(formatVnd(showTierTable ? combinedRevenue : scoped.totalRevenue))}</strong>
+        <small>${showTierTable ? `Business: ${escapeHtml(formatVnd(overall.totalRevenue))} · Cloud: ${escapeHtml(formatVnd(cloudRevenue))}` : `Chiếm ${shareOfTotal}% tổng Business (${escapeHtml(formatVnd(overall.totalRevenue))})`}</small>
       </div>
       <div class="kpi">
-        <span>Đơn thành công</span>
-        <strong>${scoped.paidOrders}</strong>
-        <small>${showTierTable ? `${overall.proPaid} Pro · ${overall.litePaid} Lite` : `Trong phạm vi đang lọc`}</small>
+        <span>${showTierTable ? 'Tổng đơn thành công' : 'Đơn thành công'}</span>
+        <strong>${showTierTable ? combinedPaidOrders : scoped.paidOrders}</strong>
+        <small>${showTierTable ? `${overall.paidOrders} Business · ${cloudPaidOrders} Cloud` : `Trong phạm vi đang lọc`}</small>
       </div>
       <div class="kpi">
         <span>Hội viên hoạt động</span>
@@ -1100,39 +1138,61 @@ export function AdminBusiness({
   if (appliedQuery.trim()) scopeParts.push(`Từ khóa "${appliedQuery.trim()}"`);
   const scopeDescription = scopeParts.join(' · ');
 
+  const cloudRows = cloud ?? [];
+  const cloudRevenue = cloudRows.reduce(
+    (total, row) => total + Number(row.revenue),
+    0,
+  );
+  const cloudPaidOrders = cloudRows.reduce(
+    (total, row) => total + Number(row.orders),
+    0,
+  );
+  const combinedRevenue = summary.totalRevenue + cloudRevenue;
+  const combinedPaidOrders = summary.paidOrders + cloudPaidOrders;
+  const showCombined = planFilter === 'all';
   const kpiCards = [
     {
       title: hasPeriodFilter
-        ? `Doanh thu · ${activePeriod.label}`
-        : planFilter === 'all'
-          ? 'Tổng doanh thu Business'
+        ? `Tổng doanh thu · ${activePeriod.label}`
+        : showCombined
+          ? 'Tổng doanh thu hệ thống'
           : `Doanh thu · ${filterPlanLabel(planFilter)}`,
-      value: loading && !data ? '…' : formatVnd(activeSummary.totalRevenue),
+      value:
+        loading && !data
+          ? '…'
+          : formatVnd(
+              showCombined ? combinedRevenue : activeSummary.totalRevenue,
+            ),
       badge:
-        activeSummary.paidOrders > 0
-          ? `${activeSummary.paidOrders} GD thành công`
+        (showCombined ? combinedPaidOrders : activeSummary.paidOrders) > 0
+          ? `${showCombined ? combinedPaidOrders : activeSummary.paidOrders} GD thành công`
           : 'VietQR SePay',
       tone: 'positive' as const,
       icon: Wallet,
       color: 'peach',
-      foot: isFiltered
-        ? `Chiếm ${filteredRevenueShare}% tổng doanh thu (${formatVnd(summary.totalRevenue)})`
-        : `Pro: ${formatVnd(summary.proRevenue)} · Lite: ${formatVnd(summary.liteRevenue)}`,
+      foot: !showCombined
+        ? `Chiếm ${filteredRevenueShare}% doanh thu Business (${formatVnd(summary.totalRevenue)})`
+        : cloudError
+          ? `Business: ${formatVnd(summary.totalRevenue)} · Cloud: không tải được`
+          : `Business: ${formatVnd(summary.totalRevenue)} · Cloud: ${formatVnd(cloudRevenue)}`,
     },
     {
       title: 'Đơn đã thanh toán',
       value:
         loading && !data
           ? '…'
-          : activeSummary.paidOrders.toLocaleString('vi-VN'),
+          : (showCombined
+              ? combinedPaidOrders
+              : activeSummary.paidOrders
+            ).toLocaleString('vi-VN'),
       badge:
         totalOrders > 0 ? `Hoàn tất ${conversionRate}%` : 'Sẵn sàng đối soát',
       tone: 'positive' as const,
       icon: CheckCircle2,
       color: 'sage',
-      foot: isFiltered
+      foot: !showCombined
         ? `Trong phạm vi: ${filterPlanLabel(planFilter)}`
-        : `${summary.proPaid} đơn Pro · ${summary.litePaid} đơn Lite`,
+        : `Business: ${summary.paidOrders} đơn · Cloud: ${cloudPaidOrders} đơn`,
     },
     {
       title: 'Business đang hoạt động',
@@ -1252,65 +1312,6 @@ export function AdminBusiness({
         </div>
       </div>
 
-      <section
-        className="admin-panel admin-cloud-revenue"
-        aria-label="Doanh thu Cloud riêng"
-      >
-        <div className="admin-cloud-revenue-main">
-          <div className="admin-cloud-revenue-head">
-            <span className="admin-cloud-revenue-icon" aria-hidden="true">
-              <Cloud size={20} />
-            </span>
-            <div>
-              <div className="admin-cloud-revenue-title">
-                <h3>PingPong Cloud</h3>
-                <span className="admin-cloud-revenue-period">
-                  {activePeriod.label}
-                </span>
-              </div>
-              <p>Doanh thu gói lưu trữ cá nhân, tách riêng với Business.</p>
-            </div>
-          </div>
-          {cloud ? (
-            <div className="admin-cloud-revenue-total">
-              <strong>
-                {formatVnd(
-                  cloud.reduce((total, row) => total + Number(row.revenue), 0),
-                )}
-              </strong>
-              <span>
-                {cloud.reduce((total, row) => total + Number(row.orders), 0)} GD
-                thành công
-              </span>
-            </div>
-          ) : (
-            <p
-              className={`admin-cloud-revenue-state ${cloudError ? 'is-error' : ''}`}
-            >
-              {cloudError
-                ? 'Không tải được doanh thu Cloud.'
-                : 'Đang tải doanh thu Cloud…'}
-            </p>
-          )}
-        </div>
-        {cloud && (
-          <div className="admin-cloud-revenue-breakdown">
-            {cloud.length > 0 ? (
-              cloud.map((row) => (
-                <span className="admin-cloud-revenue-pill" key={row.planId}>
-                  <b>{planLabel(row.planId)}</b>
-                  <span>{row.orders} đơn</span>
-                  <strong>{formatVnd(Number(row.revenue))}</strong>
-                </span>
-              ))
-            ) : (
-              <span className="admin-cloud-revenue-empty">
-                Chưa có giao dịch PingPong Cloud trong kỳ này.
-              </span>
-            )}
-          </div>
-        )}
-      </section>
       <div
         className="admin-plan-bar"
         role="group"
@@ -1379,9 +1380,7 @@ export function AdminBusiness({
               {TIER_META.map((meta) => {
                 const rev = tierStats[meta.id].revenue;
                 const width =
-                  summary.totalRevenue > 0
-                    ? (rev / summary.totalRevenue) * 100
-                    : 50;
+                  combinedRevenue > 0 ? (rev / combinedRevenue) * 100 : 34;
                 return (
                   <span
                     key={meta.id}
@@ -1390,6 +1389,12 @@ export function AdminBusiness({
                   />
                 );
               })}
+              <span
+                className="tone-cloud"
+                style={{
+                  width: `${combinedRevenue > 0 ? (cloudRevenue / combinedRevenue) * 100 : 32}%`,
+                }}
+              />
             </div>
             <ul className="admin-dist-list">
               {TIER_META.map((meta) => {
@@ -1397,8 +1402,8 @@ export function AdminBusiness({
                 const rev = entry.revenue;
                 const paidCount = entry.paidOrders;
                 const share =
-                  summary.totalRevenue > 0
-                    ? Math.round((rev / summary.totalRevenue) * 100)
+                  combinedRevenue > 0
+                    ? Math.round((rev / combinedRevenue) * 100)
                     : 0;
                 const isSelected = planFilter === meta.id;
                 return (
@@ -1437,6 +1442,32 @@ export function AdminBusiness({
                   </li>
                 );
               })}
+              <li>
+                <span className="admin-dist-label">
+                  <i className="tone-cloud" />
+                  PingPong Cloud
+                </span>
+                <div className="admin-dist-bar" aria-hidden="true">
+                  <span
+                    className="tone-cloud"
+                    style={{
+                      width: `${combinedRevenue > 0 ? Math.round((cloudRevenue / combinedRevenue) * 100) : 0}%`,
+                    }}
+                  />
+                </div>
+                <span className="admin-dist-val">
+                  <strong>
+                    {cloud ? formatVnd(cloudRevenue) : cloudError ? 'Lỗi' : '…'}
+                  </strong>
+                  <small>
+                    {cloud
+                      ? `${cloudPaidOrders} đơn · ${combinedRevenue > 0 ? Math.round((cloudRevenue / combinedRevenue) * 100) : 0}%`
+                      : cloudError
+                        ? 'Không tải được'
+                        : 'Đang tải…'}
+                  </small>
+                </span>
+              </li>
             </ul>
           </div>
         </section>
@@ -1555,6 +1586,7 @@ export function AdminBusiness({
                   scopeDescription,
                   !isFiltered,
                   adminName,
+                  cloudRows,
                 );
                 if (!ok) {
                   onNotify(
