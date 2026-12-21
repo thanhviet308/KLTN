@@ -1221,7 +1221,7 @@ test('CallProvider starts foreground call service after media permissions/captur
 });
 
 test.each([true, false])(
-  'CallScreen keeps both cameras unmirrored and recovers from errors with texture preview available: %s',
+  'CallScreen mirrors only the local front camera and recovers from errors with texture preview available: %s',
   checkCameraPreview,
 );
 
@@ -1305,7 +1305,7 @@ async function checkCameraPreview(textureAvailable: boolean) {
         : mockRTCView.mock.calls.at(-1)?.[0];
     expect(previewProps()).toMatchObject({
       streamURL: 'mock://stream',
-      mirror: false,
+      mirror: true,
     });
     if (textureAvailable) {
       expect(previewProps()).not.toHaveProperty('zOrder');
@@ -1395,6 +1395,7 @@ async function checkCameraPreview(textureAvailable: boolean) {
       await room.setCameraEnabled(true);
     });
     expect(room.cameraFacing).toBe('front');
+    expect(previewProps()).toMatchObject({ mirror: true });
     await act(async () => {
       await room.switchCamera();
     });

@@ -245,6 +245,10 @@ export class WebRtcRoom {
     return this.localAudioEnabled;
   }
 
+  get isFrontCamera(): boolean {
+    return this.activeVideoFacingMode === 'user';
+  }
+
   get isVideoEnabled(): boolean {
     return this.localVideoEnabled;
   }
@@ -524,10 +528,10 @@ export class WebRtcRoom {
           if (previousDeviceId && 'deviceId' in video) {
             this.activeVideoDeviceId = previousDeviceId;
           }
-          if (previousFacingMode) {
-            this.activeVideoFacingMode = previousFacingMode;
-          }
-          await this.attachLocalVideoTrack(track);
+          await this.attachLocalVideoTrack(
+            track,
+            video.facingMode === 'user' ? 'user' : previousFacingMode,
+          );
           if (this.disposed) {
             track.stop();
             return;
@@ -641,8 +645,7 @@ export class WebRtcRoom {
       }
       throw new Error('Không thể đổi camera.');
     }
-    this.activeVideoFacingMode = facingMode;
-    await this.attachLocalVideoTrack(track);
+    await this.attachLocalVideoTrack(track, facingMode);
     if (this.disposed) {
       track.stop();
       return;
@@ -670,7 +673,10 @@ export class WebRtcRoom {
     }
   }
 
-  private async attachLocalVideoTrack(track: MediaStreamTrack) {
+  private async attachLocalVideoTrack(
+    track: MediaStreamTrack,
+    fallbackFacingMode: 'user' | 'environment' = 'user',
+  ) {
     if (this.disposed) {
       track.stop();
       return;
@@ -679,12 +685,12 @@ export class WebRtcRoom {
     this.localVideoTrack = track;
     const settings = track.getSettings?.();
     this.activeVideoDeviceId = settings?.deviceId ?? this.activeVideoDeviceId;
-    if (
-      settings?.facingMode === 'user' ||
-      settings?.facingMode === 'environment'
-    ) {
-      this.activeVideoFacingMode = settings.facingMode;
-    }
+    // Desktop webcams may omit facingMode. Never reuse the previous lens
+    // after a track replacement or a camera restart.
+    this.activeVideoFacingMode =
+      settings?.facingMode === 'user' || settings?.facingMode === 'environment'
+        ? settings.facingMode
+        : fallbackFacingMode;
     if (previous && previous !== track) previous.stop();
     const localStream = this.buildLocalStream();
     for (const entry of this.peers.values()) {

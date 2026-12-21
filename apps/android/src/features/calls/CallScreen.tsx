@@ -352,13 +352,13 @@ function VideoStage({
         >
           {useTexturePreview ? (
             <LocalPreview
-              mirror={false}
+              mirror={room.isFrontCamera}
               streamURL={localStreamUrl}
               style={s.pipVideo}
             />
           ) : (
             <RTCView
-              mirror={false}
+              mirror={room.isFrontCamera}
               objectFit="cover"
               streamURL={localStreamUrl}
               zOrder={1}

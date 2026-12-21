@@ -152,7 +152,6 @@ export function CallExperience({
   const [microphone, setMicrophone] = useState(true);
   const [camera, setCamera] = useState(true);
   const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
-  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const [swapped, setSwapped] = useState(false);
@@ -213,7 +212,6 @@ export function CallExperience({
     setIsMinimized(false);
     setChromeHidden(false);
     setReconnecting(false);
-    setFacingMode('user');
   }, [call?.id]);
 
   useEffect(() => {
@@ -326,6 +324,7 @@ export function CallExperience({
             key: `local:${mediaRoom.localVideo.id}`,
             track: mediaRoom.localVideo,
             local: true,
+            mirrorPreview: mediaRoom.isFrontCamera,
             kind: 'video',
             participantIdentity: user.id,
             participantName: user.displayName || 'Bạn',
@@ -819,22 +818,20 @@ export function CallExperience({
           videoDevices[(currentIndex + 1) % videoDevices.length];
         if (nextDevice?.deviceId) {
           await room.switchCameraDevice(nextDevice.deviceId);
-          setFacingMode('user');
           setError('');
           return;
         }
       }
 
-      const nextFacing: 'user' | 'environment' =
-        facingMode === 'user' ? 'environment' : 'user';
-      await room.switchCameraFacing(nextFacing);
-      setFacingMode(nextFacing);
+      await room.switchCameraFacing(
+        room.isFrontCamera ? 'environment' : 'user',
+      );
       setError('');
     } catch (failure) {
       if (!room.isVideoEnabled) setCamera(false);
       setError(describeMediaFailure('video', failure, ['camera']));
     }
-  }, [call?.type, camera, facingMode, room, videoDevices]);
+  }, [call?.type, camera, room, videoDevices]);
 
   async function rejoin() {
     if (!call || busy || ending) return;

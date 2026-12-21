@@ -337,6 +337,7 @@ test('WebRtcRoom stops active local video track before requesting new camera (An
   let activeHardwareLocks = 0;
   const events = [];
   let failRearCamera = false;
+  let reportFacingMode = true;
 
   function makeFakeTrack(id, settings) {
     activeHardwareLocks++;
@@ -414,7 +415,7 @@ test('WebRtcRoom stops active local video track before requesting new camera (An
       const track = makeFakeTrack(nextId, {
         deviceId:
           deviceId ?? (facing === 'environment' ? 'rear-cam' : 'front-cam'),
-        facingMode: facing ?? 'user',
+        facingMode: reportFacingMode ? (facing ?? 'user') : undefined,
       });
       return new FakeMediaStream([track]);
     },
@@ -446,12 +447,14 @@ test('WebRtcRoom stops active local video track before requesting new camera (An
     assert.equal(activeHardwareLocks, 1);
     const firstTrack = room.localVideo;
     assert.ok(firstTrack);
+    assert.equal(room.isFrontCamera, true);
 
     // Switching facingMode must release front track BEFORE getUserMedia runs.
     await room.switchCameraFacing('environment');
     assert.equal(firstTrack.readyState, 'ended');
     assert.equal(activeHardwareLocks, 1);
     assert.equal(room.localVideo.getSettings().facingMode, 'environment');
+    assert.equal(room.isFrontCamera, false);
     assert.ok(
       events.includes('gum:environment:locks=0'),
       `expected 0 active locks before rear getUserMedia, got: ${events.join(', ')}`,
@@ -464,6 +467,7 @@ test('WebRtcRoom stops active local video track before requesting new camera (An
     assert.equal(activeHardwareLocks, 1);
     assert.equal(room.getActiveVideoDeviceId(), 'front-cam');
     assert.ok(events.includes('gum:front-cam:locks=0'));
+    assert.equal(room.isFrontCamera, true);
 
     // If switching to rear fails, room must recover the previous front camera before rethrowing.
     failRearCamera = true;
@@ -474,6 +478,17 @@ test('WebRtcRoom stops active local video track before requesting new camera (An
     assert.equal(room.isVideoEnabled, true);
     assert.equal(activeHardwareLocks, 1);
     assert.equal(room.getActiveVideoDeviceId(), 'front-cam');
+    assert.equal(room.isFrontCamera, true);
+
+    // A browser can omit facingMode. Switching and reopening the default
+    // camera must still update the mirror state in the preview.
+    reportFacingMode = false;
+    failRearCamera = false;
+    await room.switchCameraFacing('environment');
+    assert.equal(room.isFrontCamera, false);
+    await room.setCameraEnabled(false);
+    await room.setCameraEnabled(true);
+    assert.equal(room.isFrontCamera, true);
 
     await room.disconnect();
     assert.equal(activeHardwareLocks, 0);

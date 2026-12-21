@@ -589,6 +589,10 @@
   transform: none;
 }
 
+.call-track.video.local.mirror-preview video {
+  transform: scaleX(-1);
+}
+
 .call-track.video.is-primary {
   position: absolute;
   inset: 0;

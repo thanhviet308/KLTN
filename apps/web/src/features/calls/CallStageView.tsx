@@ -38,6 +38,7 @@ export interface MediaTrackItem {
   key: string;
   track: MediaStreamTrack;
   local: boolean;
+  mirrorPreview?: boolean;
   kind: 'audio' | 'video';
   participantIdentity: string;
   participantName: string;
@@ -151,6 +152,7 @@ function AttachedTrack({
     'call-track',
     item.kind,
     item.local ? 'local' : 'remote',
+    item.local && item.mirrorPreview ? 'mirror-preview' : '',
     roleClass,
     isPip ? `corner-${pipCorner}` : '',
     isPrimary && videoFit === 'cover' ? 'fit-cover' : '',
