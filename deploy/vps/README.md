@@ -2,6 +2,14 @@
 
 Compose chạy API và migration. SQL Server 2022 chạy trong container riêng trên VPS. Sao chép `deploy/vps/.env.example` sang `deploy/vps/.env` rồi cấu hình tài khoản SQL Server và các secret ứng dụng. Từ container API, kết nối đến `host.docker.internal:14330/pingpong`. DATABASE_URL và DATABASE_DIRECT_URL phải trỏ cùng database.
 
+## Firebase Cloud Messaging
+
+Đặt tệp JSON của tài khoản dịch vụ gửi FCM tại `$HOME/.config/pingpong/fcm.json` của người dùng triển khai, ngoài thư mục Git. Đặt quyền `0700` cho thư mục và `0600` cho tệp. Trên VPS BKNS, UID của người dùng triển khai và của `node` trong container đều là 1000.
+
+Khi có tệp này, `deploy.sh` tự thêm `-f deploy/vps/compose.fcm.yml` sau `-f deploy/vps/compose.yml`. Nếu tạo lại container API thủ công, dùng cùng hai tệp Compose. Cả hai slot API nhận đường dẫn qua `FCM_CREDENTIALS_FILE`. Container migration không được gắn khóa. Sau khi thay khóa, tạo lại container API và kiểm tra quyền gửi trước khi thu hồi khóa cũ.
+
+Web Push cần thêm tệp `$HOME/.config/pingpong/vapid.json` có hai trường `publicKey` và `privateKey` do `web-push.generateVAPIDKeys()` sinh một lần, cùng quyền `0600`. Container nhận đường dẫn qua `WEB_PUSH_CREDENTIALS_FILE`. Giữ cặp khóa ổn định qua các lần phát hành. Khi thay khóa Web Push, người dùng phải đăng ký lại trên trình duyệt. API kiểm tra phiên và quyền trong cuộc trò chuyện trước khi gửi, chỉ đưa tên người gửi và loại sự kiện lên thông báo.
+
 ## Chuyển dữ liệu hiện có
 
 Tạo schema trong một database SQL Server trống bằng migration foundation trước khi nhập dữ liệu. Giữ khóa mã hóa tin nhắn hiện tại. Trong cửa sổ bảo trì, dừng các luồng ghi, chuyển phần dữ liệu cuối và đối chiếu số bản ghi, khóa và quan hệ trước khi chuyển API. Bản sao chỉ chứa bảng và dữ liệu thiếu các ràng buộc cần cho ứng dụng.

@@ -18,6 +18,7 @@ import * as api from '../../api';
 import { acquireChatSocket } from '../../realtime';
 import { clientMessageId } from '../../utils';
 import { AudioRoute } from './audio-route';
+import { nativePush, useAndroidPush } from '../../push';
 import {
   applyCall,
   canJoin,
@@ -85,10 +86,12 @@ function failureMessage(error: unknown) {
 export function CallProvider({
   user,
   onExpired,
+  onOpen,
   children,
 }: {
   user: api.User;
   onExpired: () => void;
+  onOpen?: (conversation: api.Conversation, messageId?: string) => void;
   children: React.ReactNode;
 }) {
   const [call, setCall] = useState<Call>();
@@ -170,6 +173,12 @@ export function CallProvider({
       }
       const previous = current.current;
       const myStatus = findParticipant(next, user.id)?.status;
+      if (
+        next.status !== 'ringing' ||
+        myStatus !== 'invited' ||
+        AppState.currentState === 'active'
+      )
+        nativePush?.cancel(nextIdKey);
       const leftCall =
         myStatus === 'left' ||
         myStatus === 'rejected' ||
@@ -625,6 +634,31 @@ export function CallProvider({
     };
   }, [closeMedia, onExpired, receive, user.id]);
 
+  useAndroidPush(user.id, async action => {
+    if (action.action === 'message') {
+      const result = await api.authenticated<{
+        conversation: api.Conversation;
+      }>(`/conversations/${action.conversationId}`);
+      if (alive.current) onOpen?.(result.conversation, action.id);
+      return;
+    }
+    const { call: next } = await api.authenticated<CallResponse>(
+      `/calls/${action.id}`,
+    );
+    if (!alive.current || !sameId(next.id, action.id)) return;
+    receive(next);
+    const selected = current.current;
+    if (
+      !selected ||
+      !sameId(selected.id, next.id) ||
+      !isInvited(selected, user.id) ||
+      Date.parse(selected.ringExpiresAt) <= Date.now()
+    )
+      return;
+    if (action.action === 'answer') await join();
+    if (action.action === 'reject') await hangup();
+  });
+
   const conversationId = call?.conversationId;
   useEffect(() => {
     if (!conversationId) {
@@ -674,7 +708,8 @@ export function CallProvider({
     if (!ringDeadline) return;
     const remaining = Date.parse(ringDeadline) - Date.now();
     if (!(remaining > 0)) return;
-    Vibration.vibrate([0, 500, 1000], true);
+    if (AppState.currentState !== 'background')
+      Vibration.vibrate([0, 500, 1000], true);
     const timer = setTimeout(() => Vibration.cancel(), remaining);
     return () => {
       clearTimeout(timer);

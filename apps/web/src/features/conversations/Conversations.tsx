@@ -33,6 +33,7 @@ import {
 } from '../../lib/chat-model';
 import { CallExperience, type StartCall } from '../calls/CallExperience';
 import { playMessageSound } from '../../lib/notification-sounds';
+import { refreshPush, wantsPush } from '../../lib/push';
 import { SharedMediaDialog } from './SharedMediaDialog';
 import {
   ArrowLeft,
@@ -172,6 +173,7 @@ export function Conversations({
     setMuted(next);
     try {
       localStorage.setItem(`chat-muted:${user.id}`, JSON.stringify(next));
+      refreshPush(user.id);
     } catch {
       /* Keep working in memory when storage is unavailable. */
     }
@@ -799,7 +801,18 @@ export function Conversations({
         !visibleConversation &&
         !mutedRef.current[normalizedConversationId]
       ) {
-        void playMessageSound();
+        const background = document.hidden || !document.hasFocus();
+        if (!background || !wantsPush(user.id)) void playMessageSound();
+        if (background && message.type !== 'call')
+          api
+            .getDesktopBridge()
+            ?.notifyMessage?.(
+              user.id,
+              message.conversationId,
+              existingTarget?.peer?.displayName ||
+                existingTarget?.title ||
+                'PingPong',
+            );
         setIncomingNotice(message);
       }
       if (!conversationIds.current.includes(normalizedConversationId))

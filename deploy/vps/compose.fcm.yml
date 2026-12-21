@@ -1,0 +1,21 @@
+# Grant the API slots read-only access to FCM without changing Google credentials
+# for other clients (e.g. Vertex AI) or exposing the key to migrations.
+x-fcm: &fcm
+  environment:
+    FCM_CREDENTIALS_FILE: /run/secrets/pingpong-fcm.json
+    WEB_PUSH_CREDENTIALS_FILE: /run/secrets/pingpong-vapid.json
+  secrets:
+    - source: fcm
+      target: pingpong-fcm.json
+    - source: vapid
+      target: pingpong-vapid.json
+
+services:
+  api: *fcm
+  api-green: *fcm
+
+secrets:
+  fcm:
+    file: ${HOME}/.config/pingpong/fcm.json
+  vapid:
+    file: ${HOME}/.config/pingpong/vapid.json

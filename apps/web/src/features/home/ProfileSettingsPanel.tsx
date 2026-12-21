@@ -26,6 +26,12 @@ import {
 import type { BusinessCheckoutSignal } from '@chat/contracts';
 import * as api from '../../lib/api';
 import { isStandalone, supportsBadge } from '../../lib/pwa';
+import {
+  needsHomeScreen,
+  supportsPush,
+  wantsPush,
+  togglePush,
+} from '../../lib/push';
 import { Avatar } from '../../components/Avatar';
 import {
   MAX_AVATAR_SOURCE_BYTES,
@@ -85,6 +91,26 @@ export function ProfileSettingsPanel({
 }) {
   const [name, setName] = useState(user.displayName);
   const [requestingBadge, setRequestingBadge] = useState(false);
+  const [push, setPush] = useState(() => wantsPush(user.id));
+  const [switching, setSwitching] = useState(false);
+  async function switchPush() {
+    setSwitching(true);
+    try {
+      if (await togglePush(user.id, !push)) {
+        setPush(!push);
+        onError('');
+      } else
+        onError(
+          'Hãy cho phép PingPong gửi thông báo trong cài đặt thiết bị hoặc trình duyệt.',
+        );
+    } catch {
+      onError(
+        'Chưa thể cập nhật thông báo. Kiểm tra kết nối và quyền thông báo, rồi thử lại.',
+      );
+    } finally {
+      setSwitching(false);
+    }
+  }
   async function toggleBadge() {
     setRequestingBadge(true);
     try {
@@ -374,6 +400,46 @@ export function ProfileSettingsPanel({
               </button>
             </div>
 
+            {!runningInDesktop &&
+              (needsHomeScreen() ? (
+                <div className="account-desktop-banner">
+                  <span className="account-tile-icon tone-sage">
+                    <Bell size={19} />
+                  </span>
+                  <span className="account-tile-copy">
+                    <strong>Thông báo trên iPhone</strong>
+                    <small>
+                      Trong Safari, chọn Chia sẻ → Thêm vào Màn hình chính. Mở
+                      PingPong từ biểu tượng mới để bật thông báo trên iOS 16.4
+                      trở lên.
+                    </small>
+                  </span>
+                </div>
+              ) : (
+                supportsPush() && (
+                  <button
+                    type="button"
+                    className={`account-desktop-banner${push ? ' is-active' : ''}`}
+                    aria-pressed={push}
+                    disabled={switching}
+                    onClick={switchPush}
+                  >
+                    <span className="account-tile-icon tone-sage">
+                      <Bell size={19} aria-hidden="true" />
+                    </span>
+                    <span className="account-tile-copy">
+                      <strong>Thông báo tin nhắn và cuộc gọi</strong>
+                      <small>
+                        Hiện tên người gửi trên thiết bị này khi PingPong chạy
+                        nền hoặc đã đóng.
+                      </small>
+                    </span>
+                    <span className="account-inline-status">
+                      {switching ? 'Đang lưu…' : push ? 'Tắt' : 'Bật'}
+                    </span>
+                  </button>
+                )
+              ))}
             {runningInDesktop ? (
               <div className="account-desktop-banner is-active" role="status">
                 <span className="account-tile-icon tone-sage">

@@ -224,6 +224,22 @@ function buildTrayMenu(): Menu {
         void mainWindow?.loadURL(targetUrl);
       },
     },
+    ...(process.platform === 'win32' &&
+    app.isPackaged &&
+    !process.env.PORTABLE_EXECUTABLE_FILE
+      ? [
+          {
+            label: 'Khởi động cùng Windows',
+            type: 'checkbox' as const,
+            checked: app.getLoginItemSettings({ args: ['--tray'] }).openAtLogin,
+            click: (item: Electron.MenuItem) =>
+              app.setLoginItemSettings({
+                openAtLogin: item.checked,
+                args: ['--tray'],
+              }),
+          },
+        ]
+      : []),
     { type: 'separator' },
     {
       label: 'Thu nhỏ xuống khay hệ thống khi bấm Đóng (X)',
@@ -360,6 +376,7 @@ function createMainWindow(): void {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      backgroundThrottling: false,
     },
   });
 
@@ -373,7 +390,7 @@ function createMainWindow(): void {
   }
 
   mainWindow.once('ready-to-show', () => {
-    mainWindow?.show();
+    if (!tray || !process.argv.includes('--tray')) mainWindow?.show();
   });
 
   const persistBounds = () => {
@@ -532,7 +549,69 @@ if (!gotSingleInstanceLock) {
     }
   });
 
-  ipcMain.on('pingpong:incoming-call', () => {
+  const messages = new Map<string, Notification>();
+  let incoming: Notification | undefined;
+  const trusted = (event: Electron.IpcMainEvent) =>
+    !!mainWindow &&
+    event.sender === mainWindow.webContents &&
+    event.senderFrame === mainWindow.webContents.mainFrame &&
+    isTrustedAppOrigin(event.senderFrame.url, targetOrigin);
+  ipcMain.on(
+    'pingpong:message',
+    (event, user: unknown, id: unknown, title: unknown) => {
+      if (
+        !trusted(event) ||
+        !Notification.isSupported() ||
+        mainWindow?.isFocused() ||
+        typeof user !== 'string' ||
+        typeof id !== 'string' ||
+        typeof title !== 'string' ||
+        ![user, id].every((v) => /^[a-f0-9-]{36}$/i.test(v))
+      )
+        return;
+      const notice = new Notification({
+        title: title.slice(0, 100),
+        body: 'Bạn có tin nhắn mới',
+        silent: true,
+      });
+      messages.get(id)?.close();
+      messages.set(id, notice);
+      notice.on('click', () => {
+        showAndFocusWindow();
+        mainWindow?.webContents.send('pingpong:open-message', user, id);
+      });
+      notice.on('close', () => {
+        if (messages.get(id) === notice) messages.delete(id);
+      });
+      notice.show();
+    },
+  );
+  function closeCall() {
+    incoming?.close();
+    incoming = undefined;
+    mainWindow?.flashFrame(false);
+  }
+  ipcMain.on('pingpong:end-call', (event) => {
+    if (trusted(event)) closeCall();
+  });
+  ipcMain.on('pingpong:clear-notifications', (event) => {
+    if (!trusted(event)) return;
+    closeCall();
+    for (const notice of messages.values()) notice.close();
+    messages.clear();
+  });
+  ipcMain.on('pingpong:incoming-call', (event) => {
+    if (!trusted(event)) return;
+    closeCall();
+    if (!mainWindow?.isFocused() && Notification.isSupported()) {
+      incoming = new Notification({
+        title: 'PingPong',
+        body: 'Có cuộc gọi đến. Mở PingPong để trả lời.',
+        silent: true,
+      });
+      incoming.on('click', showAndFocusWindow);
+      incoming.show();
+    }
     showAndFocusWindow();
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.flashFrame(true);

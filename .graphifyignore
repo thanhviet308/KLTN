@@ -7,6 +7,11 @@
 **/*.jks
 **/*.keystore
 **/credentials.json
+**/google-services*.json
+**/service-account*.json
+**/*-firebase-adminsdk-*.json
+**/pingpong-ffd9e-*.json
+**/build/**
 **/auth.json
 **/secrets/**
 storage/

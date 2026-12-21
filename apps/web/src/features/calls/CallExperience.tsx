@@ -647,12 +647,14 @@ export function CallExperience({
     const onConnect = () => {
       void syncCalls();
     };
+    window.addEventListener('focus', onConnect);
     client.on('call:incoming', onIncoming);
     client.on('call:updated', onUpdated);
     client.on('connect', onConnect);
     void syncCalls();
     return () => {
       disposed = true;
+      window.removeEventListener('focus', onConnect);
       client.off('call:incoming', onIncoming);
       client.off('call:updated', onUpdated);
       client.off('connect', onConnect);
@@ -960,7 +962,11 @@ export function CallExperience({
 
   useEffect(() => {
     if (!incoming) return;
-    return startIncomingCallRingtone();
+    const stop = startIncomingCallRingtone();
+    return () => {
+      stop();
+      api.getDesktopBridge()?.endIncomingCall?.();
+    };
   }, [incoming, call?.id]);
 
   const remoteVideoCount = tracks.filter(

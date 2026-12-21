@@ -27,6 +27,7 @@ import { Conversations } from '../conversations/Conversations';
 import { CloudAvatar } from '../conversations/CloudAvatar';
 import { AiChatbox } from '../ai/AiChatbox';
 import { NotificationCenter } from '../notifications/NotificationCenter';
+import { listenForNotifications } from '../../lib/push';
 import type { NotificationDestination } from '../notifications/notification-model';
 import { Avatar } from '../../components/Avatar';
 import { PingPongLogo } from '../../components/PingPongLogo';
@@ -171,6 +172,16 @@ export function Home({
     };
   }, []);
   useEffect(() => installAudioUnlock(), []);
+  useEffect(
+    () =>
+      listenForNotifications(user.id, (id) => {
+        setAccountOpen(false);
+        setAiChatOpen(false);
+        setOpenConversationId({ id, key: ++navSeq.current });
+        setTab('conversations');
+      }),
+    [user.id],
+  );
   const userRef = useRef(user);
   userRef.current = user;
   const onUserRef = useRef(onUser);
@@ -223,10 +234,27 @@ export function Home({
         })
         .catch(() => {});
     };
+    const visibility = () => {
+      if (client.connected)
+        client.emit(
+          'push:visible',
+          document.visibilityState === 'visible' && document.hasFocus(),
+        );
+    };
+    client.on('connect', visibility);
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('focus', visibility);
+    window.addEventListener('blur', visibility);
+    visibility();
     client.on('account:business-updated', onBusinessUpdated);
     return () => {
       stopped = true;
       client.off('account:business-updated', onBusinessUpdated);
+      client.off('connect', visibility);
+      if (client.connected) client.emit('push:visible', false);
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('focus', visibility);
+      window.removeEventListener('blur', visibility);
       hub.release();
     };
   }, [user.id, setNotice]);

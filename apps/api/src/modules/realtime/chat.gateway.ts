@@ -36,6 +36,7 @@ import {
 } from './realtime.dto';
 
 interface Connection {
+  sessionId: string;
   token: string;
   userId: string;
   role: string;
@@ -190,6 +191,7 @@ export class ChatGateway
     this.connections.set(socket.id, {
       token,
       userId: principal.user.id,
+      sessionId: principal.sessionId,
       role: principal.user.role,
       displayName: principal.user.displayName,
       expiresAt: claims.exp * 1000,
@@ -336,6 +338,7 @@ export class ChatGateway
     const connection = this.connections.get(socket.id);
     if (!connection) return;
     this.connections.delete(socket.id);
+    this.events.viewingSession?.(socket.id);
     this.leaveAllWebRtcCalls(socket.id);
     if (!this.isUserOnline(connection.userId)) {
       const activeAt = new Date();
@@ -426,6 +429,16 @@ export class ChatGateway
     } finally {
       if (connection && acquired) connection.pending--;
     }
+  }
+
+  @SubscribeMessage('push:visible')
+  pushVisible(socket: Socket, visible: unknown) {
+    const connection = this.connections.get(socket.id);
+    if (connection)
+      this.events.viewingSession(
+        socket.id,
+        visible === true ? connection.sessionId : undefined,
+      );
   }
 
   @SubscribeMessage('presence:sync')

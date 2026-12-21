@@ -13,6 +13,8 @@ import type { User } from '../database/entities/user.entity';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- ValidationPipe metadata.
 import { PageDto } from '../../common/page.dto';
 import { NotificationsService } from './notifications.service';
+import { RealtimeEventsModule } from '../realtime/realtime-events.module';
+import { PushController, PushService } from './push.service';
 
 @Controller('notifications')
 export class NotificationsController {
@@ -38,7 +40,8 @@ export class NotificationsController {
 }
 
 @Module({
-  controllers: [NotificationsController],
-  providers: [NotificationsService],
+  imports: [RealtimeEventsModule],
+  controllers: [NotificationsController, PushController],
+  providers: [NotificationsService, PushService],
 })
 export class NotificationsModule {}

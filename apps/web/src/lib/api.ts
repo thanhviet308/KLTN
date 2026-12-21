@@ -46,6 +46,12 @@ export interface PingPongDesktopBridge {
   platform?: string;
   version?: string;
   setUnreadCount?: (count: number) => void;
+  notifyMessage?: (user: string, id: string, title: string) => void;
+  onNotificationClick?: (
+    handler: (user: string, id: string) => void,
+  ) => () => void;
+  endIncomingCall?: () => void;
+  clearNotifications?: () => void;
   openExternal?: (url: string) => Promise<void>;
 }
 
@@ -739,6 +745,7 @@ export function clearSession() {
   initialConversationsPromise = undefined;
   setSessionHint(false);
   getDesktopBridge()?.setUnreadCount?.(0);
+  getDesktopBridge()?.clearNotifications?.();
   blockedUntil = 0;
   nextBackgroundAt = 0;
   for (const key of fileUrlCache.keys()) revokeCachedUrl(key);

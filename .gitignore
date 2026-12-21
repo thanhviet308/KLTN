@@ -25,6 +25,10 @@ local.properties
 !debug.keystore
 credentials*.json
 service-account*.json
+google-services*.json
+*-firebase-adminsdk-*.json
+pingpong-ffd9e-*.json
+**/secrets/
 deploy/vps/postgres.env
 deploy/vps/backups/
 /.sharp-vps-transfer/

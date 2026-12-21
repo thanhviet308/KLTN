@@ -32,6 +32,12 @@ export class DeviceToken {
   @Column({ type: 'nvarchar', length: 16 }) platform!: 'web' | 'android';
   @Column({ type: 'nvarchar', length: 850, unique: true, select: false })
   token!: string;
+  @Column({ name: 'session_id', type: 'uniqueidentifier', nullable: true })
+  sessionId!: string | null;
+  @Column({ type: 'nvarchar', length: 'MAX', nullable: true, select: false })
+  destination!: string | null;
+  @Column({ type: 'nvarchar', length: 'MAX', nullable: true, select: false })
+  muted!: string | null;
   @Column({ name: 'revoked_at', type: 'datetimeoffset', nullable: true })
   revokedAt!: Date | null;
   @CreateDateColumn({ name: 'created_at', type: 'datetimeoffset' })

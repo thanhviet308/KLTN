@@ -237,7 +237,7 @@ function SignedInShell({
   const presence = usePresence(user.id, onExpired);
   const [openBusinessToken, setOpenBusinessToken] = useState(0);
   return (
-    <CallProvider user={user} onExpired={onExpired}>
+    <CallProvider user={user} onExpired={onExpired} onOpen={onOpen}>
       <View
         style={[
           styles.page,

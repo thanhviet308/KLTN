@@ -31,10 +31,7 @@ cùng project mà Web đang sử dụng. Ứng dụng lấy token ngắn hạn t
 không đưa API secret vào ứng dụng. Tích hợp native theo
 [hướng dẫn LiveKit React Native](https://docs.livekit.io/transport/sdk-platforms/react-native/).
 
-Phạm vi hiện tại là cuộc gọi khi ứng dụng đang mở. Đánh thức ứng dụng khi đã
-bị đóng và nhận cuộc gọi lúc khóa màn hình cần push notification và tích hợp
-dịch vụ cuộc gọi Android ở bước tiếp theo; chưa cam kết duy trì cuộc gọi khi
-Android đưa ứng dụng xuống nền.
+Sau khi đăng nhập, cho phép PingPong gửi thông báo. Android dùng FCM cho tin nhắn và cuộc gọi khi chạy nền. Chạm thông báo tin nhắn để mở hội thoại. Nút nghe hoặc từ chối mở ứng dụng và kiểm tra trạng thái cuộc gọi trước khi xử lý. Android có thể yêu cầu mở khóa màn hình. Nếu đã chọn Buộc dừng, hãy mở lại ứng dụng. Kiểm tra quyền thông báo, kênh Cuộc gọi đến và chế độ Không làm phiền nếu không nghe chuông.
 
 ### Kiểm thử trên thiết bị
 
@@ -47,6 +44,12 @@ Dùng hai tài khoản đã kết bạn, một trên Web và một trên Android
 5. Tắt mạng rồi bật lại; kiểm tra nhãn kết nối lại và không xuất hiện cuộc gọi trùng.
 6. Cúp từ Web trong lúc Android đang kết nối: Android phải dừng mic/camera.
 7. Kiểm tra thẻ lịch sử cuộc gọi nhỡ/từ chối/kết thúc và thời lượng trong chat.
+
+## Cấu hình Firebase Cloud Messaging
+
+Tải `google-services.json` cho ứng dụng `com.pingpong.android` từ Firebase Console và đặt tại `apps/android/android/app/google-services.json` tính từ gốc repo. Gradle chỉ bật Firebase Messaging khi có tệp này. Có thể chạy bản debug không dùng Firebase nếu thiếu tệp.
+
+Khóa riêng của tài khoản dịch vụ FCM chỉ dùng trên [máy chủ](../../deploy/vps/README.md#firebase-cloud-messaging). Không đưa khóa đó vào Android hoặc GitHub Actions.
 
 ## Chạy debug
 
@@ -88,14 +91,15 @@ npm.cmd test --workspace=@chat/android -- --runInBand
    ```
 
 2. Trong GitHub, mở **Settings → Secrets and variables → Actions** của repository.
-   Tạo bốn repository secrets. Không đưa giá trị vào Git, tệp cấu hình hoặc log.
+   Tạo các repository secrets sau. Không đưa giá trị vào Git hoặc log.
 
-   | Secret                      | Giá trị                                                |
-   | --------------------------- | ------------------------------------------------------ |
-   | `ANDROID_KEYSTORE_BASE64`   | Nội dung nhị phân của kho khóa đã mã hóa Base64        |
-   | `ANDROID_KEYSTORE_PASSWORD` | Mật khẩu kho khóa                                      |
-   | `ANDROID_KEY_ALIAS`         | Tên khóa, ví dụ `pingpong`                             |
-   | `ANDROID_KEY_PASSWORD`      | Mật khẩu khóa, giống mật khẩu kho với lệnh PKCS12 trên |
+   | Secret                         | Giá trị                                                           |
+   | ------------------------------ | ----------------------------------------------------------------- |
+   | `ANDROID_KEYSTORE_BASE64`      | Nội dung nhị phân của kho khóa đã mã hóa Base64                   |
+   | `ANDROID_KEYSTORE_PASSWORD`    | Mật khẩu kho khóa                                                 |
+   | `ANDROID_KEY_ALIAS`            | Tên khóa, ví dụ `pingpong`                                        |
+   | `ANDROID_KEY_PASSWORD`         | Mật khẩu khóa, giống mật khẩu kho với lệnh PKCS12 trên            |
+   | `ANDROID_GOOGLE_SERVICES_JSON` | Nội dung JSON gốc của tệp `google-services.json` dành cho Android |
 
    Nếu đã đăng nhập GitHub CLI, có thể đưa trực tiếp kho khóa vào secret bằng
    PowerShell mà không in nội dung ra màn hình.

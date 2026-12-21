@@ -47,7 +47,22 @@ export interface AdminRealtimePayload {
 @Injectable()
 export class RealtimeEvents {
   private readonly logger = new Logger(RealtimeEvents.name);
+  private readonly viewing = new Map<string, string>();
+  viewingSession(socket: string, sessionId?: string) {
+    if (sessionId) this.viewing.set(socket, sessionId.toLowerCase());
+    else this.viewing.delete(socket);
+  }
+  isViewing(sessionId: string) {
+    const id = sessionId.toLowerCase();
+    for (const current of this.viewing.values())
+      if (current === id) return true;
+    return false;
+  }
   private listener?: (event: ChatEvent) => void;
+  private pushListener?: (event: ChatEvent) => void;
+  onPush(listener?: (event: ChatEvent) => void) {
+    this.pushListener = listener;
+  }
   private accessListener?: (userId: string, status?: string) => void;
   private friendshipListener?: (
     userA: string,
@@ -108,6 +123,7 @@ export class RealtimeEvents {
   }
 
   close() {
+    this.viewing.clear();
     this.listener = undefined;
     this.accessListener = undefined;
     this.friendshipListener = undefined;
@@ -119,6 +135,7 @@ export class RealtimeEvents {
   publish(event: ChatEvent) {
     try {
       this.listener?.(event);
+      this.pushListener?.(event);
     } catch {
       this.logger.error({ code: 'REALTIME_DELIVERY_FAILED' });
     }

@@ -8,7 +8,7 @@ import com.oney.WebRTCModule.LocalPreviewManager
 
 class AudioRoutePackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-    listOf(AudioRouteModule(reactContext), AppUpdateModule(reactContext))
+    listOf(AudioRouteModule(reactContext), AppUpdateModule(reactContext), PushModule(reactContext))
 
   override fun createViewManagers(
     reactContext: ReactApplicationContext,

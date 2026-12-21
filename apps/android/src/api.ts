@@ -1,3 +1,4 @@
+import { NativeModules } from 'react-native';
 import * as Keychain from 'react-native-keychain';
 import ReactNativeBlobUtil from 'react-native-blob-util';
 
@@ -166,6 +167,7 @@ async function storeRefreshToken(refreshToken: string) {
 }
 
 async function clearLocalSession() {
+  void NativeModules.PingPongPush?.bind('').catch(() => {});
   access = undefined;
   expiresAt = 0;
   currentUser = undefined;

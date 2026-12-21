@@ -44,6 +44,9 @@ printf 'VPS checkout updated to %s\n' "$expected_commit"
 [[ -f deploy/vps/.env ]] || { echo 'Code updated, but deployment stopped: create deploy/vps/.env using .env.example' >&2; exit 1; }
 
 compose=(docker compose --profile blue-green -f deploy/vps/compose.yml)
+if [[ -f "$HOME/.config/pingpong/fcm.json" ]]; then
+  compose+=(-f deploy/vps/compose.fcm.yml)
+fi
 health_url=${DEPLOY_HEALTH_URL:-https://pingpongapi.id.vn/api/v1/health/ready}
 [[ "$health_url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/api/v1/health/ready$ ]] || { echo 'Invalid proxy health URL' >&2; exit 1; }
 revision_health() {
@@ -176,7 +179,7 @@ for script in api-runtime-dependencies.cjs sharp-runtime-smoke.cjs; do
 done
 # Only migrations explicitly reviewed as backwards-compatible may run while
 # Blue is serving traffic. Future pending migrations fail closed until added.
-reviewed_migrations=(SqlServerFoundation1790985600000 DatabaseOptimizations1795219200000 GroupInviteKey1796256000000 BusinessSubscriptions1796342400000 BusinessAutoReplies1796428800000 DemoInvoices1796515200000 PersonalCloud1796601600000 CloudSubscriptions1796688000000 CloudAdmin1796774400000)
+reviewed_migrations=(SqlServerFoundation1790985600000 DatabaseOptimizations1795219200000 GroupInviteKey1796256000000 BusinessSubscriptions1796342400000 BusinessAutoReplies1796428800000 DemoInvoices1796515200000 PersonalCloud1796601600000 CloudSubscriptions1796688000000 CloudAdmin1796774400000 PushDevices1796860800000)
 migration_args=()
 for migration in "${reviewed_migrations[@]}"; do
   migration_args+=("--allow=$migration")
