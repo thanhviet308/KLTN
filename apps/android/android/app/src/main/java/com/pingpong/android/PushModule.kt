@@ -12,6 +12,7 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.graphics.drawable.IconCompat
@@ -34,7 +35,13 @@ internal object PushAlerts {
   val pending = AtomicReference<Bundle?>(null)
   fun settings(ctx: Context) = ctx.getSharedPreferences("push", Context.MODE_PRIVATE)
   fun manager(ctx: Context) = ctx.getSystemService(NotificationManager::class.java)
-  fun cancel(ctx: Context, id: String) = manager(ctx).cancel(id, 1)
+  fun cancel(ctx: Context, id: String) {
+    manager(ctx).cancel(id, 1)
+    IncomingCallActivity.dismiss(id)
+  }
+
+  fun fullScreenAllowed(ctx: Context) =
+    Build.VERSION.SDK_INT < 34 || manager(ctx).canUseFullScreenIntent()
 
   fun channels(ctx: Context) {
     if (Build.VERSION.SDK_INT < 26) return
@@ -49,6 +56,20 @@ internal object PushAlerts {
 
 class PushModule(private val ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ctx) {
   override fun getName() = "PingPongPush"
+
+  @ReactMethod
+  fun canShowFullScreen(promise: Promise) = promise.resolve(PushAlerts.fullScreenAllowed(ctx))
+
+  @ReactMethod
+  fun openFullScreenSettings(promise: Promise) {
+    val activity = ctx.currentActivity
+    if (activity == null || Build.VERSION.SDK_INT < 34) {
+      promise.resolve(false)
+      return
+    }
+    val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}"))
+    promise.resolve(runCatching { activity.startActivity(intent) }.isSuccess)
+  }
 
   @ReactMethod
   fun bind(user: String, promise: Promise) {
@@ -131,13 +152,20 @@ class PingPongMessagingService : FirebaseMessagingService() {
     PushAlerts.channels(this)
     val tag = if (incoming) id else conversation
     fun action(name: String): PendingIntent {
-      val intent = Intent(this, PushActivity::class.java).apply {
+      val screen = name == "screen"
+      val intent = Intent(this, if (screen) IncomingCallActivity::class.java else PushActivity::class.java).apply {
         this.data = Uri.parse("pingpong-internal://notification/$id/$name")
         putExtra("action", name)
         putExtra("id", id)
         putExtra("tag", tag)
         putExtra("recipient", recipient)
         putExtra("conversationId", conversation)
+        if (screen) {
+          putExtra("deadline", deadline)
+          putExtra("video", data["video"] == "1")
+          putExtra("title", data["title"]?.take(100))
+          flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
       }
       return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
@@ -160,7 +188,11 @@ class PingPongMessagingService : FirebaseMessagingService() {
           connection.connectTimeout = 850
           connection.readTimeout = 850
           connection.instanceFollowRedirects = false
-          connection.inputStream.use { BitmapFactory.decodeStream(it) }?.let { person.setIcon(IconCompat.createWithBitmap(it)) }
+          connection.inputStream.use { BitmapFactory.decodeStream(it) }?.let {
+            val icon = android.graphics.Bitmap.createScaledBitmap(it, 144, 144, true)
+            person.setIcon(IconCompat.createWithBitmap(icon))
+            builder.setLargeIcon(icon)
+          }
         }
       }
       val remaining = deadline - System.currentTimeMillis()
@@ -169,6 +201,7 @@ class PingPongMessagingService : FirebaseMessagingService() {
         .setOngoing(true).setTimeoutAfter(remaining)
         .setStyle(NotificationCompat.CallStyle.forIncomingCall(person.build(), action("reject"), action("answer")).setIsVideo(data["video"] == "1"))
         .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
+      if (PushAlerts.fullScreenAllowed(this)) builder.setFullScreenIntent(action("screen"), true)
       if (Build.VERSION.SDK_INT < 26) android.os.Handler(mainLooper).postDelayed({PushAlerts.cancel(this, id)},remaining)
     } else {
       builder.setCategory(NotificationCompat.CATEGORY_MESSAGE).setDefaults(NotificationCompat.DEFAULT_ALL)

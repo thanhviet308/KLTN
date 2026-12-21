@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import './calls.css';
 import * as api from '../../lib/api';
@@ -960,14 +966,59 @@ export function CallExperience({
       ? myParticipant.status === 'invited'
       : call.status === 'ringing');
 
+  const actOnIncoming = useEffectEvent(
+    (id: string, action: 'accept' | 'reject') => {
+      const latest = currentCall.current;
+      if (
+        !incoming ||
+        busy ||
+        ending ||
+        !latest ||
+        latest.id !== id ||
+        call?.id !== id ||
+        !['ringing', 'active'].includes(latest.status) ||
+        !(Date.parse(latest.ringExpiresAt) > Date.now()) ||
+        !latest.participants.some(
+          (p) => sameCallId(p.userId, user.id) && p.status === 'invited',
+        )
+      )
+        return;
+      void transition(action);
+    },
+  );
+  const incomingId = incoming ? call?.id : undefined;
+  const incomingMeta = call && conversationMeta[call.conversationId];
+  const incomingTitle = incomingMeta?.title || 'PingPong';
+  const incomingAvatar = incomingMeta?.peer?.avatarUrl;
+  const incomingVideo = call?.type === 'video';
+  const deadline = Date.parse(call?.ringExpiresAt ?? '');
+
   useEffect(() => {
-    if (!incoming) return;
+    if (!incomingId || !(deadline > Date.now())) return;
     const stop = startIncomingCallRingtone();
+    const bridge = api.getDesktopBridge();
+    const unsubscribe = bridge?.onIncomingAction?.((id, action) =>
+      actOnIncoming(id, action),
+    );
+    const timer = window.setTimeout(stop, deadline - Date.now());
     return () => {
+      window.clearTimeout(timer);
       stop();
-      api.getDesktopBridge()?.endIncomingCall?.();
+      unsubscribe?.();
+      bridge?.endIncomingCall?.();
     };
-  }, [incoming, call?.id]);
+  }, [incomingId, deadline]);
+
+  useEffect(() => {
+    if (!incomingId || !(deadline > Date.now())) return;
+    api.getDesktopBridge()?.revealForIncomingCall?.({
+      id: incomingId,
+      title: incomingTitle,
+      avatar: incomingAvatar,
+      video: incomingVideo,
+      expiresAt: deadline,
+    });
+  }, [incomingId, incomingTitle, incomingAvatar, incomingVideo, deadline]);
 
   const remoteVideoCount = tracks.filter(
     (item) => item.kind === 'video' && !item.local,

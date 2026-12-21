@@ -3,8 +3,10 @@ import type { BusinessCheckoutSignal } from '@chat/contracts';
 import React, { useContext, useEffect, useState } from 'react';
 import {
   Alert,
+  AppState,
   BackHandler,
   KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,12 +17,62 @@ import {
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { launchImageLibrary } from 'react-native-image-picker';
 import * as api from '../../api';
+import { nativePush } from '../../push';
 import { Avatar, InlineNotice, ScreenIntro } from '../../components/Common';
 import { UiGlyph } from '../../components/Icons';
 import { styles } from '../../styles';
 
 const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 const MAX_AVATAR_DATA_URI_LENGTH = 700000;
+
+function CallScreenSetting() {
+  const [allowed, setAllowed] = useState<boolean>();
+  const supported = Platform.OS === 'android' && Number(Platform.Version) >= 34;
+  useEffect(() => {
+    const bridge = nativePush;
+    if (!supported || !bridge?.canShowFullScreen) return;
+    const refresh = () => {
+      void bridge
+        .canShowFullScreen()
+        .then(setAllowed)
+        .catch(() => setAllowed(undefined));
+    };
+    refresh();
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active') refresh();
+    });
+    return () => listener.remove();
+  }, [supported]);
+  if (!supported || !nativePush?.openFullScreenSettings) return null;
+  async function openSettings() {
+    if (!(await nativePush?.openFullScreenSettings().catch(() => false))) {
+      Alert.alert(
+        'Cuộc gọi toàn màn hình',
+        'Trong Cài đặt Android, tìm quyền thông báo toàn màn hình và chọn PingPong.',
+      );
+    }
+  }
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={openSettings}
+      style={({ pressed }) => [accStyles.tileCard, pressed && styles.pressed]}
+    >
+      <View style={[accStyles.tileIcon, accStyles.toneSage]}>
+        <UiGlyph name="phone" color="#1f744c" size={17} />
+      </View>
+      <View style={accStyles.tileCopy}>
+        <Text style={accStyles.tileTitle}>Cuộc gọi toàn màn hình</Text>
+        <Text style={accStyles.tileSubtitle}>
+          {allowed === true
+            ? 'Đã cấp quyền hiển thị khi khóa máy'
+            : 'Mở cài đặt để cho phép hiển thị khi khóa máy'}
+        </Text>
+      </View>
+      <Text style={accStyles.chevronText}>›</Text>
+    </Pressable>
+  );
+}
 
 export function AccountScreen({
   active = true,
@@ -452,6 +504,8 @@ export function AccountScreen({
                 </Pressable>
               )}
             </View>
+
+            <CallScreenSetting />
 
             {/* Group 2: Bảo mật & Phiên đăng nhập */}
             <View style={accStyles.groupBlock}>

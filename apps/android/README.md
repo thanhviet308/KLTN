@@ -49,6 +49,8 @@ Dùng hai tài khoản đã kết bạn, một trên Web và một trên Android
 
 Tải `google-services.json` cho ứng dụng `com.pingpong.android` từ Firebase Console và đặt tại `apps/android/android/app/google-services.json` tính từ gốc repo. Gradle chỉ bật Firebase Messaging khi có tệp này. Có thể chạy bản debug không dùng Firebase nếu thiếu tệp.
 
+Khi khóa máy, Android có thể hiện màn hình cuộc gọi riêng với **Trả lời** và **Từ chối**. Trên Android 14 trở lên, mở **Tài khoản → Cuộc gọi toàn màn hình** để kiểm tra quyền trong cài đặt hệ thống. Khi đang dùng máy hoặc khi quyền này tắt, Android có thể chỉ hiện thông báo cuộc gọi có hai nút. Màn hình cuộc gọi tự đóng khi hết hạn hoặc khi nhận được sự kiện kết thúc. Thử cả hai trạng thái khóa và mở máy, từ chối, nghe máy và hủy cuộc gọi từ phía người gọi.
+
 Khóa riêng của tài khoản dịch vụ FCM chỉ dùng trên [máy chủ](../../deploy/vps/README.md#firebase-cloud-messaging). Không đưa khóa đó vào Android hoặc GitHub Actions.
 
 ## Chạy debug

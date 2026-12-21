@@ -51,6 +51,16 @@ export interface PingPongDesktopBridge {
     handler: (user: string, id: string) => void,
   ) => () => void;
   endIncomingCall?: () => void;
+  revealForIncomingCall?: (call: {
+    id: string;
+    title: string;
+    avatar?: string | null;
+    video: boolean;
+    expiresAt: number;
+  }) => void;
+  onIncomingAction?: (
+    handler: (id: string, action: 'accept' | 'reject') => void,
+  ) => () => void;
   clearNotifications?: () => void;
   openExternal?: (url: string) => Promise<void>;
 }

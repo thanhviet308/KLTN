@@ -28,8 +28,21 @@ contextBridge.exposeInMainWorld('pingpongDesktop', {
   clearNotifications() {
     ipcRenderer.send('pingpong:clear-notifications');
   },
-  revealForIncomingCall() {
-    ipcRenderer.send('pingpong:incoming-call');
+  revealForIncomingCall(call: unknown) {
+    ipcRenderer.send('pingpong:incoming-call', call);
+  },
+  onIncomingAction(
+    listener: (id: string, action: 'accept' | 'reject') => void,
+  ) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      id: string,
+      action: 'accept' | 'reject',
+    ) => listener(id, action);
+    ipcRenderer.on('pingpong:answer-call', handler);
+    return () => {
+      ipcRenderer.removeListener('pingpong:answer-call', handler);
+    };
   },
   reconnect() {
     ipcRenderer.send('pingpong:reconnect');

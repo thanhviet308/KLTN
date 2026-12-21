@@ -90,7 +90,6 @@ export function installAudioUnlock() {
 
 interface DesktopWindowHook {
   flashWindow?: () => void;
-  revealForIncomingCall?: () => void;
 }
 
 function desktopHook(): DesktopWindowHook | undefined {
@@ -107,7 +106,6 @@ export async function playMessageSound() {
 }
 
 export function startIncomingCallRingtone() {
-  desktopHook()?.revealForIncomingCall?.();
   let stopped = false;
   const ring = async () => {
     const audio = await readyContext();

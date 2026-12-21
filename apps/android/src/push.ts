@@ -18,6 +18,8 @@ interface PushBridge {
   bind(user: string): Promise<string | null>;
   cancel(id: string): void;
   takeAction(): Promise<PushAction | null>;
+  canShowFullScreen(): Promise<boolean>;
+  openFullScreenSettings(): Promise<boolean>;
 }
 export const nativePush = NativeModules.PingPongPush as PushBridge | undefined;
 

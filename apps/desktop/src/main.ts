@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { incomingCalls } from './incoming';
 import {
   app,
   BrowserWindow,
@@ -379,6 +380,7 @@ function createMainWindow(): void {
       backgroundThrottling: false,
     },
   });
+  calls = incomingCalls(mainWindow, showAndFocusWindow);
 
   const baseUa = mainWindow.webContents.getUserAgent();
   mainWindow.webContents.setUserAgent(
@@ -522,6 +524,7 @@ function createMainWindow(): void {
     });
 }
 
+let calls: ReturnType<typeof incomingCalls> | undefined;
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
@@ -550,7 +553,6 @@ if (!gotSingleInstanceLock) {
   });
 
   const messages = new Map<string, Notification>();
-  let incoming: Notification | undefined;
   const trusted = (event: Electron.IpcMainEvent) =>
     !!mainWindow &&
     event.sender === mainWindow.webContents &&
@@ -586,36 +588,17 @@ if (!gotSingleInstanceLock) {
       notice.show();
     },
   );
-  function closeCall() {
-    incoming?.close();
-    incoming = undefined;
-    mainWindow?.flashFrame(false);
-  }
   ipcMain.on('pingpong:end-call', (event) => {
-    if (trusted(event)) closeCall();
+    if (trusted(event)) calls?.clear();
   });
   ipcMain.on('pingpong:clear-notifications', (event) => {
     if (!trusted(event)) return;
-    closeCall();
+    calls?.clear();
     for (const notice of messages.values()) notice.close();
     messages.clear();
   });
-  ipcMain.on('pingpong:incoming-call', (event) => {
-    if (!trusted(event)) return;
-    closeCall();
-    if (!mainWindow?.isFocused() && Notification.isSupported()) {
-      incoming = new Notification({
-        title: 'PingPong',
-        body: 'Có cuộc gọi đến. Mở PingPong để trả lời.',
-        silent: true,
-      });
-      incoming.on('click', showAndFocusWindow);
-      incoming.show();
-    }
-    showAndFocusWindow();
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.flashFrame(true);
-    }
+  ipcMain.on('pingpong:incoming-call', (event, raw: unknown) => {
+    if (trusted(event)) calls?.ring(raw);
   });
 
   ipcMain.on('pingpong:reconnect', () => {

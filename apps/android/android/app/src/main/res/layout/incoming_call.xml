@@ -1,0 +1,45 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true" android:fitsSystemWindows="true" android:background="@drawable/call_background">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_horizontal" android:orientation="vertical"
+        android:paddingTop="36dp" android:paddingBottom="48dp" android:paddingHorizontal="20dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="PingPong" android:textStyle="bold" android:textColor="#A5EAD3" android:textSize="17sp"/>
+        <Space android:layout_width="1dp" android:layout_height="20dp" android:layout_weight="1"/>
+        <FrameLayout android:layout_width="132dp" android:layout_height="132dp"
+            android:background="@drawable/call_portrait">
+            <TextView android:id="@+id/initial" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:gravity="center" android:textSize="48sp" android:textColor="#154636" android:importantForAccessibility="no"/>
+            <ImageView android:id="@+id/portrait" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="centerCrop" android:importantForAccessibility="no"/>
+        </FrameLayout>
+        <TextView android:id="@+id/caller" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="24dp" android:gravity="center" android:maxLines="2" android:ellipsize="end"
+            android:textStyle="bold" android:textSize="30sp" android:textColor="#FFFFFF"/>
+        <TextView android:id="@+id/call_kind" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:textSize="18sp" android:textColor="#C4DDD9"/>
+        <Space android:layout_width="1dp" android:layout_height="32dp" android:layout_weight="2"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:baselineAligned="false">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:orientation="vertical" android:gravity="center">
+                <ImageView android:id="@+id/reject" android:layout_width="76dp" android:layout_height="76dp"
+                    android:contentDescription="Từ chối" android:rotation="135" android:src="@drawable/call_phone"
+                    android:scaleType="center" android:focusable="true"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp" android:text="Từ chối" android:textSize="16sp" android:textColor="#FFFFFF"
+                    android:importantForAccessibility="no"/>
+            </LinearLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:orientation="vertical" android:gravity="center">
+                <ImageView android:id="@+id/answer" android:layout_width="76dp" android:layout_height="76dp"
+                    android:contentDescription="Trả lời" android:src="@drawable/call_phone"
+                    android:scaleType="center" android:focusable="true"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp" android:text="Trả lời" android:textSize="16sp" android:textColor="#FFFFFF"
+                    android:importantForAccessibility="no"/>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>
