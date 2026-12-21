@@ -2528,7 +2528,7 @@
     min-height: calc(64px + env(safe-area-inset-top, 0px));
     padding-top: calc(8px + env(safe-area-inset-top, 0px));
     padding-bottom: 8px;
-    background: #fffdf9;
+    background: var(--pp-bg-surface);
     border-color: #e9dfd2;
   }
 

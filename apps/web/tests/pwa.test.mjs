@@ -13,6 +13,11 @@ test('the home screen starts in PingPong and has a matching Apple icon', async (
   assert.equal(manifest.scope, '/');
   const html = await read('../index.html');
   assert.match(html, /rel="manifest" href="\/manifest.webmanifest"/);
+  const tokens = await read('../src/styles/tokens.css');
+  const surface = tokens.match(/--pp-bg-surface:\s*(#[\da-f]{6});/i)?.[1];
+  assert.ok(surface);
+  assert.equal(manifest.theme_color, surface);
+  assert.ok(html.includes(`name="theme-color" content="${surface}"`));
   const icon = manifest.icons.find((icon) => icon.type === 'image/png');
   assert.ok(html.includes('href="' + icon.src + '"'));
   const data = await readFile(new URL('../public' + icon.src, import.meta.url));
