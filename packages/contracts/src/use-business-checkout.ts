@@ -65,7 +65,7 @@ export interface InvoiceBuyer {
 export interface DemoInvoice {
   number: string;
   issuedAt: string;
-  planId: PlanId;
+  planId: PlanId | import('./cloud').CloudPlanId;
   buyer: InvoiceBuyer | null;
   net: number;
   rate: number;

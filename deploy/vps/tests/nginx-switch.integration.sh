@@ -12,7 +12,7 @@ http {
     access_log off;
     include /etc/nginx/conf.d/pingpong-upstream.conf;
     include /fixtures/nginx.conf;
-    server { listen 127.0.0.1:3000; location / { return 200 'blue'; } }
+    server { listen 127.0.0.1:3000; client_max_body_size 1g; location / { return 200 'blue'; } }
     server { listen 127.0.0.1:3001; location / { return 200 'green'; } }
 }
 CONF
@@ -64,6 +64,14 @@ grep -qi '^Access-Control-Allow-Origin: https://www.pingpong.id.vn' /tmp/oversiz
 grep -qi '^Access-Control-Allow-Credentials: true' /tmp/oversize-headers
 grep -q 'FILE_TOO_LARGE' /tmp/oversize-body
 echo 'Nginx 413 payload-limit CORS and JSON error OK'
+
+# The raw upload route alone accepts larger bodies and still proxies to the live slot.
+upload_url=http://127.0.0.1/api/v1/conversations/00000000-0000-4000-8000-000000000001/messages/upload
+test "$(curl --silent --show-error -H 'Host: pingpongapi.id.vn' -H 'Content-Type: application/octet-stream' \
+  --data-binary @/tmp/oversized.bin "$upload_url")" = blue
+test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -X POST -H 'Host: pingpongapi.id.vn' \
+  -H 'Content-Length: 1073741825' "$upload_url")" = 413
+echo 'Nginx upload route accepts 51 MiB, rejects over 1 GiB and reaches the active API'
 
 # A browser must be able to distinguish throttling from a network/CORS error.
 rate_status=200

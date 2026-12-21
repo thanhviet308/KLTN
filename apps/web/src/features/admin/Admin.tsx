@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Cloud,
   Crown,
   FileJson,
   Flag,
@@ -32,6 +33,7 @@ import { PingPongLogo } from '../../components/PingPongLogo';
 import { acquireChatSocket } from '../../lib/realtime';
 import { AdminAuditCompliance } from './AdminAuditCompliance';
 import { AdminBusiness } from './AdminBusiness';
+import { AdminCloud } from './AdminCloud';
 import { AdminUsers } from './AdminUsers';
 import {
   computeChartAxisTicks,
@@ -59,6 +61,7 @@ const icons = {
   overview: LayoutDashboard,
   users: Users,
   business: Crown,
+  cloud: Cloud,
   reports: Flag,
   activity: ClipboardList,
 };
@@ -211,11 +214,17 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
     const hub = acquireChatSocket(user.id);
     const client = hub.socket;
     const onAdminUpdated = (event?: {
-      scope?: 'business' | 'reports';
+      scope?: 'business' | 'reports' | 'cloud';
       action?: string;
       orderCode?: string;
     }) => {
       if (stopped || !event) return;
+      if (event.scope === 'cloud') {
+        setBusinessRefreshSeq((v) => v + 1);
+        if (event.action === 'order_paid')
+          setNotice('Đã nhận thanh toán Cloud ' + event.orderCode + '.');
+        return;
+      }
       if (event.scope === 'business') {
         setBusinessRefreshSeq((v) => v + 1);
         if (event.action === 'order_paid') {
@@ -247,7 +256,7 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
       if (now - lastFocusSync < 5000) return;
       lastFocusSync = now;
       void loadDashboard(periodRef.current, true);
-      if (sectionRef.current === 'business') {
+      if (sectionRef.current === 'business' || sectionRef.current === 'cloud') {
         setBusinessRefreshSeq((v) => v + 1);
       } else if (sectionRef.current === 'reports') {
         setReportsRefreshSeq((v) => v + 1);
@@ -1525,6 +1534,12 @@ export function Admin({ user, onBack }: { user?: User; onBack: () => void }) {
             />
           )}
 
+          {section === 'cloud' &&
+            (isAdmin ? (
+              <AdminCloud refreshSeq={businessRefreshSeq} />
+            ) : (
+              <p>Đăng nhập bằng tài khoản quản trị viên để quản lý Cloud.</p>
+            ))}
           {section === 'business' &&
             (isAdmin && user ? (
               <AdminBusiness

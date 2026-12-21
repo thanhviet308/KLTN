@@ -30,8 +30,9 @@ export interface BusinessUpdatedPayload {
 }
 
 export interface AdminRealtimePayload {
-  scope: 'business' | 'reports';
+  scope: 'business' | 'reports' | 'cloud';
   action:
+    | 'cloud_changed'
     | 'order_created'
     | 'order_paid'
     | 'report_created'

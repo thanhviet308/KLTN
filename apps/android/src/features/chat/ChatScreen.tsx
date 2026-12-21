@@ -1,5 +1,6 @@
 import { CloudAvatar, CloudLibrary, CloudMeter } from './CloudLibrary';
 import { saveToCloud } from '@chat/contracts/cloud';
+import { useCloudUsage } from '@chat/contracts/use-cloud';
 import React, {
   useCallback,
   useContext,
@@ -444,7 +445,16 @@ export function Chat({
     target?: api.Message;
   }>();
   const userTier = user.businessTier ?? (user.isBusiness ? 'pro' : null);
-  const maxFileMb = maxFileMbForTier(userTier);
+  const [cloudVersion, setCloudVersion] = useState(0);
+  const cloudUsage = useCloudUsage(
+    api.authenticated,
+    messages,
+    isCloud,
+    cloudVersion,
+  );
+  const maxFileMb = isCloud
+    ? (cloudUsage?.maxFileMb ?? 20)
+    : maxFileMbForTier(userTier);
   const quickReplies = useQuickReplies(
     user.id,
     quickReplyLimitForTier(userTier),
@@ -1261,9 +1271,9 @@ export function Chat({
     const result = await launchImageLibrary({
       mediaType: 'photo',
       selectionLimit: 1,
-      maxWidth: 2048,
-      maxHeight: 2048,
-      quality: 0.8,
+      ...(isCloud && maxFileMb > 20
+        ? {}
+        : { maxWidth: 2048, maxHeight: 2048, quality: 0.8 as const }),
       assetRepresentationMode: 'compatible',
     });
     if (result.didCancel) return;
@@ -1275,9 +1285,7 @@ export function Chat({
       return;
     }
     if (image.fileSize && image.fileSize > maxFileMb * 1024 * 1024) {
-      setError(
-        `Ảnh vượt quá giới hạn ${maxFileMb} MB của gói hiện tại (nâng cấp Business Pro để gửi tới 50 MB).`,
-      );
+      setError(`Ảnh vượt quá giới hạn ${maxFileMb} MB của gói hiện tại.`);
       return;
     }
     let name = image.fileName ?? `image-${Date.now()}.jpg`;
@@ -1329,9 +1337,7 @@ export function Chat({
         return;
       }
       if (file.size !== null && file.size > maxFileMb * 1024 * 1024) {
-        setError(
-          `Tệp vượt quá giới hạn ${maxFileMb} MB của gói hiện tại (nâng cấp Business Pro để gửi tới 50 MB).`,
-        );
+        setError(`Tệp vượt quá giới hạn ${maxFileMb} MB của gói hiện tại.`);
         return;
       }
       const displayName = file.name ?? `file-${Date.now()}`;
@@ -2187,11 +2193,7 @@ export function Chat({
                       : styles.connectionOnline),
                 ]}
               >
-                {isCloud ? (
-                  <CloudMeter messages={messages} />
-                ) : (
-                  headerStatusText
-                )}
+                {isCloud ? <CloudMeter usage={cloudUsage} /> : headerStatusText}
               </Text>
             </View>
           </Pressable>
@@ -3863,6 +3865,16 @@ export function Chat({
       </KeyboardAvoidingView>
       {cloudOpen && isCloud && (
         <CloudLibrary
+          onRestored={() => {
+            history.invalidate(conversation.id);
+            verifiedHistory.current = undefined;
+            skipInitialSync.current = false;
+            setCloudVersion(v => v + 1);
+            setCloudOpen(false);
+            void sync();
+          }}
+          onPaid={() => setCloudVersion(v => v + 1)}
+          usage={cloudUsage}
           conversationId={conversation.id}
           onClose={() => setCloudOpen(false)}
           onOpen={item => {

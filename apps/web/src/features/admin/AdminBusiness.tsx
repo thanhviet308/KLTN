@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { InvoiceDialog } from '../home/DemoInvoiceView';
+import { planLabel } from '@chat/contracts/business-rules';
+import type { CloudPlanId } from '@chat/contracts/cloud';
 import type { DemoInvoice } from '@chat/contracts';
 import {
   ArrowDownToLine,
@@ -902,6 +904,9 @@ export function AdminBusiness({
   );
   const [planFilter, setPlanFilter] = useState<AdminPlanFilter>('all');
   const [periodPreset, setPeriodPreset] = useState<AdminPeriodPreset>('all');
+  const [cloud, setCloud] =
+    useState<{ planId: CloudPlanId; orders: number; revenue: string }[]>();
+  const [cloudError, setCloudError] = useState(false);
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const requestSeq = useRef(0);
@@ -946,6 +951,24 @@ export function AdminBusiness({
         );
         if (range.from) params.set('from', range.from);
         if (range.to) params.set('to', range.to);
+        const bounds = new URLSearchParams();
+        if (range.from) bounds.set('from', range.from);
+        if (range.to) bounds.set('to', range.to);
+        if (!silent) setCloud(undefined);
+        void api
+          .authenticated<typeof cloud>('/cloud/admin/revenue?' + bounds)
+          .then((rows) => {
+            if (req === requestSeq.current) {
+              setCloud(rows);
+              setCloudError(false);
+            }
+          })
+          .catch(() => {
+            if (req === requestSeq.current) {
+              setCloud(undefined);
+              setCloudError(true);
+            }
+          });
         const result = await api.authenticated<AdminBusinessResponse>(
           `/admin/business/orders?${params.toString()}`,
         );
@@ -1228,6 +1251,31 @@ export function AdminBusiness({
         </div>
       </div>
 
+      <section className="admin-panel" aria-label="Doanh thu Cloud riêng">
+        <h3>PingPong Cloud · {activePeriod.label}</h3>
+        {cloud ? (
+          <div className="admin-plan-bar">
+            <strong className="admin-plan-chip is-active">
+              Tổng thu{' '}
+              {formatVnd(
+                cloud.reduce((total, row) => total + Number(row.revenue), 0),
+              )}
+            </strong>
+            {cloud.map((row) => (
+              <span className="admin-plan-chip" key={row.planId}>
+                {planLabel(row.planId)} · {row.orders} đơn ·{' '}
+                {formatVnd(Number(row.revenue))}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p>
+            {cloudError
+              ? 'Không tải được doanh thu Cloud.'
+              : 'Đang tải doanh thu Cloud…'}
+          </p>
+        )}
+      </section>
       <div
         className="admin-plan-bar"
         role="group"

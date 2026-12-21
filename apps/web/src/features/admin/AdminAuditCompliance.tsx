@@ -357,6 +357,9 @@ export function AdminAuditCompliance({
                 </strong>
               )}
               <p>{scopes[retentionScope].effect}</p>
+              {retentionScope !== 'messages' && (
+                <p>Tệp trong thùng rác Cloud được giữ đến hết hạn khôi phục.</p>
+              )}
               <p>Kết quả dọn dẹp sẽ được ghi vào nhật ký.</p>
             </div>
             {!confirmRetention ? (

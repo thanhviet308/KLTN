@@ -104,8 +104,16 @@ export function formatOrderCountdown(seconds: number): string {
 export const tierLabel = (tier: BusinessTier) =>
   tier === 'pro' ? 'Business Pro' : 'Business Lite';
 
-export const planLabel = (plan: PlanId) => {
+export const planLabel = (plan: PlanId | import('./cloud').CloudPlanId) => {
   switch (plan) {
+    case 'plus_monthly':
+      return 'Cloud+ · Gói tháng';
+    case 'plus_yearly':
+      return 'Cloud+ · Gói năm';
+    case 'max_monthly':
+      return 'Cloud+ Max · Gói tháng';
+    case 'max_yearly':
+      return 'Cloud+ Max · Gói năm';
     case 'lite_monthly':
       return 'Business Lite · Gói tháng';
     case 'lite_yearly':

@@ -410,7 +410,9 @@ async function binaryRequest(path: string, file?: Blob): Promise<Response> {
           ...(file ? { 'Content-Type': 'application/octet-stream' } : {}),
         },
         body: file,
-        signal: AbortSignal.timeout(file ? 120_000 : 60_000),
+        signal: AbortSignal.timeout(
+          file && file.size > 50 * 1048576 ? 1800000 : file ? 120_000 : 600_000,
+        ),
       }),
     );
   try {
@@ -753,8 +755,13 @@ export function clearSession() {
 export function errorMessage(error: unknown) {
   if (error instanceof ApiError) {
     const messages: Record<string, string> = {
-      FILE_TOO_LARGE:
-        'Tệp vượt quá giới hạn dung lượng của gói hiện tại (nâng cấp Business để gửi tới 50 MB).',
+      FILE_TOO_LARGE: 'Tệp vượt quá giới hạn dung lượng của gói hiện tại.',
+      CLOUD_PLAN_CHANGED:
+        'Gói vừa thay đổi hoặc đã tạm ngừng bán. Hãy tải lại bảng giá.',
+      CLOUD_ADMIN_CHANGED:
+        'Dữ liệu vừa thay đổi. Hãy đóng cửa sổ và làm mới trước khi tiếp tục.',
+      CLOUD_PLAN_LIMITS:
+        'Dung lượng, giới hạn tệp và thời hạn khôi phục của Max phải bằng hoặc cao hơn Cloud+.',
       EMPTY_FILE: 'Không thể gửi tệp rỗng.',
       INVALID_CONTENT_TYPE: 'Định dạng tải lên không hợp lệ. Vui lòng thử lại.',
       INVALID_IMAGE:
@@ -767,7 +774,7 @@ export function errorMessage(error: unknown) {
       FILE_UNREADABLE:
         'Không thể đọc tệp từ thiết bị (tệp có thể đang bị mở bởi ứng dụng khác hoặc đã di chuyển). Hãy đóng ứng dụng đang dùng tệp và thử lại.',
       CLOUD_QUOTA_EXCEEDED:
-        'PingPong Cloud chỉ có 500 MB. Hãy xóa bớt tệp rồi thử lại.',
+        'Cloud đã đầy. Hãy xóa bớt tệp hoặc nâng cấp dung lượng.',
       STORAGE_QUOTA_EXCEEDED: 'Tài khoản đã đạt giới hạn lưu trữ tệp 512 MB.',
       ATTACHMENT_NOT_FOUND:
         'Tệp không còn khả dụng hoặc bạn không có quyền tải.',
@@ -886,7 +893,7 @@ export function errorMessage(error: unknown) {
       USER_NOT_FOUND: 'Không tìm thấy tài khoản người dùng.',
       USER_BUSY: 'Người nhận đang trong một cuộc gọi khác.',
       HIGHER_TIER_ACTIVE:
-        'Tài khoản đang có gói Business Pro còn hạn nên không thể hạ xuống gói Lite.',
+        'Gói cao hơn vẫn còn hạn. Bạn có thể gia hạn gói hiện tại hoặc chờ hết hạn.',
       PIN_LIMIT: 'Cuộc trò chuyện đã đạt giới hạn 50 tin nhắn được ghim.',
       POLL_CLOSED: 'Bình chọn này đã đóng.',
       POLL_IDEMPOTENCY_CONFLICT:

@@ -1,6 +1,6 @@
 import {
   attachmentUsage,
-  CLOUD_LIMIT_BYTES,
+  cloudAccess,
   CHAT_LIMIT_BYTES,
 } from '../conversations/cloud-storage';
 import { HttpException, Inject, Injectable, Optional } from '@nestjs/common';
@@ -596,7 +596,10 @@ export class MessagesService {
           actorId,
           cloud ? conversation.id : undefined,
         );
-        if (used + media.size > (cloud ? CLOUD_LIMIT_BYTES : CHAT_LIMIT_BYTES))
+        const access = cloud ? await cloudAccess(manager, actorId) : null;
+        if (access && media.size > access.maxFileMb * 1048576)
+          fail(413, 'FILE_TOO_LARGE', 'File exceeds Cloud plan');
+        if (used + media.size > (access?.limitBytes ?? CHAT_LIMIT_BYTES))
           fail(
             413,
             cloud ? 'CLOUD_QUOTA_EXCEEDED' : 'STORAGE_QUOTA_EXCEEDED',
@@ -918,7 +921,18 @@ export class MessagesService {
   async authorizeUpload(actorId: string, conversationId: string) {
     this.rateLimit.take(actorId, 'upload');
     return this.db.transaction(async (manager) => {
-      await this.conversations.requireAccess(manager, conversationId, actorId);
+      const { conversation } = await this.conversations.requireAccess(
+        manager,
+        conversationId,
+        actorId,
+      );
+      if (conversation.type === 'self') {
+        const access = await cloudAccess(manager, actorId);
+        return {
+          maxFileBytes: access.maxFileMb * 1048576,
+          originalImages: access.tier !== 'free',
+        };
+      }
       const tier = await activeBusinessTier(manager, actorId);
       return { maxFileBytes: maxFileBytesForTier(tier) };
     });
@@ -1128,7 +1142,7 @@ export class MessagesService {
   async remove(actorId: string, conversationId: string, messageId: string) {
     this.rateLimit.take(actorId, 'send');
     const result = await this.db.transaction(async (manager) => {
-      await this.conversations.requireAccess(
+      const access = await this.conversations.requireAccess(
         manager,
         conversationId,
         actorId,
@@ -1156,6 +1170,15 @@ export class MessagesService {
         ),
       );
       await manager.getRepository(Message).save(message);
+      if (access?.conversation?.type === 'self') {
+        const { trashDays } = await cloudAccess(manager, actorId);
+        if (trashDays)
+          await manager.query(
+            `UPDATE cloud_items SET recover_until=DATEADD(day,@1,SYSUTCDATETIME()) WHERE message_id=@0;
+           IF @@ROWCOUNT=0 INSERT INTO cloud_items(message_id,recover_until) VALUES(@0,DATEADD(day,@1,SYSUTCDATETIME()))`,
+            [messageId, trashDays],
+          );
+      }
       if (typeof manager.query === 'function') {
         await manager.query('DELETE FROM message_pins WHERE message_id = @0', [
           message.id,

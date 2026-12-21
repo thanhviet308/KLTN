@@ -1450,6 +1450,9 @@ export class AccountsService {
              INNER JOIN messages m ON m.id = a.message_id
              WHERE a.status = 'attached'
                AND m.deleted_at IS NOT NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM cloud_items i WHERE i.message_id=m.id AND i.recover_until>SYSUTCDATETIME()
+               )
                AND a.created_at < DATEADD(day, -@0, SYSDATETIMEOFFSET())`,
             [input.days],
           );
@@ -1475,6 +1478,9 @@ export class AccountsService {
            JOIN attachments a ON a.message_id = m.id
            WHERE a.status = 'attached'
              AND m.type IN ('image', 'file', 'voice')
+             AND NOT EXISTS (
+               SELECT 1 FROM cloud_items i WHERE i.message_id=m.id AND i.recover_until>SYSUTCDATETIME()
+             )
              AND (m.deleted_at IS NOT NULL OR NOT EXISTS (
                SELECT 1 FROM conversations c WHERE c.id = a.conversation_id AND c.type = 'self'
              ))

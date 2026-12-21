@@ -12,6 +12,12 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { DataSource } from 'typeorm';
+import {
+  cloudConfigs,
+  cloudOffers,
+  cloudTermEnd,
+  deferCloudPlus,
+} from '../conversations/cloud-storage';
 import { demoInvoice, serializeBuyer, type InvoiceRow } from './demo-invoice';
 import type { User } from '../database/entities/user.entity';
 import { AiProviderService } from '../ai/ai-provider.service';
@@ -303,22 +309,44 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
     return { invoice: row ? demoInvoice(row) : null };
   }
 
-  async invoices(user: User) {
+  async invoices(user: User, cloud = false) {
     const rows = await this.db.query<InvoiceRow[]>(
       `SELECT code, plan_id AS planId, amount,
       invoice_buyer AS invoiceBuyer, invoice_issued_at AS issuedAt, invoice_demo_rate AS demoRate
-      FROM business_orders WHERE user_id=@0 AND transaction_id IS NOT NULL AND invoice_issued_at IS NOT NULL
+      FROM ${cloud ? 'cloud_orders' : 'business_orders'} WHERE user_id=@0 AND transaction_id IS NOT NULL AND invoice_issued_at IS NOT NULL
       ORDER BY invoice_issued_at DESC`,
       [user.id],
     );
     return rows.map(demoInvoice).filter(Boolean);
   }
 
-  async order(user: User, id: unknown, buyer?: unknown) {
+  async order(
+    user: User,
+    id: unknown,
+    buyer?: unknown,
+    cloud = false,
+    revision?: unknown,
+  ) {
+    const table = cloud ? 'cloud_orders' : 'business_orders';
     const invoiceBuyer = serializeBuyer(buyer);
     const normalized =
       typeof id === 'string' ? (legacyPlanMap[id] ?? id) : undefined;
-    const plan = BUSINESS_PLANS.find((item) => item.id === normalized);
+    const plan = cloud
+      ? cloudOffers(await cloudConfigs(this.db.manager)).find(
+          (item) => item.id === id,
+        )
+      : BUSINESS_PLANS.find((item) => item.id === normalized);
+    if (
+      cloud &&
+      (!plan ||
+        (revision !== undefined &&
+          'revision' in plan &&
+          revision !== plan.revision))
+    )
+      throw new HttpException(
+        { code: 'CLOUD_PLAN_CHANGED', message: 'Cloud plan changed' },
+        409,
+      );
     if (!plan) throw new BadRequestException('Invalid plan');
     const bank = this.config.get<string>('SEPAY_BANK');
     const account = this.config.get<string>('SEPAY_ACCOUNT');
@@ -333,14 +361,25 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
           'SELECT id FROM users WITH (UPDLOCK,HOLDLOCK) WHERE id=@0',
           [user.id],
         );
-        if (plan.tier === 'lite') {
+        if (cloud && 'revision' in plan) {
+          const [valid] = await manager.query(
+            'SELECT tier FROM cloud_plans WITH(HOLDLOCK) WHERE tier=@0 AND enabled=1 AND revision=@1',
+            [plan.tier, plan.revision],
+          );
+          if (!valid)
+            throw new HttpException(
+              { code: 'CLOUD_PLAN_CHANGED', message: 'Cloud plan changed' },
+              409,
+            );
+        }
+        if (plan.tier === 'lite' || plan.tier === 'plus') {
           const [activePro] = await manager.query<
             { proUntil: Date | string | null }[]
           >(
             `SELECT MAX(active_until) AS proUntil
-           FROM business_orders
+           FROM ${cloud ? 'cloud_terms' : 'business_orders'}
            WHERE user_id=@0
-             AND LEFT(plan_id, 4) = 'pro_'
+             AND ${cloud ? "tier='max' AND revoked_at IS NULL" : "LEFT(plan_id, 4) = 'pro_'"}
              AND active_until > SYSUTCDATETIME()`,
             [user.id],
           );
@@ -348,8 +387,9 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
             throw new HttpException(
               {
                 code: 'HIGHER_TIER_ACTIVE',
-                message:
-                  'Tài khoản đang sử dụng gói Business Pro. Vui lòng gia hạn gói Pro hoặc chờ hết hạn hiện tại.',
+                message: cloud
+                  ? 'Bạn đang sử dụng Cloud+ Max.'
+                  : 'Tài khoản đang sử dụng gói Business Pro. Vui lòng gia hạn gói Pro hoặc chờ hết hạn hiện tại.',
               },
               409,
             );
@@ -365,12 +405,17 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
           }[]
         >(
           `SELECT TOP 1 code, plan_id AS planId, created_at AS createdAt, invoice_buyer AS invoiceBuyer
-         FROM business_orders
+         FROM ${table}
          WHERE user_id=@0
            AND transaction_id IS NULL
+           ${cloud ? 'AND plan_id=@2 AND amount=@3' : ''}
            AND created_at > DATEADD(minute, -@1, SYSUTCDATETIME())
          ORDER BY created_at DESC`,
-          [user.id, PENDING_ORDER_TTL_MINUTES],
+          [
+            user.id,
+            PENDING_ORDER_TTL_MINUTES,
+            ...(cloud ? [plan.id, plan.amount] : []),
+          ],
         );
         if (
           existing &&
@@ -391,13 +436,18 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
           };
         }
         this.checkOrderRateLimit(user.id);
+        // Keep Cloud QR codes valid through the webhook grace period even
+        // when the user changes plan while their bank is processing payment.
+        if (!cloud)
+          await manager.query(
+            'DELETE FROM business_orders WHERE user_id=@0 AND transaction_id IS NULL',
+            [user.id],
+          );
+        const newCode =
+          (cloud ? 'PPGC' : 'PPG') +
+          randomBytes(8).toString('hex').toUpperCase();
         await manager.query(
-          'DELETE FROM business_orders WHERE user_id=@0 AND transaction_id IS NULL',
-          [user.id],
-        );
-        const newCode = 'PPG' + randomBytes(8).toString('hex').toUpperCase();
-        await manager.query(
-          'INSERT INTO business_orders(code,user_id,plan_id,amount,days,invoice_buyer) VALUES (@0,@1,@2,@3,@4,@5)',
+          `INSERT INTO ${table}(code,user_id,plan_id,amount,days,invoice_buyer) VALUES (@0,@1,@2,@3,@4,@5)`,
           [newCode, user.id, plan.id, plan.amount, plan.days, invoiceBuyer],
         );
         return {
@@ -411,7 +461,7 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
     );
     if (created) {
       this.events?.adminChanged({
-        scope: 'business',
+        scope: cloud ? 'cloud' : 'business',
         action: 'order_created',
         orderCode: code,
         planId: plan.id,
@@ -466,12 +516,15 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
     if (!/^\d{1,40}$/.test(transactionId))
       throw new BadRequestException('Invalid transaction');
     const code =
-      typeof body.code === 'string' && /^PPG[A-F0-9]{16}$/i.test(body.code)
+      typeof body.code === 'string' && /^PPGC?[A-F0-9]{16}$/i.test(body.code)
         ? body.code.toUpperCase()
         : String(body.content ?? '')
             .toUpperCase()
-            .match(/\bPPG[A-F0-9]{16}\b/)?.[0];
+            .match(/\bPPGC?[A-F0-9]{16}\b/)?.[0];
     if (!code) return { success: true };
+    const cloud = /^PPGC[A-F0-9]{16}$/.test(code);
+    const table = cloud ? 'cloud_orders' : 'business_orders';
+    const premium = cloud ? 'max_' : 'pro_';
     const rawAmount =
       typeof body.transferAmount === 'number'
         ? body.transferAmount
@@ -483,44 +536,54 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
     const activatedOrder = await this.db.transaction(async (manager) => {
       const [order] = await manager.query<
         { user_id: string; plan_id: string; days?: number }[]
-      >('SELECT user_id, plan_id, days FROM business_orders WHERE code=@0', [
-        code,
-      ]);
+      >(`SELECT user_id, plan_id, days FROM ${table} WHERE code=@0`, [code]);
       if (!order) return null;
       // Serialize renewals for this account before extending its existing tier term.
       await manager.query(
         'SELECT id FROM users WITH (UPDLOCK,HOLDLOCK) WHERE id=@0',
         [order.user_id],
       );
-      const isProOrder = planTier(order.plan_id) === 'pro';
-      const tierPredicate = isProOrder
-        ? "LEFT(plan_id, 4) = 'pro_'"
-        : "LEFT(plan_id, 4) <> 'pro_'";
+      // A transfer may settle exactly one order across both product lines.
+      await manager.query(
+        `DECLARE @rc int; EXEC @rc=sp_getapplock @Resource=@0, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000;
+        IF @rc<0 THROW 51000,'Payment lock unavailable',1;`,
+        ['sepay:' + transactionId],
+      );
+      const isPremium = order.plan_id.startsWith(premium);
+      const tierPredicate = `LEFT(plan_id, 4) ${isPremium ? '=' : '<>'} 'pro_'`;
+      const termEnd = cloud
+        ? cloudTermEnd(isPremium ? 'max' : 'plus', 'days', '@3')
+        : `DATEADD(day,days,COALESCE((SELECT MAX(active_until) FROM business_orders WHERE user_id=@3 AND ${tierPredicate} AND active_until>SYSUTCDATETIME()),SYSUTCDATETIME()))`;
       const activated = await manager.query<{ days: number }[]>(
-        `UPDATE business_orders SET transaction_id=@1,
+        `UPDATE ${table} SET transaction_id=@1,
         invoice_issued_at=SYSUTCDATETIME(), invoice_demo_rate=10,
-        active_until=DATEADD(day,days,COALESCE((SELECT MAX(active_until) FROM business_orders WHERE user_id=@3 AND ${tierPredicate} AND active_until>SYSUTCDATETIME()),SYSUTCDATETIME()))
+        active_until=${termEnd}
         OUTPUT INSERTED.days AS days
         WHERE code=@0 AND transaction_id IS NULL AND amount=@2
-        AND NOT EXISTS (SELECT 1 FROM business_orders WHERE transaction_id=@1)`,
+        AND NOT EXISTS (SELECT 1 FROM business_orders WHERE transaction_id=@1)
+        AND NOT EXISTS (SELECT 1 FROM cloud_orders WHERE transaction_id=@1)
+        ${cloud ? `AND created_at > DATEADD(minute,-${PENDING_ORDER_CLEANUP_MINUTES},SYSUTCDATETIME())` : ''}`,
         [code, transactionId, transferAmount, order.user_id],
       );
       const addedDays = Number(activated?.[0]?.days ?? 0);
       if (addedDays <= 0) return null;
-      // Upgrading to Pro pauses/defers any active Lite balance so paid Lite days are never lost.
-      if (isProOrder) {
+      // Defer any remaining Lite or Plus time while the higher tier is active.
+      if (isPremium && cloud) {
+        await deferCloudPlus(manager, order.user_id, addedDays);
+      } else if (isPremium) {
         await manager.query(
-          `UPDATE business_orders
+          `UPDATE ${table}
            SET active_until = DATEADD(day, @1, active_until)
            WHERE user_id = @0
-             AND LEFT(plan_id, 4) <> 'pro_'
+             AND LEFT(plan_id, 4) <> '${premium}'
              AND transaction_id IS NOT NULL
              AND active_until > SYSUTCDATETIME()`,
           [order.user_id, addedDays],
         );
       }
-      await manager.query(
-        `DELETE FROM business_orders
+      if (!cloud)
+        await manager.query(
+          `DELETE FROM business_orders
          WHERE user_id=@0
            AND transaction_id IS NULL
            AND code<>@1
@@ -528,14 +591,21 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
              SELECT 1 FROM business_orders
              WHERE code=@1 AND transaction_id IS NOT NULL
            )`,
-        [order.user_id, code],
-      );
+          [order.user_id, code],
+        );
       return {
         userId: String(order.user_id),
         planId: String(order.plan_id),
       };
     });
-    if (activatedOrder) {
+    if (activatedOrder && cloud) {
+      this.events?.adminChanged({
+        scope: 'cloud',
+        action: 'order_paid',
+        orderCode: code,
+        planId: activatedOrder.planId,
+      });
+    } else if (activatedOrder) {
       const resolvedTier =
         typeof this.db.query === 'function'
           ? await activeBusinessTier(this.db, activatedOrder.userId).catch(

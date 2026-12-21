@@ -1,4 +1,11 @@
 import { CloudLibrary, CloudMeter } from './CloudLibrary';
+import { CloudAvatar } from './CloudAvatar';
+import { clearCloudPreview } from './useSharedPreview';
+import { CloudCheckout } from './CloudCheckout';
+import { CloudPin, useCloudScreen } from './CloudPin';
+import { useCloudUsage } from '@chat/contracts/use-cloud';
+import { CloudSummaryPanel, useCloudPanelLayout } from './CloudSummaryPanel';
+import type { CloudTab } from '@chat/contracts/cloud';
 import { GROUP_MEMBER_LIMIT } from '../../../../../packages/contracts/src/group-size';
 import { GroupInfoMenu } from './GroupInfoMenu';
 import { GroupQrCard } from './GroupQrCard';
@@ -30,7 +37,7 @@ import { SharedMediaDialog } from './SharedMediaDialog';
 import {
   ArrowLeft,
   Clock,
-  Cloud,
+  PanelRight,
   FolderOpen,
   Crown,
   MoreHorizontal,
@@ -87,6 +94,7 @@ export function Conversations({
   active = true,
   recipient,
   openConversationId,
+  onCloudChange,
   presence = {},
   onUnreadCount,
   onActivateConversations,
@@ -101,6 +109,7 @@ export function Conversations({
   active?: boolean;
   recipient?: { id: string; key: number };
   openConversationId?: { id: string; key: number };
+  onCloudChange?: (cloud?: { id: string; selected: boolean }) => void;
   presence?: Record<string, Presence>;
   onUnreadCount?: (count: number) => void;
   onActivateConversations?: () => void;
@@ -130,7 +139,9 @@ export function Conversations({
     const timer = window.setTimeout(() => setIncomingNotice(undefined), 5000);
     return () => window.clearTimeout(timer);
   }, [incomingNotice]);
-  const [cloudOpen, setCloudOpen] = useState(false);
+  const [cloudTab, setCloudTab] = useState<CloudTab>();
+  const [cloudCollapsed, setCloudCollapsed] = useState(false);
+  const wideCloudLayout = useCloudPanelLayout();
   const [mediaView, setMediaView] = useState<{
     id: string;
     type: 'image' | 'file';
@@ -219,7 +230,7 @@ export function Conversations({
   function toggleConversationInfo() {
     if (!selected) return;
     if (selected.type === 'self') {
-      setCloudOpen(true);
+      setCloudTab('file');
       return;
     }
     const next = !showInfo;
@@ -915,6 +926,12 @@ export function Conversations({
       sameId(item.id, conversationId),
     );
     if (existing) {
+      readVersion.current++;
+      if (existing.type === 'self') {
+        setFilter('');
+        setCategory('all');
+        setCloudCollapsed(false);
+      }
       if (isIncomingMessageRequest(existing)) setCategory('requests');
       else if (category === 'requests') setCategory('all');
       setSelected(existing);
@@ -997,6 +1014,34 @@ export function Conversations({
         .includes(filter.toLocaleLowerCase('vi').trim()),
   );
   const isCloud = selected?.type === 'self';
+  const [checkout, setCheckout] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [restoreKey, setRestoreKey] = useState(0);
+  const screen = useCloudScreen(user.id, isCloud && active);
+  const locked = isCloud && screen.locked;
+  const usage = useCloudUsage(
+    api.authenticated,
+    sharedMessages,
+    isCloud && active && !locked,
+    revision,
+  );
+  useEffect(() => {
+    if (!isCloud || !active || locked) {
+      setCloudTab(undefined);
+      setCheckout(false);
+    }
+  }, [isCloud, active, locked]);
+  const cloudId = items.find((item) => item.type === 'self')?.id;
+  useEffect(() => {
+    onCloudChange?.(cloudId ? { id: cloudId, selected: isCloud } : undefined);
+  }, [cloudId, isCloud, onCloudChange]);
+  const showCloudPanel =
+    isCloud &&
+    !locked &&
+    wideCloudLayout &&
+    !cloudCollapsed &&
+    !creating &&
+    !showInfo;
   const isGroup = selected?.type === 'group';
   const owner = isGroup && selected.membership.role === 'owner';
   const manager = isGroup && selected.membership.role !== 'member';
@@ -1335,7 +1380,7 @@ export function Conversations({
 
   return (
     <section
-      className={`conversations messenger-layout${selected || creating ? ' has-thread' : ''}${selected && !isCloud && !creating && !showInfo ? ' has-summary' : ''}`}
+      className={`conversations messenger-layout${selected || creating ? ' has-thread' : ''}${selected && !isCloud && !creating && !showInfo ? ' has-summary' : ''}${showCloudPanel ? ' has-cloud-panel' : ''}`}
       aria-busy={busy}
     >
       <aside className="thread-sidebar" aria-label="Danh sách trò chuyện">
@@ -1502,6 +1547,7 @@ export function Conversations({
               {visibleThreads.map((item) => (
                 <ThreadListItem
                   key={item.id}
+                  hideCloudPreview={screen.enabled}
                   item={item}
                   currentUserId={user.id}
                   selected={sameId(selected?.id, item.id)}
@@ -1564,6 +1610,7 @@ export function Conversations({
               {visibleThreads.map((item) => (
                 <ThreadListItem
                   key={item.id}
+                  hideCloudPreview={screen.enabled}
                   item={item}
                   currentUserId={user.id}
                   selected={sameId(selected?.id, item.id)}
@@ -1572,6 +1619,10 @@ export function Conversations({
                   presence={presence}
                   onPreload={() => preload(item.id)}
                   onSelect={() => {
+                    if (item.type === 'self') {
+                      openConversationById(item.id);
+                      return;
+                    }
                     setSelected(item);
                     setMembers(
                       item.peer
@@ -1674,6 +1725,8 @@ export function Conversations({
                       const thread = items.find((item) =>
                         sameId(item.id, hit.conversationId),
                       );
+                      if (thread?.type === 'self' && screen.enabled)
+                        return null;
                       const title = thread
                         ? conversationTitle(thread, directNames)
                         : (friends.find((f) => sameId(f.id, hit.senderId))
@@ -1771,18 +1824,16 @@ export function Conversations({
               <button
                 className="chat-heading"
                 type="button"
-                disabled={busy}
+                disabled={busy || locked}
                 aria-label={
                   isCloud ? 'Mở kho tài liệu' : 'Xem thông tin cuộc trò chuyện'
                 }
-                aria-expanded={isCloud ? cloudOpen : showInfo}
+                aria-expanded={isCloud ? !!cloudTab : showInfo}
                 onClick={toggleConversationInfo}
               >
                 <span className="chat-header-avatar">
                   {isCloud ? (
-                    <span className="cloud-avatar">
-                      <Cloud aria-hidden="true" />
-                    </span>
+                    <CloudAvatar tier={usage?.tier} />
                   ) : (
                     <Avatar
                       peer={selected.peer ?? { displayName: heading ?? 'Nhóm' }}
@@ -1798,7 +1849,13 @@ export function Conversations({
                   </span>
                   <small>
                     {isCloud ? (
-                      <CloudMeter messages={sharedMessages} />
+                      locked ? (
+                        'Đã khóa trên thiết bị này'
+                      ) : showCloudPanel ? (
+                        'Lưu và đồng bộ trên các thiết bị của bạn'
+                      ) : (
+                        <CloudMeter usage={usage} />
+                      )
                     ) : selected.type === 'group' ? (
                       'Trò chuyện nhóm'
                     ) : selectedPeer && getPresence(selectedPeer.id) ? (
@@ -1822,7 +1879,7 @@ export function Conversations({
               'PingPong'
             )}
           </h2>
-          {(selected || onToggleAiChat) && (
+          {!locked && (selected || onToggleAiChat) && (
             <div className="chat-call-actions">
               {!selected && onToggleAiChat && (
                 <button
@@ -1838,7 +1895,24 @@ export function Conversations({
               )}
               {selected && (
                 <>
-                  {isCloud ? (
+                  {isCloud && wideCloudLayout ? (
+                    <button
+                      type="button"
+                      className="chat-info-button cloud-panel-toggle"
+                      aria-label="Thông tin PingPong Cloud"
+                      title={
+                        showCloudPanel
+                          ? 'Ẩn thông tin Cloud'
+                          : 'Hiện thông tin Cloud'
+                      }
+                      aria-expanded={showCloudPanel}
+                      onClick={() =>
+                        setCloudCollapsed((collapsed) => !collapsed)
+                      }
+                    >
+                      <PanelRight size={21} aria-hidden="true" />
+                    </button>
+                  ) : isCloud ? (
                     <button
                       type="button"
                       className="chat-info-button"
@@ -1901,7 +1975,7 @@ export function Conversations({
             </div>
           )}
         </div>
-        {selected && (
+        {selected && !locked && (
           <HeaderOverflowSheet
             isCloud={isCloud}
             open={headerMenuOpen}
@@ -1939,7 +2013,7 @@ export function Conversations({
             onToggleInfo={toggleConversationInfo}
           />
         )}
-        {workspacePanel === 'search' && selected && (
+        {!locked && workspacePanel === 'search' && selected && (
           <MessageSearch
             conversationId={selected.id}
             onClose={() => setWorkspacePanel(undefined)}
@@ -1948,7 +2022,7 @@ export function Conversations({
             }
           />
         )}
-        {workspacePanel === 'group' && selected && (
+        {!locked && workspacePanel === 'group' && selected && (
           <GroupTools
             key={selected.id}
             isGroup={selected.type === 'group'}
@@ -2020,10 +2094,12 @@ export function Conversations({
             </button>
           </div>
         )}
-        {selected && !showInfo && (
+        {locked && <CloudPin screen={screen} mode="unlock" />}
+        {selected && !showInfo && !locked && (
           <Chat
             isCloud={isCloud}
-            key={selected.id}
+            cloudMaxMb={usage?.maxFileMb}
+            key={isCloud ? selected.id + restoreKey : selected.id}
             conversationId={selected.id}
             isGroup={selected.type === 'group'}
             canManageGroup={manager}
@@ -2694,10 +2770,43 @@ export function Conversations({
           </section>
         )}
       </div>
-      {isCloud && cloudOpen && (
-        <CloudLibrary
+      {showCloudPanel && (
+        <CloudSummaryPanel
+          key={selected.id + restoreKey}
+          usage={usage}
+          onUpgrade={() => setCheckout(true)}
           conversationId={selected.id}
-          onClose={() => setCloudOpen(false)}
+          sharedMessages={sharedMessages}
+          timelineReady={sameId(readyTimeline, selected.id)}
+          onOpen={setCloudTab}
+        />
+      )}
+      {isCloud && !locked && checkout && (
+        <CloudCheckout
+          onClose={() => setCheckout(false)}
+          onPaid={() => setRevision((n) => n + 1)}
+        />
+      )}
+      {isCloud && !locked && cloudTab && (
+        <CloudLibrary
+          usage={usage}
+          screen={screen}
+          onUpgrade={() => {
+            setCloudTab(undefined);
+            setCheckout(true);
+          }}
+          onRestored={() => {
+            clearCloudPreview(selected.id);
+            clearConversationHistoryCache(
+              `${normalizeId(user.id)}:${normalizeId(selected.id)}`,
+            );
+            setRestoreKey((n) => n + 1);
+            setRevision((n) => n + 1);
+            setCloudTab(undefined);
+          }}
+          conversationId={selected.id}
+          initialTab={cloudTab}
+          onClose={() => setCloudTab(undefined)}
         />
       )}
       {selected && !isCloud && !creating && !showInfo && (

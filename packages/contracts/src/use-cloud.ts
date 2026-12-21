@@ -7,28 +7,49 @@ import {
   type CloudTab,
 } from './cloud';
 
-export function useCloudUsage(request: CloudRequest, messages: CloudItem[]) {
+export function useCloudUsage(
+  request: CloudRequest,
+  messages: CloudItem[],
+  enabled = true,
+  revision = 0,
+) {
   const [usage, setUsage] = useState<CloudUsage>();
-  const media = messages
-    .filter((m) => m.content?.attachmentId && !m.deletedAt)
-    .map((m) => m.id)
-    .join(',');
+  const media = !enabled
+    ? ''
+    : messages
+        .filter((m) => m.content?.attachmentId && !m.deletedAt)
+        .map((m) => m.id)
+        .join(',');
   useEffect(() => {
+    if (!enabled) {
+      setUsage(undefined);
+      return;
+    }
     let live = true;
-    const timer = setTimeout(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
       void request<CloudUsage>('/conversations/cloud')
         .then((data) => {
-          if (live) setUsage(data);
+          if (!live) return;
+          setUsage(data);
+          const remaining = data.expiresAt
+            ? Date.parse(data.expiresAt) - Date.now()
+            : Infinity;
+          timer = setTimeout(
+            refresh,
+            Math.min(300000, Math.max(5000, remaining + 500)),
+          );
         })
         .catch(() => {
-          if (live) setUsage(undefined);
+          if (live) timer = setTimeout(refresh, 30000);
         });
-    }, 180);
+    };
+    timer = setTimeout(refresh, 180);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [media, request]);
+  }, [media, request, enabled, revision]);
   return usage;
 }
 
@@ -38,8 +59,9 @@ export function useCloudLibrary<T extends CloudItem>(
     errorMessage: (error: unknown) => string;
   },
   conversationId: string,
+  initialTab: CloudTab = 'file',
 ) {
-  const [tab, setTab] = useState<CloudTab>('file');
+  const [tab, setTab] = useState<CloudTab>(initialTab);
   const [search, setSearch] = useState('');
   const [items, setItems] = useState<T[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);

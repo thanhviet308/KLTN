@@ -1,0 +1,299 @@
+.cloud-tools,
+.cloud-organizer-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 0;
+  flex-wrap: wrap;
+}
+.cloud-organizer-row {
+  border-bottom: 1px solid var(--pp-border);
+  padding: 10px 0;
+}
+.cloud-organizer-row > :first-child {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cloud-organizer-row img {
+  max-height: 100px;
+  max-width: 100%;
+  object-fit: contain;
+}
+.cloud-tools input {
+  flex: 1;
+  min-width: 120px;
+}
+.cloud-pin {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  max-width: 340px;
+  margin: auto;
+  text-align: center;
+  padding: 24px;
+  color: var(--pp-text-secondary);
+}
+.cloud-pin small {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.cloud-tools button,
+.cloud-organizer button:not(.shared-file-row),
+.cloud-pin button,
+.cloud-tools input,
+.cloud-organizer select,
+.cloud-pin input {
+  border-radius: 10px;
+  min-height: 40px;
+  font: inherit;
+  padding: 8px 12px;
+  max-width: 100%;
+  border: 1px solid var(--pp-border);
+  background: white;
+  color: var(--pp-text-primary);
+}
+.cloud-tools button,
+.cloud-organizer button:not(.shared-file-row),
+.cloud-pin button {
+  background: var(--pp-bg-subtle);
+  font-weight: 600;
+  cursor: pointer;
+}
+.cloud-pin button,
+.cloud-tools button[aria-pressed='true'] {
+  background: var(--pp-accent);
+  color: white;
+}
+.home-shell .cloud-offer {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px;
+  gap: 8px;
+  text-align: left;
+  margin: 12px 0 0;
+  background: linear-gradient(115deg, #fff5e7, #ffdfc8);
+  border: 1px solid #f5ceb0;
+  border-radius: 14px;
+  color: var(--pp-text-primary);
+  cursor: pointer;
+}
+.home-shell .cloud-offer:hover {
+  border-color: var(--pp-accent);
+}
+.cloud-offer b {
+  font-size: 16px;
+}
+.cloud-offer small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 5px 0 8px;
+  color: var(--pp-text-secondary);
+}
+.home-shell .cloud-offer strong {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--pp-accent-hover);
+}
+.cloud-offer .cloud-avatar,
+.cloud-checkout .cloud-avatar {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.cloud-checkout {
+  width: min(645px, calc(100vw - 24px));
+  max-height: 90dvh;
+  padding: 24px;
+  background: var(--pp-bg-surface);
+  color: var(--pp-text-primary);
+  border: 1px solid var(--pp-border);
+  border-radius: 22px;
+  box-shadow: 0 20px 72px #492a1944;
+  font-size: 14px;
+  overscroll-behavior: contain;
+}
+.cloud-checkout::backdrop {
+  background: #23170f80;
+}
+.cloud-checkout
+  :is(header, .cloud-current, .cloud-plans section > div, .cloud-invoice, li) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cloud-checkout header {
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.cloud-checkout h2,
+.cloud-checkout h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.cloud-checkout h2 {
+  font-size: 21px;
+}
+.cloud-checkout p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--pp-text-secondary);
+  margin: 12px 0;
+}
+.cloud-checkout header p {
+  margin: 2px 0 0;
+}
+.cloud-checkout button,
+.cloud-checkout summary {
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+.cloud-checkout button {
+  color: var(--pp-text-secondary);
+  background: var(--pp-bg-subtle);
+  border: none;
+  border-radius: 11px;
+  padding: 10px 12px;
+}
+.cloud-checkout header button {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.cloud-current {
+  justify-content: space-between;
+  background: var(--pp-bg-subtle);
+  border-radius: 12px;
+  padding: 12px;
+}
+.cloud-current span {
+  font-size: 13px;
+}
+.cloud-period {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+  margin: 18px 0;
+}
+.cloud-period button {
+  font-size: 13px;
+  background: transparent;
+}
+.cloud-period button[aria-pressed='true'] {
+  color: var(--pp-accent-hover);
+  background: #fbe7d7;
+}
+.cloud-plans {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.cloud-plans section {
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid var(--pp-border);
+  background: white;
+}
+.cloud-plans section:first-child {
+  border-color: #e9ad83;
+  background: linear-gradient(#fff1e2, white 55%);
+}
+.cloud-plans section > div {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.cloud-plans section > div span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pp-accent-hover);
+}
+.cloud-plans section > b {
+  display: block;
+  margin-top: 14px;
+  font-size: 30px;
+  letter-spacing: -1px;
+}
+.cloud-plans p {
+  margin: 4px 0;
+}
+.cloud-plans p strong {
+  font-size: 16px;
+}
+.cloud-plans ul {
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+  margin: 18px 0;
+}
+.cloud-plans li svg {
+  color: var(--pp-sage);
+  flex: none;
+}
+.cloud-plans button {
+  width: 100%;
+  min-height: 44px;
+  background: var(--pp-accent);
+  color: white;
+}
+.cloud-plans button:hover {
+  background: var(--pp-accent-hover);
+}
+.cloud-checkout button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.cloud-payment {
+  text-align: center;
+}
+.cloud-payment strong {
+  display: block;
+  letter-spacing: 1px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.cloud-payment img {
+  display: block;
+  margin: 12px auto;
+  object-fit: contain;
+  max-width: 100%;
+}
+.cloud-checkout .cloud-paid {
+  background: #e9f7ec;
+  color: var(--pp-sage);
+  padding: 12px;
+  border-radius: 12px;
+}
+.cloud-checkout [role='alert'] {
+  color: var(--pp-danger);
+}
+.cloud-invoice {
+  width: 100%;
+  margin-top: 8px;
+  text-align: left;
+}
+@media (max-width: 620px) {
+  .cloud-plans {
+    grid-template-columns: 1fr;
+  }
+  .cloud-checkout {
+    padding: 15px;
+  }
+  .cloud-checkout h2 {
+    font-size: 18px;
+  }
+  .cloud-period button {
+    padding: 9px;
+    font-size: 12px;
+  }
+  .cloud-current {
+    flex-wrap: wrap;
+  }
+}

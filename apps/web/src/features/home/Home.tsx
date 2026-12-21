@@ -24,6 +24,7 @@ import * as api from '../../lib/api';
 import { badgeEnabled, isStandalone, syncBadge } from '../../lib/pwa';
 import { acquireChatSocket } from '../../lib/realtime';
 import { Conversations } from '../conversations/Conversations';
+import { CloudAvatar } from '../conversations/CloudAvatar';
 import { AiChatbox } from '../ai/AiChatbox';
 import { NotificationCenter } from '../notifications/NotificationCenter';
 import type { NotificationDestination } from '../notifications/notification-model';
@@ -140,6 +141,7 @@ export function Home({
     id: string;
     key: number;
   }>();
+  const [cloud, setCloud] = useState<{ id: string; selected: boolean }>();
   const [openConversationId, setOpenConversationId] = useState<{
     id: string;
     key: number;
@@ -537,6 +539,23 @@ export function Home({
             );
           })}
         </nav>
+        <button
+          type="button"
+          className="cloud-shortcut"
+          title="PingPong Cloud"
+          aria-label="Mở PingPong Cloud"
+          aria-current={
+            tab === 'conversations' && cloud?.selected ? 'page' : undefined
+          }
+          disabled={busy || !cloud}
+          onClick={() => {
+            if (!cloud) return;
+            setOpenConversationId({ id: cloud.id, key: ++navSeq.current });
+            setTab('conversations');
+          }}
+        >
+          <CloudAvatar />
+        </button>
         <NotificationCenter
           key={user.id}
           onExpired={onExpired}
@@ -773,6 +792,7 @@ export function Home({
               active={tab === 'conversations'}
               recipient={chatRecipient}
               openConversationId={openConversationId}
+              onCloudChange={setCloud}
               onUnreadCount={setUnreadCount}
               onActivateConversations={() => setTab('conversations')}
               aiChatOpen={aiChatOpen}

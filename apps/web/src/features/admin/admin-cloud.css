@@ -1,0 +1,496 @@
+.ac {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ac-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ac-toolbar > div[role='group'] {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #f4ece1;
+  border: 1px solid var(--ad-line);
+}
+
+.ac-toolbar > div[role='group'] button {
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ad-muted);
+  padding: 7px 14px;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ac-toolbar > div[role='group'] button:hover {
+  color: var(--ad-text);
+  background: rgb(255 255 255 / 60%);
+}
+
+.ac-toolbar > div[role='group'] button[aria-pressed='true'] {
+  background: var(--ad-paper);
+  color: var(--ad-accent);
+  box-shadow: var(--ad-shadow-sm);
+}
+
+.ac > p[role='alert'],
+.ac-dialog form > p[role='alert'],
+.ac-message[role='alert'] {
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid #ecc1b8;
+  background: #fff4f2;
+  color: var(--ad-red);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ac-success {
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid #bce0ca;
+  background: #eef8f2;
+  color: var(--ad-green);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ac > p[role='status']:not(.ac-success) {
+  padding: 8px 4px;
+  color: var(--ad-muted);
+  font-size: 13.5px;
+}
+
+.ac-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ac-stats article {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ac-stats article > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ad-muted);
+}
+
+.ac-stats article > span svg {
+  color: var(--ad-accent);
+}
+
+.ac-stats article > strong {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.6px;
+  line-height: 1.2;
+  color: var(--ad-text);
+}
+
+.ac-stats article > small {
+  font-size: 12px;
+  color: var(--ad-muted);
+}
+
+.ac-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.ac-box {
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ac-box > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ac-box > .admin-button {
+  margin-top: auto;
+  align-self: flex-start;
+}
+
+.ac-distribution {
+  display: flex;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--ad-surface);
+  border: 1px solid var(--ad-line);
+  gap: 2px;
+}
+
+.ac-distribution i {
+  display: block;
+  min-width: 0;
+  transition: flex-grow 0.25s ease;
+}
+
+.ac-distribution i.free,
+.ac-row i.free {
+  background: #c8b8a6;
+}
+
+.ac-distribution i.plus,
+.ac-row i.plus {
+  background: var(--ad-accent);
+}
+
+.ac-distribution i.max,
+.ac-row i.max {
+  background: var(--ad-green);
+}
+
+.ac-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid var(--ad-line);
+  border-radius: 12px;
+  background: var(--ad-surface);
+  color: var(--ad-text);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.ac-row:hover {
+  background: #f5ece0;
+  border-color: var(--ad-line-strong);
+  transform: translateY(-1px);
+}
+
+.ac-row i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.ac-row b {
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ad-text);
+}
+
+.ac-row svg:last-child {
+  color: var(--ad-muted);
+}
+
+.ac-limit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.6px;
+  color: var(--ad-accent);
+}
+
+.ac-box dl {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  border-block: 1px solid var(--ad-line);
+}
+
+.ac-box dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.ac-box dt {
+  color: var(--ad-muted);
+  font-size: 13px;
+}
+
+.ac-box dd {
+  margin: 0;
+  font-weight: 700;
+  color: var(--ad-text);
+  font-size: 13.5px;
+}
+
+.ac-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #f2ebe1;
+  color: var(--ad-muted);
+  border: 1px solid var(--ad-line);
+}
+
+.ac-pill.good {
+  background: #ebf7f0;
+  color: var(--ad-green);
+  border-color: #bfe2cd;
+}
+
+.ac-pill.warn {
+  background: #fef4e6;
+  color: var(--ad-amber);
+  border-color: #eed0a4;
+}
+
+.ac-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ac-search input[type='search'] {
+  min-width: 240px;
+  flex: 1;
+}
+
+.ac-search select {
+  min-width: 190px;
+}
+
+.ac-message {
+  padding: 20px 24px;
+  color: var(--ad-muted);
+  font-size: 13.5px;
+}
+
+.ac-message[role='alert'] {
+  margin: 0 24px 16px;
+}
+
+.ac td progress {
+  display: block;
+  width: 160px;
+  height: 7px;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #efe6da;
+  accent-color: var(--ad-green);
+  appearance: none;
+}
+
+.ac td progress::-webkit-progress-bar {
+  background: #efe6da;
+  border-radius: 999px;
+}
+
+.ac td progress::-webkit-progress-value {
+  background: var(--ad-green);
+  border-radius: 999px;
+}
+
+.ac td progress::-moz-progress-bar {
+  background: var(--ad-green);
+  border-radius: 999px;
+}
+
+.ac td progress.warn {
+  accent-color: var(--ad-amber);
+}
+
+.ac td progress.warn::-webkit-progress-value {
+  background: var(--ad-amber);
+}
+
+.ac td progress.warn::-moz-progress-bar {
+  background: var(--ad-amber);
+}
+
+.ac > .admin-panel > footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 24px;
+  border-top: 1px solid var(--ad-line);
+  background: var(--ad-surface);
+}
+
+.ac > .admin-panel > footer > span {
+  margin-right: auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ad-muted);
+}
+
+.ac-dialog {
+  overflow-y: auto;
+}
+
+.ac-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--ad-line);
+}
+
+.ac-dialog > header h2 {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ad-text);
+}
+
+.ac-dialog > header .admin-button {
+  padding: 6px;
+  min-height: 36px;
+  width: 36px;
+  justify-content: center;
+}
+
+.ac-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 24px 24px;
+}
+
+.ac-dialog form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ac-dialog form input:not([type='checkbox']),
+.ac-dialog form select,
+.ac-dialog form textarea {
+  width: 100%;
+}
+
+.ac-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ac-fields .ac-check {
+  grid-column: 1 / -1;
+}
+
+.ac-dialog form label.ac-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.ac-dialog form label.ac-check input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--ad-accent);
+}
+
+.ac-person {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--ad-surface);
+  border: 1px solid var(--ad-line);
+}
+
+.ac-person strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ad-text);
+}
+
+.ac-person span {
+  font-size: 12.5px;
+  color: var(--ad-muted);
+}
+
+.ac-hint {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ad-muted);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ad-surface);
+  border: 1px solid var(--ad-line);
+}
+
+.ac-hint.warn {
+  background: #fff6f4;
+  border-color: #e6bdb5;
+  color: var(--ad-red);
+}
+
+.ac-dialog form > .admin-button {
+  width: 100%;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+@media (max-width: 1024px) {
+  .ac-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .ac-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .ac-stats,
+  .ac-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .ac-search {
+    width: 100%;
+  }
+
+  .ac-search input[type='search'],
+  .ac-search select {
+    min-width: 0;
+    width: 100%;
+  }
+}

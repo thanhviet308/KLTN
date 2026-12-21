@@ -21,7 +21,7 @@ import { messageTextTransformer } from '../message-encryption';
   'attachments_status_valid',
   "status IN ('pending', 'uploaded', 'attached', 'rejected', 'expired')",
 )
-@Check('attachments_size_valid', 'size > 0 AND size <= 104857600')
+@Check('attachments_size_valid', 'size > 0 AND size <= 1073741824')
 @Check(
   'attachments_metadata_valid',
   "LEN(trim(object_key)) > 0 AND LEN(trim(file_name)) > 0 AND CHARINDEX('/', mime_type) > 1",

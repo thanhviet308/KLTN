@@ -23,6 +23,8 @@ const MAX_CONCURRENT_UPLOADS = 6;
 const MAX_CONCURRENT_DOWNLOADS = 8;
 const UPLOAD_TIMEOUT_MS = 120_000;
 const MAX_IMAGE_INPUT_PIXELS = 36_000_000;
+const PART_SIZE = 8 * 1024 * 1024;
+const PART_PREFIX = 'parts:';
 function invalid(code: string, status = 400): never {
   throw new HttpException({ code, message: code }, status);
 }
@@ -49,6 +51,10 @@ export class ChatFilesService {
   }
 
   async remove(key: string) {
+    if (key.startsWith(PART_PREFIX)) {
+      for (const part of await this.parts(key)) await this.remove(part);
+      key = key.slice(PART_PREFIX.length);
+    }
     const normalized = this.normalizeKey(key);
     const r2 = getR2Config();
     if (r2) {
@@ -62,6 +68,21 @@ export class ChatFilesService {
   }
 
   async copy(key: string) {
+    if (key.startsWith(PART_PREFIX)) {
+      const parts: string[] = [];
+      try {
+        for (const part of await this.parts(key))
+          parts.push(await this.copy(part));
+        return (
+          PART_PREFIX +
+          (await this.saveBuffer(Buffer.from(JSON.stringify(parts))))
+        );
+      } catch (error) {
+        for (const part of parts)
+          await this.remove(part).catch(() => undefined);
+        throw error;
+      }
+    }
     const normalized = this.normalizeKey(key);
     if (this.activeDownloads >= MAX_CONCURRENT_DOWNLOADS)
       invalid('DOWNLOAD_BUSY', 503);
@@ -94,10 +115,73 @@ export class ChatFilesService {
     }
   }
 
+  // The encrypted manifest records immutable, independently authenticated
+  // parts. Only a bounded chunk is resident during transfer to disk or R2.
+  private async parts(key: string) {
+    const manifest = await this.readBufferUnchecked(
+      this.normalizeKey(key.slice(PART_PREFIX.length)),
+    );
+    const parts: unknown = JSON.parse(manifest.toString());
+    if (!Array.isArray(parts) || !parts.length || parts.length > 128)
+      invalid('ATTACHMENT_NOT_FOUND', 404);
+    return parts.map((part: string) => this.normalizeKey(part));
+  }
+
+  private async receiveParts(
+    request: Request,
+    input: UploadMessageDto,
+    maxBytes: number,
+  ) {
+    const hash = createHash('sha256');
+    const parts: string[] = [];
+    const timer = setTimeout(() => request.destroy(), 30 * 60_000);
+    let size = 0;
+    let used = 0;
+    const buffer = Buffer.allocUnsafe(PART_SIZE);
+    try {
+      for await (const chunk of request as Readable) {
+        const bytes = chunk as Buffer;
+        size += bytes.length;
+        if (size > maxBytes) invalid('FILE_TOO_LARGE', 413);
+        hash.update(bytes);
+        for (let offset = 0; offset < bytes.length;) {
+          const copied = bytes.copy(buffer, used, offset);
+          offset += copied;
+          used += copied;
+          if (used === PART_SIZE) {
+            parts.push(await this.saveBuffer(buffer));
+            used = 0;
+          }
+        }
+      }
+      if (!size) invalid('EMPTY_FILE');
+      if (used) parts.push(await this.saveBuffer(buffer.subarray(0, used)));
+      const id =
+        parts.length === 1
+          ? parts[0]!
+          : await this.saveBuffer(Buffer.from(JSON.stringify(parts)));
+      return {
+        id,
+        objectKey: parts.length === 1 ? id : PART_PREFIX + id,
+        size,
+        sha256: hash.digest('hex'),
+        type: 'file' as const,
+        fileName: input.fileName,
+        mimeType: 'application/octet-stream',
+      };
+    } catch (error) {
+      for (const part of parts) await this.remove(part).catch(() => undefined);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async receive(
     request: Request,
     input: UploadMessageDto,
     maxBytes = MAX_BYTES,
+    originalImages = false,
   ) {
     const rawContentType = request.headers['content-type'];
     const mediaType =
@@ -106,10 +190,22 @@ export class ChatFilesService {
         : '';
     if (mediaType !== 'application/octet-stream')
       invalid('INVALID_CONTENT_TYPE', 415);
-    if (Number(request.headers['content-length'] ?? 0) > maxBytes)
-      invalid('FILE_TOO_LARGE', 413);
+    const length = Number(request.headers['content-length'] ?? 0);
+    if (length > maxBytes) invalid('FILE_TOO_LARGE', 413);
     if (this.active >= MAX_CONCURRENT_UPLOADS) invalid('UPLOAD_BUSY', 503);
     this.active++;
+    if (
+      originalImages &&
+      (input.type === 'file' ||
+        (input.type === 'image' && length > 20 * 1048576))
+    ) {
+      try {
+        return await this.receiveParts(request, input, maxBytes);
+      } finally {
+        this.active--;
+      }
+    }
+    if (originalImages) maxBytes = Math.min(maxBytes, 20 * 1048576);
     const id = randomUUID();
     const path = this.path(id);
     const temporary = `${path}.tmp`;
@@ -165,13 +261,17 @@ export class ChatFilesService {
             !metadata.height
           )
             invalid('INVALID_IMAGE');
-          bytes = await image
-            .rotate()
-            .resize(2048, 2048, { fit: 'inside', withoutEnlargement: true })
-            .webp({ quality: 85 })
-            .toBuffer();
-          mimeType = 'image/webp';
-          fileName = `${input.fileName.replace(/\.[^.]*$/, '').slice(0, 250)}.webp`;
+          if (originalImages) {
+            mimeType = 'image/' + metadata.format;
+          } else {
+            bytes = await image
+              .rotate()
+              .resize(2048, 2048, { fit: 'inside', withoutEnlargement: true })
+              .webp({ quality: 85 })
+              .toBuffer();
+            mimeType = 'image/webp';
+            fileName = `${input.fileName.replace(/\.[^.]*$/, '').slice(0, 250)}.webp`;
+          }
         } catch {
           invalid('INVALID_IMAGE');
         }
@@ -274,18 +374,29 @@ export class ChatFilesService {
   }
 
   async stream(key: string) {
-    const normalized = this.normalizeKey(key);
     if (this.activeDownloads >= MAX_CONCURRENT_DOWNLOADS)
       invalid('DOWNLOAD_BUSY', 503);
     this.activeDownloads++;
-    let buffer: Buffer;
+    let readable: Readable;
     try {
-      buffer = await this.readBufferUnchecked(normalized);
+      if (key.startsWith(PART_PREFIX)) {
+        const keys = await this.parts(key);
+        const read = (part: string) => this.readBufferUnchecked(part);
+        readable = Readable.from(
+          (async function* () {
+            for (const part of keys) yield await read(part);
+          })(),
+          { objectMode: false },
+        );
+      } else {
+        readable = Readable.from(
+          await this.readBufferUnchecked(this.normalizeKey(key)),
+        );
+      }
     } catch (error) {
       this.activeDownloads--;
       throw error;
     }
-    const readable = Readable.from(buffer);
     let released = false;
     const release = () => {
       if (released) return;

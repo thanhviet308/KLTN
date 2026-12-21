@@ -1,4 +1,5 @@
 import { DatabaseIdPipe } from '../../common/database-id';
+import { randomUUID } from 'node:crypto';
 import {
   Body,
   BadRequestException,
@@ -90,13 +91,14 @@ export class MessagesController {
       );
     }
     const key = await this.files.copy(attachment.objectKey);
+    const copyId = key.startsWith('parts:') ? randomUUID() : key;
     try {
       const result = await this.messages.send(
         user.id,
         input.conversationId,
         { clientMessageId: input.clientMessageId, type: 'text' },
         {
-          id: key,
+          id: copyId,
           objectKey: key,
           fileName: attachment.fileName,
           mimeType: attachment.mimeType,
@@ -110,7 +112,7 @@ export class MessagesController {
         },
         source,
       );
-      if (result.message.content?.attachmentId !== key)
+      if (result.message.content?.attachmentId !== copyId)
         await this.files.remove(key).catch(() => undefined);
       return result;
     } catch (error) {
@@ -173,8 +175,14 @@ export class MessagesController {
     @Req() request: Request,
   ) {
     id = id.toLowerCase();
-    const { maxFileBytes } = await this.messages.authorizeUpload(user.id, id);
-    const media = await this.files.receive(request, input, maxFileBytes);
+    const { maxFileBytes, originalImages } =
+      await this.messages.authorizeUpload(user.id, id);
+    const media = await this.files.receive(
+      request,
+      input,
+      maxFileBytes,
+      originalImages,
+    );
     try {
       const result = await this.messages.send(
         user.id,
@@ -187,10 +195,10 @@ export class MessagesController {
         },
       );
       if (result.message.content?.attachmentId !== media.id)
-        await this.files.remove(media.id).catch(() => undefined);
+        await this.files.remove(media.objectKey).catch(() => undefined);
       return result;
     } catch (error) {
-      await this.files.remove(media.id).catch(() => undefined);
+      await this.files.remove(media.objectKey).catch(() => undefined);
       throw error;
     }
   }

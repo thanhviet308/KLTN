@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
-const { randomUUID } = require('node:crypto');
-const { mkdtemp, rm } = require('node:fs/promises');
+const { randomUUID, randomBytes, createHash } = require('node:crypto');
+const { mkdtemp, rm, readdir, readFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { PassThrough, Readable } = require('node:stream');
@@ -119,6 +119,73 @@ test('ChatFilesService.receive handles charset params, tolerant JPEG decoding, a
     else process.env.CHAT_FILES_DIR = previousDir;
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('Cloud+ preserves original photos, streams independent encrypted copies and cleans incomplete uploads', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'pingpong-cloud-parts-'));
+  for (const [name, value] of Object.entries({
+    CHAT_FILES_DIR: dir,
+    MESSAGE_ENCRYPTION_KEYS: '1:' + randomBytes(32).toString('hex'),
+  })) {
+    const previous = process.env[name];
+    process.env[name] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+  }
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const service = new ChatFilesService();
+  const max = 200 * 1048576;
+  const photo = await sharp({
+    create: { width: 32, height: 32, channels: 3, background: '#a85d36' },
+  })
+    .jpeg()
+    .toBuffer();
+  const image = await service.receive(
+    makeRequest(photo),
+    { clientMessageId: randomUUID(), type: 'image', fileName: 'original.jpg' },
+    max,
+    true,
+  );
+  assert.equal(image.mimeType, 'image/jpeg');
+  assert.equal(image.fileName, 'original.jpg');
+  assert.deepEqual(await service.readBuffer(image.objectKey), photo);
+  await service.remove(image.objectKey);
+
+  const input = {
+    clientMessageId: randomUUID(),
+    type: 'file',
+    fileName: 'large.bin',
+  };
+  const part = randomBytes(8 * 1048576);
+  const bytes = Buffer.concat([part, randomBytes(279)]);
+  const file = await service.receive(makeRequest(bytes), input, max, true);
+  assert.match(file.objectKey, /^parts:/);
+  assert.equal(file.sha256, createHash('sha256').update(bytes).digest('hex'));
+  const keys = await readdir(dir);
+  assert.equal(keys.length, 3);
+  for (const key of keys)
+    assert.ok(
+      (await readFile(join(dir, key)))
+        .subarray(0, 5)
+        .equals(Buffer.from('PPENC')),
+    );
+  const copy = await service.copy(file.objectKey);
+  await service.remove(file.objectKey);
+  const chunks = [];
+  for await (const chunk of await service.stream(copy)) chunks.push(chunk);
+  assert.ok(Buffer.concat(chunks).equals(bytes));
+  await service.remove(copy);
+  assert.deepEqual(await readdir(dir), []);
+
+  const stream = Readable.from([part, Buffer.from('overflow')]);
+  stream.headers = { 'content-type': 'application/octet-stream' };
+  await assert.rejects(
+    service.receive(stream, input, part.length, true),
+    (e) => e.getResponse?.().code === 'FILE_TOO_LARGE',
+  );
+  assert.deepEqual(await readdir(dir), []);
 });
 
 test('ChatFilesService.receive allows up to 6 concurrent uploads before returning UPLOAD_BUSY', async () => {

@@ -146,6 +146,7 @@ function formatFileSizeShort(bytes: number): string {
 
 export function Chat({
   isCloud,
+  cloudMaxMb,
   conversationId,
   isGroup,
   canManageGroup = false,
@@ -168,6 +169,7 @@ export function Chat({
 }: {
   conversationId: string;
   isCloud?: boolean;
+  cloudMaxMb?: number;
   isGroup?: boolean;
   canManageGroup?: boolean;
   user: api.User;
@@ -384,7 +386,10 @@ export function Chat({
   const [body, setBody] = useState(() => drafts.get(draftKey)?.body ?? '');
   const [emojiOpen, setEmojiOpen] = useState(false);
   const effectiveTier = user.businessTier ?? (user.isBusiness ? 'pro' : null);
-  const maxFileMb = maxFileMbForTier(effectiveTier);
+  const maxFileMb = isCloud
+    ? (cloudMaxMb ?? 20)
+    : maxFileMbForTier(effectiveTier);
+  const originalImages = isCloud && maxFileMb > 20;
   const quickReplies = useQuickReplies(
     user.id,
     quickReplyLimitForTier(effectiveTier),
@@ -459,7 +464,7 @@ export function Chat({
     setMobileToolsExpanded(false);
   }, [conversationId]);
   const maxUploadBytes = Math.max(MAX_CHAT_FILE_BYTES, maxFileMb * 1024 * 1024);
-  const uploadSizeHint = `Chọn tệp có dung lượng từ 1 byte đến ${maxFileMb} MB${maxFileMb < 50 ? ' (nâng cấp Business để gửi tới 50 MB)' : ''}.`;
+  const uploadSizeHint = `Chọn tệp có dung lượng từ 1 byte đến ${maxFileMb} MB${!isCloud && maxFileMb < 50 ? ' (nâng cấp Business để gửi tới 50 MB)' : ''}.`;
   function revokeStagedList(items: readonly StagedAttachment[]) {
     for (const item of items) {
       if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
@@ -1289,7 +1294,9 @@ export function Chat({
         let uploadFile = item.file;
         let uploadType: 'image' | 'file' = item.type;
         if (item.type === 'image') {
-          const prepared = await prepareChatUploadFile(item.file);
+          const prepared = originalImages
+            ? { file: item.file, type: item.type }
+            : await prepareChatUploadFile(item.file);
           if (prepared.file.size === 0 || prepared.file.size > maxUploadBytes) {
             if (alive.current) setError(uploadSizeHint);
             continue;
@@ -2099,6 +2106,7 @@ export function Chat({
           </button>
         )}
         <MediaTools
+          isCloud={isCloud}
           disabled={unavailable || !active}
           maxFileMb={maxFileMb}
           hasOpenGame={

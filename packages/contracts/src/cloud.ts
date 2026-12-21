@@ -1,7 +1,43 @@
+export type CloudTier = 'free' | 'plus' | 'max';
+export type CloudPlanId =
+  `${Exclude<CloudTier, 'free'>}_${'monthly' | 'yearly'}`;
+export interface CloudAccess {
+  tier: CloudTier;
+  expiresAt: string | null;
+  plusUntil: string | null;
+  maxFileMb: number;
+  trashDays: number;
+  limitBytes: number;
+}
+export interface CloudPlan {
+  revision: number;
+  tier: Exclude<CloudTier, 'free'>;
+  billing: 'monthly' | 'yearly';
+  id: CloudPlanId;
+  days: number;
+  amount: number;
+  limitBytes: number;
+  maxFileMb: number;
+  trashDays: number;
+}
+export function cloudName(tier?: CloudTier) {
+  return tier === 'max'
+    ? 'Cloud+ Max'
+    : tier === 'plus'
+      ? 'Cloud+'
+      : 'Cloud Free';
+}
+export function cloudFileLimit(mb: number) {
+  return mb === 1024 ? '1 GB' : mb + ' MB';
+}
 export interface CloudUsage {
   id: string;
   usedBytes: number;
   limitBytes: number;
+  tier?: CloudTier;
+  expiresAt?: string | null;
+  maxFileMb?: number;
+  trashDays?: number;
 }
 export const cloudTabs = {
   file: 'Tệp',
@@ -31,6 +67,14 @@ export function cloudUsageLabel(usage?: CloudUsage) {
     used > 0 && used < 0.1
       ? '<0,1'
       : String(Math.floor(used * 10) / 10).replace('.', ',');
+  if (usage.limitBytes >= 1024 ** 3) {
+    const usedLabel =
+      used >= 1024
+        ? (used / 1024).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) +
+          ' GB'
+        : label + ' MB';
+    return `${usedLabel} / ${usage.limitBytes / 1024 ** 3} GB`;
+  }
   return `${label} / ${usage.limitBytes / 1048576} MB`;
 }
 

@@ -4,6 +4,8 @@ import {
   cloudMatches,
   cloudLinks,
   cloudUsageLabel,
+  cloudFileLimit,
+  cloudName,
   cloudPage,
   saveToCloud,
 } from '../../../packages/contracts/src/cloud.ts';
@@ -53,6 +55,24 @@ test('Cloud categorizes video files, text links and images, excluding recalled i
   assert.equal(
     cloudUsageLabel({ usedBytes: 524288000, limitBytes: 524288000 }),
     '500 / 500 MB',
+  );
+});
+test('paid Cloud tiers use GB for quotas and preserve small usage labels', () => {
+  assert.equal(cloudName('plus'), 'Cloud+');
+  assert.equal(cloudName('max'), 'Cloud+ Max');
+  assert.equal(cloudFileLimit(200), '200 MB');
+  assert.equal(cloudFileLimit(1024), '1 GB');
+  assert.equal(
+    cloudUsageLabel({ id: 'mine', usedBytes: 1, limitBytes: 20 * 1024 ** 3 }),
+    '<0,1 MB / 20 GB',
+  );
+  assert.equal(
+    cloudUsageLabel({
+      id: 'mine',
+      usedBytes: 1.5 * 1024 ** 3,
+      limitBytes: 100 * 1024 ** 3,
+    }),
+    '1,5 GB / 100 GB',
   );
 });
 test('document search follows older history cursors and cannot mix conversations', async () => {

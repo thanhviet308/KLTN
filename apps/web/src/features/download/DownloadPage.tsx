@@ -127,43 +127,73 @@ function SafariSteps() {
   );
 }
 
+function AndroidSteps() {
+  return (
+    <ol>
+      <li>
+        Chọn <strong>Tải APK</strong> rồi mở tệp PingPong trong mục Tệp đã tải
+        xuống.
+      </li>
+      <li>
+        Nếu Android hỏi quyền, mở <strong>Cài đặt</strong> và cho phép trình
+        duyệt hoặc ứng dụng quản lý tệp cài ứng dụng từ nguồn này.
+      </li>
+      <li>
+        Quay lại tệp APK và chọn <strong>Cài đặt</strong>. Bạn có thể tắt quyền
+        vừa cấp sau khi cài xong.
+      </li>
+    </ol>
+  );
+}
+
+const guideLabels = {
+  windows: 'Windows',
+  android: 'Android',
+  ios: 'iPhone và iPad',
+};
+
 function InstallGuide() {
+  const [selected, setSelected] = useState<keyof typeof guideLabels>(
+    platform === 'web' ? 'android' : platform,
+  );
   return (
     <>
-      <h3>Android</h3>
-      <ol>
-        <li>
-          Chọn <strong>Tải APK</strong> rồi mở tệp PingPong trong mục Tệp đã tải
-          xuống.
-        </li>
-        <li>
-          Nếu Android hỏi quyền, mở <strong>Cài đặt</strong> và cho phép trình
-          duyệt hoặc ứng dụng quản lý tệp cài ứng dụng từ nguồn này.
-        </li>
-        <li>
-          Quay lại tệp APK và chọn <strong>Cài đặt</strong>. Bạn có thể tắt
-          quyền vừa cấp sau khi cài xong.
-        </li>
-      </ol>
-      <h3>Windows 64-bit</h3>
-      <p>
-        Mở <strong>PingPong-Setup.exe</strong> rồi làm theo hướng dẫn. Nếu muốn
-        chạy ngay, tải và mở <strong>PingPong-Portable.exe</strong> mà không cần
-        cài đặt.
-      </p>
-      <h3>iPhone và iPad</h3>
-      <SafariSteps />
+      <div className="dl-guide-options" role="group" aria-label="Chọn thiết bị">
+        {(['windows', 'android', 'ios'] as const).map((name) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={selected === name}
+            onClick={() => setSelected(name)}
+          >
+            {guideLabels[name]}
+          </button>
+        ))}
+      </div>
+      {selected === 'android' ? (
+        <AndroidSteps />
+      ) : selected === 'ios' ? (
+        <SafariSteps />
+      ) : (
+        <p>
+          Trên Windows 64-bit, mở <strong>PingPong-Setup.exe</strong> rồi làm
+          theo hướng dẫn. Nếu muốn chạy ngay, tải và mở{' '}
+          <strong>PingPong-Portable.exe</strong> mà không cần cài đặt.
+        </p>
+      )}
     </>
   );
 }
 
 const headings = {
+  android: 'Cài APK trên Android',
   ios: 'Cài qua Safari',
   qr: 'Tải trên điện thoại Android',
   guide: 'Hướng dẫn cài đặt',
   history: 'Lịch sử cập nhật',
 };
 type Panel = keyof typeof headings;
+const deviceGuide = mobile ? platform : 'guide';
 
 export default function DownloadPage() {
   const android = useRelease(loadAndroid);
@@ -217,7 +247,7 @@ export default function DownloadPage() {
           </span>
         </a>
         <nav aria-label="Tải ứng dụng">
-          <button className="dl-link" onClick={() => open('guide')}>
+          <button className="dl-link" onClick={() => open(deviceGuide)}>
             Hướng dẫn cài đặt
           </button>
           <button className="dl-link" onClick={() => open('history')}>
@@ -329,7 +359,7 @@ export default function DownloadPage() {
                   Đang tìm bản APK…
                 </span>
               )}
-              <button className="dl-link" onClick={() => open('guide')}>
+              <button className="dl-link" onClick={() => open('android')}>
                 Hướng dẫn cài APK
               </button>
             </article>
@@ -369,7 +399,7 @@ export default function DownloadPage() {
         </section>
       </main>
       <footer className="dl-wrap dl-footer">
-        <button className="dl-link" onClick={() => open('guide')}>
+        <button className="dl-link" onClick={() => open(deviceGuide)}>
           <BookOpen size={17} /> Hướng dẫn cài đặt
         </button>
         <button className="dl-link" onClick={() => open('history')}>
@@ -389,6 +419,8 @@ export default function DownloadPage() {
         </div>
         {panel === 'guide' ? (
           <InstallGuide />
+        ) : panel === 'android' ? (
+          <AndroidSteps />
         ) : panel === 'ios' ? (
           <>
             {platform !== 'ios' && (

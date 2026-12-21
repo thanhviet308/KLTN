@@ -1,13 +1,293 @@
-.home-shell .cloud-avatar {
+.home-shell :is(.peer-avatar, .chat-header-avatar):has(> .cloud-avatar) {
+  background: transparent;
+  border-radius: 50%;
+}
+.cloud-avatar {
+  position: relative;
   display: grid;
   place-items: center;
   width: 100%;
   height: 100%;
-  min-width: 32px;
-  min-height: 32px;
-  background: #f9e6d7;
-  color: #a64416;
+  background: linear-gradient(145deg, #ffbb79, #f47a49 50%, #d74532);
   border-radius: 50%;
+  box-shadow:
+    inset 0 1px 2px #ffffff60,
+    inset 0 -2px 3px #9f421740;
+}
+.cloud-avatar .cloud-tier-badge {
+  position: absolute;
+  bottom: -3px;
+  right: -3px;
+  min-width: 19px;
+  padding: 0 4px;
+  border: 2px solid var(--pp-bg-surface, white);
+  border-radius: 10px;
+  background: #74351e;
+  color: #fff6de;
+  font:
+    800 10px/15px system-ui,
+    sans-serif;
+  text-align: center;
+}
+.home-shell .chat-header-avatar:has(.cloud-tier-badge) {
+  overflow: visible;
+}
+.cloud-avatar svg {
+  display: block;
+  width: 81%;
+  height: 81%;
+  filter: drop-shadow(0 2px 2px #963b1750);
+}
+.cloud-library h2 .cloud-avatar {
+  width: 36px;
+  height: 36px;
+}
+.home-shell .home-header .cloud-shortcut {
+  display: none;
+}
+@media (min-width: 901px) {
+  .home-shell .home-header .cloud-shortcut {
+    display: grid;
+    flex: none;
+    align-self: center;
+    width: 46px;
+    height: 46px;
+    margin: 0 0 -10px;
+    padding: 3px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    cursor: pointer;
+    transition:
+      box-shadow 150ms,
+      background 150ms;
+  }
+  .home-shell .cloud-shortcut:hover {
+    box-shadow: 0 0 0 4px #fbe7d7;
+  }
+  .home-shell .cloud-shortcut[aria-current='page'] {
+    background: white;
+    box-shadow:
+      0 0 0 2px var(--pp-accent),
+      0 4px 11px #b7502033;
+  }
+}
+.home-shell .chat-info-button.cloud-panel-toggle[aria-expanded='true'] {
+  color: var(--pp-accent-hover);
+  background: #fbe7d7;
+  border-radius: 11px;
+}
+.home-shell .messenger-layout.has-cloud-panel {
+  grid-template-columns: 300px minmax(0, 1fr) clamp(290px, 22vw, 326px);
+}
+.cloud-panel {
+  min-width: 0;
+  height: 100%;
+  max-height: var(--app-h, 100dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 88px;
+  scrollbar-width: thin;
+  border-left: 1px solid var(--line);
+  background: var(--pp-bg-surface);
+  font-size: 14px;
+}
+.home-shell .cloud-panel h2 {
+  display: grid;
+  place-items: center;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: 84px;
+  margin: 0;
+  background: var(--pp-bg-surface);
+  border-bottom: 1px solid var(--line);
+  font-size: 17px;
+}
+.cloud-profile {
+  text-align: center;
+  padding: 22px 22px 18px;
+}
+.cloud-profile .cloud-avatar {
+  width: 64px;
+  height: 64px;
+  margin: auto;
+  box-shadow:
+    0 0 0 4px #fbe7d7,
+    0 5px 14px #b7502026;
+}
+.cloud-profile h3 {
+  margin: 13px 0 6px;
+  font-size: 18px;
+}
+.cloud-profile p,
+.cloud-section p {
+  margin: 0;
+  color: var(--pp-text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.cloud-storage,
+.cloud-section {
+  padding: 16px;
+  border-top: 6px solid var(--pp-bg-subtle);
+}
+.cloud-quota {
+  padding: 14px 12px 8px;
+  background: var(--pp-bg-subtle);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.cloud-quota > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.cloud-quota span {
+  color: var(--pp-accent-hover);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.cloud-quota progress {
+  display: block;
+  width: 100%;
+  height: 11px;
+  margin: 12px 0 8px;
+  appearance: none;
+  background: var(--pp-border);
+  border: none;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.cloud-quota progress:indeterminate {
+  visibility: hidden;
+}
+.cloud-quota progress::-webkit-progress-bar {
+  background: transparent;
+}
+.cloud-quota progress::-webkit-progress-value {
+  background: var(--pp-accent);
+}
+.cloud-quota progress::-moz-progress-bar {
+  background: var(--pp-accent);
+}
+.cloud-panel button,
+.cloud-section summary {
+  cursor: pointer;
+}
+.cloud-categories button {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  flex: 1;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--pp-text-secondary);
+  background: transparent;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.cloud-categories button:hover {
+  background: #fff;
+}
+.cloud-categories [data-kind='image'] svg {
+  color: var(--pp-accent);
+}
+.cloud-categories [data-kind='video'] svg {
+  color: var(--pp-sage);
+}
+.cloud-categories [data-kind='file'] svg {
+  color: #996010;
+}
+.cloud-categories [data-kind='link'] svg {
+  color: #934454;
+}
+.cloud-open-library,
+.cloud-view-all {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  margin-top: 10px;
+  border: 0;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pp-accent-hover);
+  background: #fbe7d7;
+}
+.cloud-open-library:hover {
+  background: #f8dcc4;
+}
+.cloud-view-all {
+  color: var(--pp-text-secondary);
+  background: var(--pp-bg-subtle);
+}
+.cloud-view-all:hover {
+  background: var(--pp-border);
+}
+.cloud-section {
+  padding-block: 0;
+}
+.cloud-section[open] {
+  padding-bottom: 16px;
+}
+.cloud-section summary {
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 48px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.cloud-section summary::-webkit-details-marker {
+  display: none;
+}
+.cloud-section:not([open]) summary svg {
+  transform: rotate(-90deg);
+}
+.cloud-gallery {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.cloud-gallery .message-media {
+  min-width: 0;
+  margin: 0;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--pp-bg-subtle);
+}
+.cloud-gallery .message-media button,
+.cloud-gallery .message-media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  padding: 0;
+  border: 0;
+}
+.cloud-gallery .message-media small {
+  display: none;
+}
+.cloud-files .shared-file-name {
+  font-size: 14px;
+}
+.cloud-files .shared-file-meta {
+  font-size: 12px;
+  color: var(--pp-text-secondary);
+}
+.cloud-panel :is(button, summary):focus-visible,
+.cloud-shortcut:focus-visible {
+  outline: 2px solid var(--pp-accent);
+  outline-offset: 2px;
 }
 .cloud-meter,
 .cloud-library h2 {

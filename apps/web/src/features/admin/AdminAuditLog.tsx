@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
   ChevronDown,
@@ -23,6 +23,10 @@ import {
 } from './AdminPeriodBar';
 
 const actionLabels: Record<string, string> = {
+  'cloud.plan_updated': 'Chỉnh gói Cloud',
+  'cloud.grant': 'Cấp gói Cloud',
+  'cloud.extend': 'Gia hạn Cloud',
+  'cloud.revoke': 'Thu hồi gói Cloud',
   'user.blocked': 'Khóa tài khoản',
   'user.active': 'Kích hoạt tài khoản',
   'user.deleted': 'Xóa tài khoản',
@@ -45,6 +49,12 @@ const targetLabels: Record<string, string> = {
 };
 
 const detailLabels: Record<string, string> = {
+  tier: 'Gói Cloud',
+  before: 'Trước khi cập nhật',
+  after: 'Sau khi cập nhật',
+  previousExpiry: 'Hạn cũ',
+  newExpiry: 'Hạn mới',
+  newTier: 'Gói sau thay đổi',
   previousStatus: 'Trạng thái trước đó',
   previousRole: 'Quyền trước đó',
   role: 'Quyền mới',
@@ -68,6 +78,11 @@ const detailLabels: Record<string, string> = {
 };
 
 const detailValues: Record<string, Record<string, string>> = {
+  tier: {
+    free: 'Cloud Free',
+    plus: 'Cloud+',
+    max: 'Cloud+ Max',
+  },
   previousStatus: {
     active: 'Đang hoạt động',
     blocked: 'Đã khóa',
@@ -91,7 +106,10 @@ const detailValues: Record<string, Record<string, string>> = {
 function detailText(key: string, value: unknown) {
   if (value == null || value === '') return '—';
   if (typeof value === 'object') return JSON.stringify(value);
-  const options = detailValues[key === 'previousRole' ? 'role' : key];
+  const options =
+    detailValues[
+      key === 'previousRole' ? 'role' : key === 'newTier' ? 'tier' : key
+    ];
   return options && Object.hasOwn(options, String(value))
     ? options[String(value)]
     : String(value);

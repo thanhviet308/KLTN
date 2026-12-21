@@ -163,6 +163,7 @@ function stopMediaStream(target: MediaStream | undefined) {
 }
 
 export function MediaTools({
+  isCloud,
   disabled,
   maxFileMb = 10,
   hasOpenGame,
@@ -172,6 +173,7 @@ export function MediaTools({
 }: {
   disabled: boolean;
   maxFileMb?: number;
+  isCloud?: boolean;
   hasOpenGame?: boolean;
   onOpenGame?: () => void;
   onSend: (draft: MediaDraft) => Promise<void>;
@@ -292,7 +294,7 @@ export function MediaTools({
     setLocationOpen(false);
   }, [disabled]);
   const maxBytes = Math.max(MAX_CHAT_FILE_BYTES, maxFileMb * 1024 * 1024);
-  const sizeHint = `Chọn tệp có dung lượng từ 1 byte đến ${maxFileMb} MB${maxFileMb < 50 ? ' (nâng cấp Business để gửi tới 50 MB)' : ''}.`;
+  const sizeHint = `Chọn tệp có dung lượng từ 1 byte đến ${maxFileMb} MB${!isCloud && maxFileMb < 50 ? ' (nâng cấp Business để gửi tới 50 MB)' : ''}.`;
   const send = async (draft: MediaDraft) => {
     if (draft.file && draft.file.size === 0) {
       onError(sizeHint);
@@ -306,7 +308,10 @@ export function MediaTools({
     try {
       let nextDraft = draft;
       if (draft.file && draft.type === 'image') {
-        const prepared = await prepareChatUploadFile(draft.file);
+        const prepared =
+          isCloud && maxFileMb > 20
+            ? { file: draft.file, type: draft.type }
+            : await prepareChatUploadFile(draft.file);
         if (prepared.file.size === 0 || prepared.file.size > maxBytes) {
           if (alive.current) {
             onError(sizeHint);

@@ -581,7 +581,7 @@ async function uploadAttempt<T>(
     ReturnType<ReturnType<typeof ReactNativeBlobUtil.config>['fetch']>
   >;
   try {
-    response = await ReactNativeBlobUtil.config({ timeout: 120000 }).fetch(
+    response = await ReactNativeBlobUtil.config({ timeout: 1800000 }).fetch(
       'POST',
       `${API}${path}`,
       headers,
@@ -689,7 +689,7 @@ async function downloadAttempt(
     response = await ReactNativeBlobUtil.config({
       fileCache: true,
       ...(extension ? { appendExt: extension.replace(/^\./, '') } : {}),
-      timeout: 60000,
+      timeout: 600000,
     }).fetch('GET', `${API}${path}`, {
       Authorization: `Bearer ${bearer}`,
       'X-Auth-Client': 'android',
@@ -798,7 +798,7 @@ export function errorMessage(error: unknown) {
     REQUEST_TIMEOUT: 'Yêu cầu xử lý quá lâu. Vui lòng thử lại sau.',
     USER_BUSY: 'Người nhận hoặc bạn hiện đang bận trong một cuộc gọi khác.',
     HIGHER_TIER_ACTIVE:
-      'Tài khoản đang sử dụng gói Business Pro. Vui lòng gia hạn gói Pro hoặc chờ hết hạn hiện tại.',
+      'Gói cao hơn vẫn còn hạn. Bạn có thể gia hạn gói hiện tại hoặc chờ hết hạn.',
     PIN_LIMIT: 'Cuộc trò chuyện đã đạt giới hạn tối đa 50 tin nhắn được ghim.',
     POLL_CLOSED: 'Cuộc bình chọn đã đóng.',
     MESSAGE_DELETED:
@@ -806,8 +806,9 @@ export function errorMessage(error: unknown) {
     MESSAGE_EDIT_UNSUPPORTED: 'Tin nhắn này không hỗ trợ chỉnh sửa.',
     FORWARD_SOURCE_CHANGED:
       'Tin nhắn nguồn đã thay đổi. Hãy tải lại và chuyển tiếp lại.',
-    FILE_TOO_LARGE:
-      'Tệp vượt quá giới hạn dung lượng của gói hiện tại (nâng cấp Business để gửi tới 50 MB).',
+    FILE_TOO_LARGE: 'Tệp vượt quá giới hạn dung lượng của gói hiện tại.',
+    CLOUD_PLAN_CHANGED:
+      'Gói vừa thay đổi hoặc đã tạm ngừng bán. Hãy tải lại bảng giá.',
     EMPTY_FILE: 'Không thể gửi tệp rỗng.',
     INVALID_IMAGE:
       'Ảnh không hợp lệ hoặc định dạng chưa được hỗ trợ. Hãy thử ảnh PNG, JPEG hoặc WebP.',
@@ -816,7 +817,7 @@ export function errorMessage(error: unknown) {
     UPLOAD_BUSY: 'Máy chủ đang xử lý tệp khác. Hãy thử gửi lại sau vài giây.',
     UPLOAD_TIMEOUT: 'Tải tệp quá lâu. Kiểm tra kết nối và gửi lại.',
     CLOUD_QUOTA_EXCEEDED:
-      'PingPong Cloud chỉ có 500 MB. Hãy xóa bớt tệp rồi thử lại.',
+      'Cloud đã đầy. Hãy xóa bớt tệp hoặc nâng cấp dung lượng.',
     STORAGE_QUOTA_EXCEEDED: 'Tài khoản đã đạt giới hạn lưu trữ tệp 512 MB.',
     MESSAGE_IDEMPOTENCY_CONFLICT:
       'Nội dung gửi lại không khớp với tin nhắn ban đầu.',

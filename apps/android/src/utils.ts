@@ -221,7 +221,7 @@ export function threadPreviewText(
 ) {
   if (!item.lastMessage)
     return item.type === 'self'
-      ? 'Lưu ghi chú và tệp riêng tư · 500 MB'
+      ? 'Lưu ghi chú và tệp riêng tư'
       : 'Hãy gửi lời chào 👋';
   const prefix =
     item.lastMessage.senderId === currentUserId

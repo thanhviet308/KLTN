@@ -21,6 +21,9 @@ async function bootstrap(): Promise<void> {
       TRUST_PROXY: config.get('TRUST_PROXY', { infer: true }),
     };
     configureApp(app, env);
+    // Cloud Max uploads are streamed under a separate 30 minute deadline.
+    (app.getHttpServer() as import('node:http').Server).requestTimeout =
+      30 * 60_000;
     app.enableShutdownHooks();
     await app.listen(env.PORT, env.HOST);
     Logger.log(`API listening on ${await app.getUrl()}/api/v1`, 'Bootstrap');

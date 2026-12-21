@@ -1,4 +1,4 @@
-import { Cloud } from 'lucide-react';
+import { CloudAvatar } from './CloudAvatar';
 import { Avatar } from '../../components/Avatar';
 import { messageSummary } from '../../lib/chat-model';
 import {
@@ -11,6 +11,7 @@ import { conversationTitle, type Conversation } from './types';
 export function ThreadListItem({
   item,
   currentUserId,
+  hideCloudPreview,
   selected,
   busy,
   directNames,
@@ -20,6 +21,7 @@ export function ThreadListItem({
 }: {
   item: Conversation;
   currentUserId: string;
+  hideCloudPreview: boolean;
   selected: boolean;
   busy: boolean;
   directNames: Record<string, string>;
@@ -45,9 +47,7 @@ export function ThreadListItem({
             <span className="presence-dot" aria-label="Đang hoạt động" />
           )}
           {item.type === 'self' ? (
-            <span className="cloud-avatar">
-              <Cloud aria-hidden="true" />
-            </span>
+            <CloudAvatar />
           ) : (
             <Avatar
               peer={
@@ -85,10 +85,10 @@ export function ThreadListItem({
           </strong>
           <div className="thread-preview-row">
             <small>
-              {item.lastMessage
-                ? `${item.lastMessage.senderId === currentUserId ? 'Bạn: ' : item.type === 'group' ? `${item.nicknames?.[item.lastMessage.senderId] ?? item.lastMessage.senderName ?? 'Thành viên'}: ` : ''}${messageSummary(item.lastMessage)}`
-                : item.type === 'self'
-                  ? 'Lưu ghi chú và tệp riêng tư · 500 MB'
+              {item.type === 'self' && (hideCloudPreview || !item.lastMessage)
+                ? 'Kho riêng tư của bạn'
+                : item.lastMessage
+                  ? `${item.lastMessage.senderId === currentUserId ? 'Bạn: ' : item.type === 'group' ? `${item.nicknames?.[item.lastMessage.senderId] ?? item.lastMessage.senderName ?? 'Thành viên'}: ` : ''}${messageSummary(item.lastMessage)}`
                   : 'Hãy gửi lời chào 👋'}
             </small>
           </div>

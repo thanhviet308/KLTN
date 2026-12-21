@@ -1,37 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Bell, BellOff, Pin, Search, Trash2 } from 'lucide-react';
-import * as api from '../../lib/api';
+import { useSharedPreview } from './useSharedPreview';
 import { Avatar } from '../../components/Avatar';
 import { UiIcon } from '../../components/UiIcon';
 import { presenceLabel, type Presence } from '../../hooks/usePresence';
-import {
-  newestMessagesFirst,
-  type History,
-  type Message,
-} from '../../lib/chat-model';
+import type { Message } from '../../lib/chat-model';
 import type { Peer } from '../../lib/types';
 import { MessageMedia } from '../chat/ChatMedia';
 import { ReportButton } from '../reports/ReportDialog';
 import { SharedFileRow } from './SharedFileRow';
-
-const previews = new Map<string, { items: Message[]; loadedAt: number }>();
-api.onSessionClear(() => previews.clear());
-
-/** Live (non-deleted) shared messages of one type in a conversation. */
-function sharedOfType(
-  messages: Message[],
-  conversationId: string,
-  type: 'image' | 'file',
-) {
-  return newestMessagesFirst(
-    messages.filter(
-      (message) =>
-        message.conversationId === conversationId &&
-        message.type === type &&
-        !message.deletedAt,
-    ),
-  );
-}
 
 export function ConversationSummaryPanel({
   conversationId,
@@ -76,66 +53,12 @@ export function ConversationSummaryPanel({
   useEffect(() => {
     setConfirmClear(false);
   }, [conversationId]);
-  const [preview, setPreview] = useState(
-    () => previews.get(previewKey)?.items ?? [],
-  );
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
-    previews.has(previewKey) ? 'ready' : 'loading',
-  );
-  useEffect(() => {
-    const cached = previews.get(previewKey);
-    if (cached) {
-      setPreview(cached.items);
-      setStatus('ready');
-    } else {
-      setPreview([]);
-      setStatus('loading');
-    }
-  }, [previewKey]);
-  useEffect(() => {
-    if (!timelineReady) return;
-    const cached = previews.get(previewKey);
-    if (cached && Date.now() - cached.loadedAt < 60_000) {
-      setPreview(cached.items);
-      setStatus('ready');
-      return;
-    }
-    let active = true;
-    const history = `/conversations/${conversationId}/messages`;
-    void Promise.all([
-      api.authenticated<History>(`${history}?mediaType=image&limit=6`),
-      api.authenticated<History>(`${history}?mediaType=file&limit=4`),
-    ])
-      .then(([images, files]) => {
-        if (!active) return;
-        const next = [...images.items, ...files.items];
-        previews.delete(previewKey);
-        if (previews.size >= 50) previews.delete(previews.keys().next().value!);
-        previews.set(previewKey, { items: next, loadedAt: Date.now() });
-        setPreview(next);
-        setStatus('ready');
-      })
-      .catch(() => {
-        if (active) setStatus('error');
-      });
-    return () => {
-      active = false;
-    };
-  }, [conversationId, previewKey, timelineReady]);
-  const messages = [
-    ...new Map(
-      [...preview, ...sharedMessages].map((message) => [message.id, message]),
-    ).values(),
-  ];
-  const emptyLabel = (kind: string) =>
-    status === 'loading'
-      ? 'Đang tải…'
-      : status === 'error'
-        ? 'Không tải được danh sách. Bấm Xem tất cả để thử lại.'
-        : `Chưa có ${kind} được chia sẻ.`;
-  const images =
-    status === 'loading' ? [] : sharedOfType(messages, conversationId, 'image');
-  const files = sharedOfType(messages, conversationId, 'file');
+  const { images, files, emptyLabel } = useSharedPreview({
+    conversationId,
+    previewKey,
+    sharedMessages,
+    timelineReady,
+  });
   return (
     <aside className="chat-summary-panel" aria-label="Tóm tắt cuộc trò chuyện">
       <div className="summary-profile">

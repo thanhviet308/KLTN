@@ -1,4 +1,4 @@
-import { attachmentUsage, CLOUD_LIMIT_BYTES } from './cloud-storage';
+import { attachmentUsage, cloudAccess } from './cloud-storage';
 import { HttpException, Inject, Injectable, Optional } from '@nestjs/common';
 import { DataSource, IsNull } from 'typeorm';
 import type { EntityManager } from 'typeorm';
@@ -549,7 +549,7 @@ export class ConversationsService {
         actorId,
         member.conversationId,
       ),
-      limitBytes: CLOUD_LIMIT_BYTES,
+      ...(await cloudAccess(this.db.manager, actorId)),
     };
   }
 

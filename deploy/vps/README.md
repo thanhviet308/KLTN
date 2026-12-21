@@ -13,8 +13,15 @@ Sau khi chuyển hệ quản trị, cả hai slot blue-green phải dùng cùng 
 API lưu ảnh/tệp/bản ghi âm vào volume `chat_files` tại `/app/storage/chat`;
 SQL Server lưu metadata và quyền truy cập. Volume được khởi tạo với quyền của user
 `node` từ Docker image. Không dùng `docker compose down -v` khi muốn giữ dữ liệu.
-Nginx phải áp dụng cấu hình mới `client_max_body_size 50m` để cho phép gói Business Pro tải tệp tối đa 50 MB (API tự siết 10 MB cho tài khoản thường, 25 MB cho Business Lite và 50 MB cho Business Pro).
-JSON API vẫn giới hạn 1 MB; upload dùng body nhị phân và có giới hạn riêng.
+Nginx mặc định giới hạn 50 MB. API giới hạn tệp chat ở 10 MB cho tài khoản thường, 25 MB cho Business Lite và 50 MB cho Business Pro. JSON API vẫn giới hạn 1 MB.
+
+### PingPong Cloud+
+
+- Khi triển khai, áp dụng phần `location` lồng trong `/api/v1/` của [nginx.conf](nginx.conf) vào cấu hình đang dùng trên VPS. Giữ nguyên TLS và tên miền thực tế. Chạy `sudo nginx -t && sudo systemctl reload nginx`. Script chuyển slot chỉ đổi upstream. Đường dẫn tải lên nhị phân cho phép 1 GB, tắt bộ đệm yêu cầu và đợi phản hồi tối đa 30 phút. Kiểm tra cả giới hạn của CDN nếu có.
+- Migration `CloudSubscriptions1796688000000` thêm bảng đơn hàng, thư mục và thời hạn khôi phục. API xác định quyền theo tài khoản và đích tải lên. Cloud Free có 500 MB, 20 MB/tệp. Cloud+ có 20 GB, 200 MB/tệp. Cloud+ Max có 100 GB, 1 GB/tệp. Business và Cloud tính riêng.
+- Dùng cấu hình SePay và webhook `POST /api/v1/business/sepay` hiện tại. Nếu có bộ lọc mã giao dịch, cho phép cả `PPGC` và `PPG` đi kèm 16 ký tự hex. QR Cloud có hiệu lực 15 phút, cộng 5 phút chờ webhook. Hóa đơn trên ứng dụng là bản mô phỏng.
+- Tệp lớn được lưu thành nhiều phần mã hóa kèm danh sách khóa. Sao lưu toàn bộ volume hoặc bucket R2 cùng cơ sở dữ liệu và giữ các khóa mã hóa hiện hành. Xóa mục trong Cloud giải phóng hạn mức logic. Dữ liệu vật lý vẫn được giữ theo cơ chế xóa mềm. Thời hạn khôi phục tính từ khi xóa là 7 ngày cho Cloud+ và 30 ngày cho Max.
+- Hết hạn vẫn xem, tải và xóa được nội dung hiện có. Khi vượt hạn mức mới, cần giảm dung lượng hoặc gia hạn để tải thêm. PIN trên web và desktop chỉ che giao diện trên thiết bị đã đặt, có thể mất khi xóa dữ liệu trình duyệt.
 
 Backup phải gồm cả database và tệp. Dừng ghi vào API trong lúc tạo cặp backup
 để metadata và tệp nhất quán. Ví dụ khi API đang ở chế độ bảo trì:
