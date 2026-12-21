@@ -77,7 +77,14 @@ với `CLOUD_TEST_DATABASE_URL` trỏ tới một database SQL Server thử nghi
 1. Mở [trang tải PingPong](https://www.pingpong.id.vn/download#ios) trong Safari. Trên máy tính, có thể quét mã QR ở mục **iPhone và iPad**.
 2. Chọn **Chia sẻ** → **Thêm vào Màn hình chính**. Bật **Mở dưới dạng ứng dụng web** nếu có rồi nhấn **Thêm**.
 3. Chạm biểu tượng PingPong để vào màn hình đăng nhập hoặc trò chuyện. Có thể cần đăng nhập lần đầu trong ứng dụng.
-4. Trên thiết bị hỗ trợ, vào **Tài khoản của tôi** để bật số tin chưa đọc trên biểu tượng. Quyền thông báo chỉ được hỏi khi người dùng chọn bật. Huy hiệu cập nhật khi ứng dụng đang hoạt động. Chưa có Web Push khi đóng ứng dụng.
+4. Trên iOS hoặc iPadOS 16.4 trở lên, mở **Tài khoản của tôi** → **Thông báo tin nhắn và cuộc gọi** → **Bật** rồi chọn **Cho phép**. Chạm vào thông báo cuộc gọi để mở PingPong khi có người gọi đến.
+5. Nếu muốn hiện số tin chưa đọc trên biểu tượng, bật riêng tùy chọn huy hiệu trên thiết bị hỗ trợ. Huy hiệu cập nhật khi ứng dụng đang hoạt động.
+
+## Nhận thông báo khi đóng trang
+
+Trên trình duyệt máy tính hỗ trợ Web Push, đăng nhập và bật thông báo như ở bước 4. Bật riêng trên từng trình duyệt hoặc thiết bị. Trên iPhone và iPad, thực hiện từ biểu tượng PingPong trên Màn hình chính.
+
+Để kiểm tra, đóng trang hoặc đưa ứng dụng về nền rồi dùng tài khoản khác gửi tin nhắn và gọi đến. Nếu không thấy thông báo, kiểm tra quyền của PingPong trong hệ điều hành và trình duyệt, chế độ Không làm phiền và cài đặt tắt thông báo của hội thoại.
 
 Bản web dùng chung tên miền và quy trình triển khai hiện tại. Sau khi triển khai, tải lại trang để nhận bản mới.
 Service worker chỉ đăng ký trên bản production. Sau lần tải thành công, khi mất mạng lúc mở `/` hoặc `/download`, ứng dụng hiển thị trang thử lại.
