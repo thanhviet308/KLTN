@@ -57,7 +57,6 @@ function PlanCard({
         plan.communityLimit === 1
           ? '1 cộng đồng tối đa 1.000 người'
           : plan.communityLimit + ' cộng đồng, mỗi nhóm tới 1.000 người',
-        'Gửi tệp tới ' + plan.maxFileMb + ' MB',
         plan.quickReplyLimit + ' mẫu tin nhắn nhanh',
         ...(tier === 'pro'
           ? [
@@ -69,7 +68,6 @@ function PlanCard({
       ]
     : [
         'Nhóm tối đa 100 thành viên',
-        'Gửi tệp tới 10 MB',
         '3 mẫu tin nhắn nhanh',
         'Nhắn tin và gọi điện miễn phí',
       ];
