@@ -62,15 +62,16 @@ jobs:
           cache: npm
       - run: npm ci --prefer-offline --no-audit --no-fund
       - run: npm run check
-      - name: Verify SQL Server migration and workspace integration
+      - name: Verify SQL Server migrations, workspace and Cloud integration
         env:
           DATABASE_URL: mssql://sa:LocalTestOnly_42@127.0.0.1:${{ job.services.sqlserver.ports['1433'] }}/pingpong_ci?encrypt=true&trustServerCertificate=true
           SQL_CONTAINER: ${{ job.services.sqlserver.id }}
         run: |
           docker exec "$SQL_CONTAINER" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P LocalTestOnly_42 -b -Q 'CREATE DATABASE pingpong_ci'
-          node apps/api/dist/modules/database/migrate.js --allow=SqlServerFoundation1790985600000,DatabaseOptimizations1795219200000,GroupInviteKey1796256000000,BusinessSubscriptions1796342400000,BusinessAutoReplies1796428800000,DemoInvoices1796515200000
+          node apps/api/dist/modules/database/migrate.js --allow=SqlServerFoundation1790985600000,DatabaseOptimizations1795219200000,GroupInviteKey1796256000000,BusinessSubscriptions1796342400000,BusinessAutoReplies1796428800000,DemoInvoices1796515200000,PersonalCloud1796601600000
           node apps/api/dist/modules/database/migrate.js --check
           WORKSPACE_TEST_DATABASE_URL="$DATABASE_URL" node --test apps/api/tests/workspace.integration.cjs
+          CLOUD_TEST_DATABASE_URL="$DATABASE_URL" node --test apps/api/tests/cloud.integration.cjs
       - name: Verify every new migration is reviewed
         run: bash deploy/vps/tests/migration-review.sh
       - name: Validate Blue-Green script syntax
