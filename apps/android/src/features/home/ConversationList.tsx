@@ -1,3 +1,4 @@
+import { CloudAvatar } from '../chat/CloudLibrary';
 import { GROUP_MEMBER_LIMIT } from '@chat/contracts';
 import React, { useCallback, useContext, useEffect, useState } from 'react';
 import {
@@ -765,26 +766,28 @@ export function ConversationList({
 
   const normalizedQuery = query.trim().toLocaleLowerCase('vi');
 
-  const visibleItems = items.filter(item => {
-    const isIncomingPending =
-      item.messageRequest?.direction === 'incoming' &&
-      item.messageRequest.status === 'pending';
-    if (category === 'requests') return isIncomingPending;
-    if (isIncomingPending) return false;
-    const matchesQuery =
-      !normalizedQuery ||
-      conversationName(item)
-        .toLocaleLowerCase('vi')
-        .includes(normalizedQuery) ||
-      (unwrapReplyPreviewBody(item.lastMessage?.body) ?? '')
-        .toLocaleLowerCase('vi')
-        .includes(normalizedQuery);
-    const matchesCategory =
-      category === 'all' ||
-      (category === 'unread' && item.unreadCount > 0) ||
-      (category === 'group' && item.type === 'group');
-    return matchesQuery && matchesCategory;
-  });
+  const visibleItems = items
+    .filter(item => {
+      const isIncomingPending =
+        item.messageRequest?.direction === 'incoming' &&
+        item.messageRequest.status === 'pending';
+      if (category === 'requests') return isIncomingPending;
+      if (isIncomingPending) return false;
+      const matchesQuery =
+        !normalizedQuery ||
+        conversationName(item)
+          .toLocaleLowerCase('vi')
+          .includes(normalizedQuery) ||
+        (unwrapReplyPreviewBody(item.lastMessage?.body) ?? '')
+          .toLocaleLowerCase('vi')
+          .includes(normalizedQuery);
+      const matchesCategory =
+        category === 'all' ||
+        (category === 'unread' && item.unreadCount > 0) ||
+        (category === 'group' && item.type === 'group');
+      return matchesQuery && matchesCategory;
+    })
+    .sort((a, b) => Number(b.type === 'self') - Number(a.type === 'self'));
 
   const matchingFriends = normalizedQuery
     ? friends.filter(
@@ -1857,14 +1860,18 @@ export function ConversationList({
                 ]}
               >
                 <View style={styles.presenceAvatar}>
-                  <Avatar
-                    peer={{
-                      id: item.peer?.id ?? item.id,
-                      displayName: title,
-                      avatarUrl: item.peer?.avatarUrl,
-                    }}
-                    size={42}
-                  />
+                  {item.type === 'self' ? (
+                    <CloudAvatar size={42} />
+                  ) : (
+                    <Avatar
+                      peer={{
+                        id: item.peer?.id ?? item.id,
+                        displayName: title,
+                        avatarUrl: item.peer?.avatarUrl,
+                      }}
+                      size={42}
+                    />
+                  )}
                   {peerPresence?.online ? (
                     <View style={styles.presenceDot} />
                   ) : badge ? (

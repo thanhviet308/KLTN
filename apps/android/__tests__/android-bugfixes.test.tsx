@@ -188,6 +188,80 @@ function makeTextMessage(id: string, seq: number, body: string): api.Message {
   };
 }
 
+describe('PingPong Cloud', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+  test.each([true, false])(
+    'Cloud actions and call controls match the chat type (self=%s)',
+    async self => {
+      const conversation: api.Conversation = self
+        ? {
+            ...sampleConversation,
+            type: 'self',
+            title: 'PingPong Cloud',
+            peer: null,
+          }
+        : sampleConversation;
+      const msg = makeTextMessage('msg-cloud', 2, 'Ghi chú kiểm thử');
+      const request = jest
+        .spyOn(api, 'authenticated')
+        .mockImplementation(async path => {
+          if (path === '/conversations/cloud')
+            return { id: 'cloud', usedBytes: 0, limitBytes: 524288000 };
+          if (path.includes('/messages?'))
+            return { items: [msg], nextCursor: null, highWatermark: '2' };
+          return { items: [], conversation };
+        });
+      jest.spyOn(api, 'accessToken').mockResolvedValue('fixture');
+      jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      let tree!: ReactTestRenderer.ReactTestRenderer;
+      try {
+        await act(async () => {
+          tree = ReactTestRenderer.create(
+            <Chat
+              conversation={conversation}
+              history={new ChatHistoryCache()}
+              user={sampleUser}
+              onBack={jest.fn()}
+              onExpired={jest.fn()}
+            />,
+          );
+        });
+        const buttons = findPressables(tree);
+        expect(
+          buttons.some(n => n.props.accessibilityLabel === 'Gọi thoại'),
+        ).toBe(!self);
+        const bubble = tree.root
+          .findAll(
+            n =>
+              typeof n.props.onLongPress === 'function' &&
+              textOf(n).includes('Ghi chú kiểm thử'),
+          )
+          .at(-1);
+        await act(async () => {
+          bubble!.props.onLongPress();
+        });
+        const save = findButtonByText(tree, 'Lưu vào Cloud');
+        if (self) {
+          expect(save).toBeUndefined();
+          expect(findButtonByText(tree, 'Xóa khỏi Cloud')).toBeDefined();
+        } else {
+          await act(async () => {
+            save!.props.onPress();
+          });
+          expect(request).toHaveBeenCalledWith(
+            '/conversations/conv-1/messages/msg-cloud/forward',
+            { conversationId: 'cloud', clientMessageId: expect.any(String) },
+          );
+        }
+      } finally {
+        await act(async () => tree?.unmount());
+      }
+    },
+  );
+});
+
 describe('Batch 4 Android bugfixes', () => {
   beforeEach(() => {
     jest.clearAllMocks();

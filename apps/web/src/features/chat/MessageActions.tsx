@@ -1,7 +1,9 @@
+import { saveToCloud } from '@chat/contracts/cloud';
 import { useTransientNotice } from '../../hooks/useTransientNotice';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  CloudUpload,
   Copy,
   Flag,
   Forward,
@@ -29,6 +31,7 @@ import './message-actions.css';
 
 export function MessageActions({
   message,
+  isCloud,
   pinned,
   mine,
   senderName,
@@ -45,6 +48,7 @@ export function MessageActions({
   message: Message;
   pinned?: boolean;
   mine: boolean;
+  isCloud?: boolean;
   isGroup?: boolean;
   senderName?: string;
   gameTitle?: string;
@@ -100,7 +104,8 @@ export function MessageActions({
       (isText && onAi ? 88 : 0) +
       (message.type === 'voice' && onTranscribeVoice ? 44 : 0) +
       (!mine ? (message.type === 'image' ? 132 : 88) : 0) +
-      44;
+      44 +
+      (!isCloud && message.type !== 'call' ? 44 : 0);
     const vw = window.visualViewport?.width ?? window.innerWidth;
     const vh = window.visualViewport?.height ?? window.innerHeight;
     setMenu({
@@ -228,6 +233,23 @@ export function MessageActions({
     onCloseMobileSheet?.();
   };
 
+  async function saveCloudItem() {
+    closeOverlays();
+    if (busy) return;
+    setBusy(true);
+    try {
+      const key = keys.current.get('cloud') ?? crypto.randomUUID();
+      keys.current.set('cloud', key);
+      await saveToCloud(api.authenticated, message, key);
+      keys.current.delete('cloud');
+      setToastNotice('Đã lưu vào PingPong Cloud.');
+    } catch (e) {
+      setToastNotice(api.errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function togglePin() {
     closeOverlays();
     try {
@@ -300,6 +322,16 @@ export function MessageActions({
       ),
       onSelect: () => void togglePin(),
     },
+    ...(!isCloud && message.type !== 'call'
+      ? [
+          {
+            key: 'cloud',
+            label: 'Lưu vào Cloud',
+            icon: <CloudUpload size={18} aria-hidden="true" />,
+            onSelect: () => void saveCloudItem(),
+          },
+        ]
+      : []),
     ...(message.type !== 'call'
       ? [
           {
@@ -365,7 +397,7 @@ export function MessageActions({
       ? [
           {
             key: 'recall',
-            label: 'Thu hồi',
+            label: isCloud ? 'Xóa khỏi Cloud' : 'Thu hồi',
             icon: <Trash2 size={18} aria-hidden="true" />,
             danger: true,
             onSelect: () => {
@@ -711,14 +743,22 @@ export function MessageActions({
                   ? 'Chuyển tiếp tin nhắn'
                   : mode === 'edit'
                     ? 'Chỉnh sửa tin nhắn'
-                    : 'Thu hồi tin nhắn?'}
+                    : isCloud
+                      ? 'Xóa khỏi Cloud?'
+                      : 'Thu hồi tin nhắn?'}
               </h2>
               {mode === 'recall' ? (
                 <>
                   <p className="message-dialog-desc">
-                    Tin nhắn này sẽ được thay bằng{' '}
-                    <strong>“Tin nhắn đã thu hồi”</strong> đối với tất cả mọi
-                    người trong cuộc trò chuyện.
+                    {isCloud ? (
+                      'Mục này sẽ bị xóa khỏi Cloud trên mọi thiết bị của bạn.'
+                    ) : (
+                      <>
+                        Tin nhắn này sẽ được thay bằng{' '}
+                        <strong>“Tin nhắn đã thu hồi”</strong> đối với tất cả
+                        mọi người trong cuộc trò chuyện.
+                      </>
+                    )}
                   </p>
                   <div className="message-dialog-preview">
                     {senderName && (
@@ -838,14 +878,18 @@ export function MessageActions({
                   {busy
                     ? ready
                       ? mode === 'recall'
-                        ? 'Đang thu hồi…'
+                        ? isCloud
+                          ? 'Đang xóa…'
+                          : 'Đang thu hồi…'
                         : 'Đang xử lý…'
                       : 'Đang tải…'
                     : mode === 'forward'
                       ? 'Chuyển tiếp'
                       : mode === 'edit'
                         ? 'Lưu thay đổi'
-                        : 'Thu hồi'}
+                        : isCloud
+                          ? 'Xóa'
+                          : 'Thu hồi'}
                 </button>
               </div>
             </section>

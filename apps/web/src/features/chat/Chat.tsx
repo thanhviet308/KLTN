@@ -145,6 +145,7 @@ function formatFileSizeShort(bytes: number): string {
 }
 
 export function Chat({
+  isCloud,
   conversationId,
   isGroup,
   canManageGroup = false,
@@ -166,6 +167,7 @@ export function Chat({
   requestActionBusy = false,
 }: {
   conversationId: string;
+  isCloud?: boolean;
   isGroup?: boolean;
   canManageGroup?: boolean;
   user: api.User;
@@ -398,7 +400,7 @@ export function Chat({
     setCurrentGame(gamesCache.get(draftKey)?.game ?? null);
   }, [draftKey]);
   useEffect(() => {
-    if (loading) return;
+    if (loading || isCloud) return;
     const cachedGame = gamesCache.get(draftKey);
     if (cachedGame && Date.now() - cachedGame.loadedAt < 30_000) {
       setCurrentGame(cachedGame.game);
@@ -1710,11 +1712,15 @@ export function Chat({
         )}
         {!loading && !messages.length && (
           <div className="empty-state">
-            <h2>Bắt đầu bằng một lời chào</h2>
+            <h2>
+              {isCloud ? 'Kho riêng của bạn' : 'Bắt đầu bằng một lời chào'}
+            </h2>
             <p>
-              {peers.filter((peer) => !sameId(peer.id, user.id)).length === 1
-                ? `Hãy gửi lời chào đến ${peers.find((peer) => !sameId(peer.id, user.id))?.displayName} 👋`
-                : 'Gửi tin nhắn đầu tiên trong cuộc trò chuyện này.'}
+              {isCloud
+                ? 'Gửi ghi chú, ảnh hoặc tệp vào đây để mở trên các thiết bị của bạn.'
+                : peers.filter((peer) => !sameId(peer.id, user.id)).length === 1
+                  ? `Hãy gửi lời chào đến ${peers.find((peer) => !sameId(peer.id, user.id))?.displayName} 👋`
+                  : 'Gửi tin nhắn đầu tiên trong cuộc trò chuyện này.'}
             </p>
           </div>
         )}
@@ -1778,6 +1784,7 @@ export function Chat({
                   />
                 )}
               <MessageBubble
+                isCloud={isCloud}
                 message={message}
                 mine={mine}
                 currentUserId={user.id}
@@ -2099,7 +2106,7 @@ export function Chat({
             (currentGame.status === 'invited' ||
               currentGame.status === 'active')
           }
-          onOpenGame={() => setGameOpen(true)}
+          onOpenGame={isCloud ? undefined : () => setGameOpen(true)}
           onError={setError}
           onSend={async (media) => {
             setError('');

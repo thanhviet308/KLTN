@@ -1,3 +1,8 @@
+import {
+  attachmentUsage,
+  CLOUD_LIMIT_BYTES,
+  CHAT_LIMIT_BYTES,
+} from '../conversations/cloud-storage';
 import { HttpException, Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
@@ -268,6 +273,16 @@ export class MessagesService {
     return row;
   }
 
+  private async classifyChatText(conversationId: string, body: string) {
+    // Never submit personal notes to the optional external spam classifier.
+    // Conversation type is immutable. Keep network work outside the write lock.
+    const shared = await this.db.getRepository(Conversation).existsBy([
+      { id: conversationId, type: 'direct' },
+      { id: conversationId, type: 'group' },
+    ]);
+    return shared ? this.spamDetection.predict(body) : null;
+  }
+
   async send(
     actorId: string,
     conversationId: string,
@@ -333,7 +348,9 @@ export class MessagesService {
     if (source && content) content.forwarded = true;
     this.rateLimit.take(actorId, 'send');
     const spamPrediction =
-      type === 'text' && body ? await this.spamDetection.predict(body) : null;
+      type === 'text' && body
+        ? await this.classifyChatText(conversationId, body)
+        : null;
     const result = await this.db.transaction(async (manager) => {
       // Acquire transaction-scoped application locks BEFORE any row locks so
       // send(), forward(), and MessageRequestsService follow one consistent
@@ -573,23 +590,19 @@ export class MessagesService {
         }
       }
       if (media) {
-        const totals: { bytes: string }[] = await manager.query(
-          `SELECT CAST(COALESCE(SUM(a.size), 0) AS NVARCHAR(30)) AS bytes
-           FROM attachments a
-           LEFT JOIN messages m ON m.id = a.message_id
-           WHERE a.uploader_id = @0
-             AND a.status = 'attached'
-             AND (a.message_id IS NULL OR m.deleted_at IS NULL)`,
-          [actorId],
+        const cloud = conversation.type === 'self';
+        const used = await attachmentUsage(
+          manager,
+          actorId,
+          cloud ? conversation.id : undefined,
         );
-        if (
-          BigInt(totals[0]!.bytes) + BigInt(media.size) >
-          512n * 1024n * 1024n
-        )
+        if (used + media.size > (cloud ? CLOUD_LIMIT_BYTES : CHAT_LIMIT_BYTES))
           fail(
             413,
-            'STORAGE_QUOTA_EXCEEDED',
-            'Attachment storage limit reached',
+            cloud ? 'CLOUD_QUOTA_EXCEEDED' : 'STORAGE_QUOTA_EXCEEDED',
+            cloud
+              ? 'PingPong Cloud đã đầy. Hãy xóa bớt tệp để tiếp tục.'
+              : 'Attachment storage limit reached',
           );
       }
       let effectiveSpam = spamPrediction;
@@ -973,7 +986,10 @@ export class MessagesService {
     input: EditMessageDto,
   ) {
     this.rateLimit.take(actorId, 'send');
-    const spamPrediction = await this.spamDetection.predict(input.body);
+    const spamPrediction = await this.classifyChatText(
+      conversationId,
+      input.body,
+    );
     const result = await this.db.transaction(async (manager) => {
       const { conversation } = await this.conversations.requireAccess(
         manager,

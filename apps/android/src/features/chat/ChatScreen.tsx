@@ -1,3 +1,5 @@
+import { CloudAvatar, CloudLibrary, CloudMeter } from './CloudLibrary';
+import { saveToCloud } from '@chat/contracts/cloud';
 import React, {
   useCallback,
   useContext,
@@ -347,6 +349,13 @@ export function Chat({
   const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
   const sheetBottomPadding = Math.max(insets.bottom, 16) + 12;
   const calls = useCalls();
+  const isCloud = conversation.type === 'self';
+  const [cloudOpen, setCloudOpen] = useState(false);
+  const savingCloudItem = useRef(false);
+  function openDetails() {
+    if (isCloud) setCloudOpen(true);
+    else setInfoOpen(true);
+  }
   const [initial] = useState(() => {
     const cached = history.get(conversation.id);
     const cutoff = BigInt(conversation.membership.clearedAfterSequence ?? '0');
@@ -549,7 +558,7 @@ export function Chat({
   }, [conversation.id]);
 
   useEffect(() => {
-    if (loading || receivedGameUpdate.current) return;
+    if (isCloud || loading || receivedGameUpdate.current) return;
     let activeFetch = true;
     void api
       .authenticated<{ game: CaroSession | null }>(
@@ -1930,6 +1939,21 @@ export function Chat({
     [focusComposer],
   );
 
+  async function saveCloudItem(message: api.Message) {
+    if (savingCloudItem.current) return;
+    savingCloudItem.current = true;
+    setActionTarget(undefined);
+    try {
+      await saveToCloud(api.authenticated, message, clientMessageId());
+      if (mountedRef.current)
+        Alert.alert('PingPong Cloud', 'Đã lưu vào kho riêng của bạn.');
+    } catch (e) {
+      fail(e);
+    } finally {
+      savingCloudItem.current = false;
+    }
+  }
+
   function showActions(message: api.Message) {
     if (message.deletedAt || message.type === 'call') return;
     triggerTouchHaptic(10);
@@ -2116,17 +2140,21 @@ export function Chat({
           >
             <UiGlyph name="back" color={headerIconColor} size={18} />
           </Pressable>
-          <Avatar
-            peer={{
-              id: conversation.peer?.id ?? conversation.id,
-              displayName: title,
-              avatarUrl: conversation.peer?.avatarUrl,
-            }}
-            size={34}
-          />
+          {isCloud ? (
+            <CloudAvatar size={34} />
+          ) : (
+            <Avatar
+              peer={{
+                id: conversation.peer?.id ?? conversation.id,
+                displayName: title,
+                avatarUrl: conversation.peer?.avatarUrl,
+              }}
+              size={34}
+            />
+          )}
           <Pressable
             accessibilityRole="button"
-            onPress={() => setInfoOpen(true)}
+            onPress={openDetails}
             style={styles.chatTitleBox}
           >
             <Text
@@ -2159,36 +2187,41 @@ export function Chat({
                       : styles.connectionOnline),
                 ]}
               >
-                {headerStatusText}
+                {isCloud ? (
+                  <CloudMeter messages={messages} />
+                ) : (
+                  headerStatusText
+                )}
               </Text>
             </View>
           </Pressable>
           <View style={styles.chatActionGroup}>
-            {(['audio', 'video'] as const).map(type => (
-              <Pressable
-                key={type}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  type === 'audio' ? 'Gọi thoại' : 'Gọi video'
-                }
-                disabled={calls.busy || recording}
-                onPress={() => calls.start(conversation, type)}
-                style={({ pressed }) => [
-                  styles.infoButton,
-                  pressed &&
-                    (isDarkTheme
-                      ? styles.darkButtonActive
-                      : styles.infoButtonActive),
-                  (calls.busy || recording) && styles.disabled,
-                ]}
-              >
-                <UiGlyph
-                  name={type === 'audio' ? 'phone' : 'video'}
-                  color={headerIconColor}
-                  size={18}
-                />
-              </Pressable>
-            ))}
+            {!isCloud &&
+              (['audio', 'video'] as const).map(type => (
+                <Pressable
+                  key={type}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    type === 'audio' ? 'Gọi thoại' : 'Gọi video'
+                  }
+                  disabled={calls.busy || recording}
+                  onPress={() => calls.start(conversation, type)}
+                  style={({ pressed }) => [
+                    styles.infoButton,
+                    pressed &&
+                      (isDarkTheme
+                        ? styles.darkButtonActive
+                        : styles.infoButtonActive),
+                    (calls.busy || recording) && styles.disabled,
+                  ]}
+                >
+                  <UiGlyph
+                    name={type === 'audio' ? 'phone' : 'video'}
+                    color={headerIconColor}
+                    size={18}
+                  />
+                </Pressable>
+              ))}
             <Pressable
               accessibilityLabel="Thêm tiện ích cuộc trò chuyện"
               accessibilityRole="button"
@@ -3441,6 +3474,17 @@ export function Chat({
                   <Text numberOfLines={2} style={styles.sheetSubtitle}>
                     {messageLabel(actionTarget)}
                   </Text>
+                  {!isCloud && (
+                    <Pressable
+                      onPress={() => void saveCloudItem(actionTarget)}
+                      style={styles.sheetOption}
+                    >
+                      <View style={styles.sheetOptionIcon}>
+                        <Text style={styles.sheetOptionIconText}>☁</Text>
+                      </View>
+                      <Text style={styles.sheetOptionText}>Lưu vào Cloud</Text>
+                    </Pressable>
+                  )}
                   <Pressable
                     onPress={() => startReply(actionTarget)}
                     style={styles.sheetOption}
@@ -3529,12 +3573,14 @@ export function Chat({
                         const target = actionTarget;
                         setActionTarget(undefined);
                         Alert.alert(
-                          'Thu hồi tin nhắn?',
-                          'Nội dung sẽ không còn hiển thị với các thành viên.',
+                          isCloud ? 'Xóa khỏi Cloud?' : 'Thu hồi tin nhắn?',
+                          isCloud
+                            ? 'Mục này sẽ bị xóa khỏi Cloud trên mọi thiết bị của bạn.'
+                            : 'Nội dung sẽ không còn hiển thị với các thành viên.',
                           [
                             { text: 'Hủy', style: 'cancel' },
                             {
-                              text: 'Thu hồi',
+                              text: isCloud ? 'Xóa' : 'Thu hồi',
                               style: 'destructive',
                               onPress: () =>
                                 void api
@@ -3572,7 +3618,7 @@ export function Chat({
                           styles.sheetOptionTextDanger,
                         ]}
                       >
-                        Thu hồi tin nhắn
+                        {isCloud ? 'Xóa khỏi Cloud' : 'Thu hồi tin nhắn'}
                       </Text>
                     </Pressable>
                   )}
@@ -3650,16 +3696,20 @@ export function Chat({
                   label: `Tệp đính kèm (tối đa ${maxFileMb} MB)`,
                   act: () => void chooseFile().catch(fail),
                 },
-                {
-                  icon: '🎮',
-                  label:
-                    currentGame &&
-                    (currentGame.status === 'invited' ||
-                      currentGame.status === 'active')
-                      ? 'Trò chơi trong chat (Đang chơi)'
-                      : 'Trò chơi trong chat',
-                  act: () => setGameOpen(true),
-                },
+                ...(isCloud
+                  ? []
+                  : [
+                      {
+                        icon: '🎮',
+                        label:
+                          currentGame &&
+                          (currentGame.status === 'invited' ||
+                            currentGame.status === 'active')
+                            ? 'Trò chơi trong chat (Đang chơi)'
+                            : 'Trò chơi trong chat',
+                        act: () => setGameOpen(true),
+                      },
+                    ]),
                 {
                   icon: '📍',
                   label: 'Chia sẻ vị trí hiện tại',
@@ -3735,9 +3785,9 @@ export function Chat({
                 },
                 {
                   icon: 'i',
-                  label: 'Thông tin cuộc trò chuyện',
+                  label: isCloud ? 'Kho tài liệu' : 'Thông tin cuộc trò chuyện',
                   active: false,
-                  act: () => setInfoOpen(true),
+                  act: openDetails,
                 },
               ].map(option => (
                 <Pressable
@@ -3811,6 +3861,16 @@ export function Chat({
           }}
         />
       </KeyboardAvoidingView>
+      {cloudOpen && isCloud && (
+        <CloudLibrary
+          conversationId={conversation.id}
+          onClose={() => setCloudOpen(false)}
+          onOpen={item => {
+            setCloudOpen(false);
+            void openMedia(item).catch(fail);
+          }}
+        />
+      )}
       {infoOpen && (
         <ConversationInfo
           conversation={conversation}

@@ -57,6 +57,21 @@ Nếu đổi nền tảng triển khai, cần giữ đường dẫn, header `Ori
 Đặt `WEB_ORIGIN` đúng địa chỉ HTTPS của web và `NODE_ENV=production` trên API.
 Cookie production giữ `HttpOnly`, `SameSite=None`, `Secure` và đường dẫn `/api/v1/auth`.
 
+## PingPong Cloud
+
+Mở **Đoạn chat → Tất cả → PingPong Cloud** để gửi ghi chú hoặc tệp cho chính mình.
+Trong một cuộc trò chuyện khác, chọn **Thêm thao tác → Lưu vào Cloud** để giữ một bản sao.
+Bấm tên Cloud để tìm theo tên tệp hoặc xem từng mục **Tệp**, **Ảnh**, **Video**, **Liên kết**.
+Chọn **Tải thêm** để tìm tiếp trong các trang cũ.
+
+Mỗi tài khoản có 500 MB (524.288.000 byte) riêng cho tệp đính kèm, gồm cả ảnh và ghi âm.
+Ghi chú văn bản không tính vào hạn mức này. Giới hạn mỗi tệp vẫn theo gói hiện tại.
+Chọn **Xóa khỏi Cloud** trên tin nhắn để giải phóng dung lượng trên mọi thiết bị.
+
+Khi triển khai, chạy migration SQL Server `1796601600000-personal-cloud` trước khi khởi động API mới.
+Để kiểm tra tích hợp, build API và chạy `node --test apps/api/tests/cloud.integration.cjs`
+với `CLOUD_TEST_DATABASE_URL` trỏ tới một database SQL Server thử nghiệm trống và riêng biệt.
+
 ## Cài PingPong bằng Safari trên iPhone và iPad
 
 1. Mở [trang tải PingPong](https://www.pingpong.id.vn/download#ios) trong Safari. Trên máy tính, có thể quét mã QR ở mục **iPhone và iPad**.

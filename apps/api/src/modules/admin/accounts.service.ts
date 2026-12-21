@@ -592,7 +592,7 @@ export class AccountsService {
            FROM conversation_member_periods cmp
            JOIN conversation_members cm ON cm.conversation_id = cmp.conversation_id AND cm.user_id = cmp.user_id
            JOIN conversations c ON c.id = cmp.conversation_id
-           WHERE cmp.user_id = @0 AND cmp.left_at IS NULL AND c.deleted_at IS NULL
+           WHERE cmp.user_id = @0 AND cmp.left_at IS NULL AND c.deleted_at IS NULL AND c.type <> 'self'
            ORDER BY c.updated_at DESC`,
           [userId],
         ),
@@ -631,6 +631,7 @@ export class AccountsService {
            WHERE a.uploader_id = @0
              AND a.status IN ('uploaded', 'attached')
              AND (a.message_id IS NULL OR m.deleted_at IS NULL)
+             AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id = a.conversation_id AND c.type = 'self')
            ORDER BY a.created_at DESC`,
           [userId],
         ),
@@ -1264,7 +1265,7 @@ export class AccountsService {
            FROM conversation_member_periods cmp
            JOIN conversations c ON c.id = cmp.conversation_id
            LEFT JOIN conversation_members cm ON cm.conversation_id = cmp.conversation_id AND cm.user_id = cmp.user_id
-           WHERE cmp.user_id = @0
+           WHERE cmp.user_id = @0 AND c.type <> 'self'
            ORDER BY cmp.joined_at DESC`,
           [userId],
         ),
@@ -1287,8 +1288,9 @@ export class AccountsService {
              CAST(size AS NVARCHAR(30)) AS size,
              status,
              created_at AS "createdAt"
-           FROM attachments
+           FROM attachments a
            WHERE uploader_id = @0
+             AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id = a.conversation_id AND c.type = 'self')
            ORDER BY created_at DESC`,
           [userId],
         ),
@@ -1473,6 +1475,9 @@ export class AccountsService {
            JOIN attachments a ON a.message_id = m.id
            WHERE a.status = 'attached'
              AND m.type IN ('image', 'file', 'voice')
+             AND (m.deleted_at IS NOT NULL OR NOT EXISTS (
+               SELECT 1 FROM conversations c WHERE c.id = a.conversation_id AND c.type = 'self'
+             ))
              AND a.created_at < DATEADD(day, -@0, SYSDATETIMEOFFSET())`,
           [input.days],
         );

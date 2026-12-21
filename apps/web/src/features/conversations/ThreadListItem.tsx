@@ -1,3 +1,4 @@
+import { Cloud } from 'lucide-react';
 import { Avatar } from '../../components/Avatar';
 import { messageSummary } from '../../lib/chat-model';
 import {
@@ -43,13 +44,19 @@ export function ThreadListItem({
           {peerPresence?.online && (
             <span className="presence-dot" aria-label="Đang hoạt động" />
           )}
-          <Avatar
-            peer={
-              item.peer ?? {
-                displayName: item.title ?? directNames[item.id] ?? 'H',
+          {item.type === 'self' ? (
+            <span className="cloud-avatar">
+              <Cloud aria-hidden="true" />
+            </span>
+          ) : (
+            <Avatar
+              peer={
+                item.peer ?? {
+                  displayName: item.title ?? directNames[item.id] ?? 'H',
+                }
               }
-            }
-          />
+            />
+          )}
           {item.peer && presenceBadge(peerPresence) && (
             <span
               className="presence-last-active"
@@ -80,7 +87,9 @@ export function ThreadListItem({
             <small>
               {item.lastMessage
                 ? `${item.lastMessage.senderId === currentUserId ? 'Bạn: ' : item.type === 'group' ? `${item.nicknames?.[item.lastMessage.senderId] ?? item.lastMessage.senderName ?? 'Thành viên'}: ` : ''}${messageSummary(item.lastMessage)}`
-                : 'Hãy gửi lời chào 👋'}
+                : item.type === 'self'
+                  ? 'Lưu ghi chú và tệp riêng tư · 500 MB'
+                  : 'Hãy gửi lời chào 👋'}
             </small>
           </div>
         </span>

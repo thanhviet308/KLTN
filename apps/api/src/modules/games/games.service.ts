@@ -242,6 +242,12 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
       if (!conversation)
         fail(404, 'CONVERSATION_NOT_FOUND', 'Conversation was not found');
 
+      if (conversation.type === 'self')
+        fail(
+          400,
+          'CLOUD_GAME_FORBIDDEN',
+          'Cannot start games in personal Cloud',
+        );
       const isGroupGame = GROUP_GAME_TYPES.has(gameType);
       let opponentId: string | null | undefined;
 

@@ -164,7 +164,10 @@ test('non-friend can send multiple messages in direct chat and recipient reply a
   };
 
   const service = new MessagesService(
-    { transaction: async (fn) => fn(manager) },
+    {
+      transaction: async (fn) => fn(manager),
+      getRepository: () => ({ existsBy: async () => true }),
+    },
     {
       requireAccess: async () => ({ conversation, member: { role: 'member' } }),
     },

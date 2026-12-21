@@ -51,6 +51,11 @@ export class ConversationsController {
     return this.conversations.list(user.id, input);
   }
 
+  @Get('cloud')
+  cloud(@CurrentUser() user: User) {
+    return this.conversations.cloud(user.id);
+  }
+
   @Get(':id')
   get(@CurrentUser() user: User, @Param('id', uuid()) id: string) {
     return this.conversations.get(user.id, id.toLowerCase());

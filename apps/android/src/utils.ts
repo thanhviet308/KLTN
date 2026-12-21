@@ -219,7 +219,10 @@ export function threadPreviewText(
   item: api.Conversation,
   currentUserId: string,
 ) {
-  if (!item.lastMessage) return 'Hãy gửi lời chào 👋';
+  if (!item.lastMessage)
+    return item.type === 'self'
+      ? 'Lưu ghi chú và tệp riêng tư · 500 MB'
+      : 'Hãy gửi lời chào 👋';
   const prefix =
     item.lastMessage.senderId === currentUserId
       ? 'Bạn: '

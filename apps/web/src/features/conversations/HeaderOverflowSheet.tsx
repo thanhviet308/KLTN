@@ -23,6 +23,7 @@ export interface HeaderOverflowSheetProps {
   anchorRef?: RefObject<HTMLButtonElement | null>;
   title: string;
   isGroup: boolean;
+  isCloud?: boolean;
   aiChatOpen: boolean;
   canToggleAi: boolean;
   workspacePanel?: 'search' | 'group';
@@ -55,6 +56,7 @@ export function HeaderOverflowSheet({
   anchorRef,
   title,
   isGroup,
+  isCloud,
   aiChatOpen,
   canToggleAi,
   workspacePanel,
@@ -167,7 +169,11 @@ export function HeaderOverflowSheet({
       : []),
     {
       id: 'info',
-      label: showInfo ? 'Quay lại đoạn chat' : 'Thông tin cuộc trò chuyện',
+      label: isCloud
+        ? 'Kho tài liệu'
+        : showInfo
+          ? 'Quay lại đoạn chat'
+          : 'Thông tin cuộc trò chuyện',
       icon: <UiIcon name="info" size={18} />,
       active: showInfo,
       onSelect: onToggleInfo,

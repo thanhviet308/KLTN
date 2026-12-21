@@ -766,6 +766,8 @@ export function errorMessage(error: unknown) {
       REQUEST_TIMEOUT: 'Yêu cầu xử lý quá lâu. Vui lòng thử lại.',
       FILE_UNREADABLE:
         'Không thể đọc tệp từ thiết bị (tệp có thể đang bị mở bởi ứng dụng khác hoặc đã di chuyển). Hãy đóng ứng dụng đang dùng tệp và thử lại.',
+      CLOUD_QUOTA_EXCEEDED:
+        'PingPong Cloud chỉ có 500 MB. Hãy xóa bớt tệp rồi thử lại.',
       STORAGE_QUOTA_EXCEEDED: 'Tài khoản đã đạt giới hạn lưu trữ tệp 512 MB.',
       ATTACHMENT_NOT_FOUND:
         'Tệp không còn khả dụng hoặc bạn không có quyền tải.',

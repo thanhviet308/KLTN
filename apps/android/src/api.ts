@@ -39,7 +39,7 @@ export interface ScamRiskInfo {
 export interface Conversation {
   memberLimit?: number;
   id: string;
-  type: 'direct' | 'group';
+  type: 'direct' | 'group' | 'self';
   title: string | null;
   background?: string;
   nicknames?: Record<string, string>;
@@ -815,6 +815,8 @@ export function errorMessage(error: unknown) {
     INVALID_CONTENT_TYPE: 'Định dạng tải lên không hợp lệ. Vui lòng thử lại.',
     UPLOAD_BUSY: 'Máy chủ đang xử lý tệp khác. Hãy thử gửi lại sau vài giây.',
     UPLOAD_TIMEOUT: 'Tải tệp quá lâu. Kiểm tra kết nối và gửi lại.',
+    CLOUD_QUOTA_EXCEEDED:
+      'PingPong Cloud chỉ có 500 MB. Hãy xóa bớt tệp rồi thử lại.',
     STORAGE_QUOTA_EXCEEDED: 'Tài khoản đã đạt giới hạn lưu trữ tệp 512 MB.',
     MESSAGE_IDEMPOTENCY_CONFLICT:
       'Nội dung gửi lại không khớp với tin nhắn ban đầu.',

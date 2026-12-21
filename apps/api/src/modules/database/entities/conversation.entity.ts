@@ -14,11 +14,11 @@ import type { Relation } from 'typeorm';
 import { User } from './user.entity';
 
 @Entity('conversations')
-@Check('conversations_type_valid', "type IN ('direct', 'group')")
+@Check('conversations_type_valid', "type IN ('direct', 'group', 'self')")
 @Check('conversations_sequence_valid', 'last_message_sequence >= 0')
 @Check(
   'conversations_shape',
-  `(type = 'direct' AND title IS NULL AND direct_user_low_id IS NOT NULL AND direct_user_high_id IS NOT NULL AND CONVERT(char(36), direct_user_low_id) < CONVERT(char(36), direct_user_high_id) AND creator_id IN (direct_user_low_id, direct_user_high_id)) OR (type = 'group' AND direct_user_low_id IS NULL AND direct_user_high_id IS NULL AND title IS NOT NULL AND LEN(trim(title)) > 0)`,
+  `(type = 'direct' AND title IS NULL AND direct_user_low_id IS NOT NULL AND direct_user_high_id IS NOT NULL AND CONVERT(char(36), direct_user_low_id) < CONVERT(char(36), direct_user_high_id) AND creator_id IN (direct_user_low_id, direct_user_high_id)) OR (type = 'group' AND direct_user_low_id IS NULL AND direct_user_high_id IS NULL AND title IS NOT NULL AND LEN(trim(title)) > 0) OR (type = 'self' AND title IS NULL AND direct_user_low_id IS NULL AND direct_user_high_id IS NULL AND invite_key IS NULL AND business_sponsor IS NULL)`,
 )
 @Index('conversations_direct_pair', ['directUserLowId', 'directUserHighId'], {
   unique: true,
@@ -30,8 +30,12 @@ import { User } from './user.entity';
 })
 @Check(
   'conversations_request_shape',
-  "(type = 'direct' AND client_request_id IS NULL AND creation_fingerprint IS NULL) OR (type = 'group' AND ((client_request_id IS NULL AND creation_fingerprint IS NULL) OR (client_request_id IS NOT NULL AND LEN(creation_fingerprint) = 64 AND creation_fingerprint COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9a-f]%')))",
+  "(type IN ('direct', 'self') AND client_request_id IS NULL AND creation_fingerprint IS NULL) OR (type = 'group' AND ((client_request_id IS NULL AND creation_fingerprint IS NULL) OR (client_request_id IS NOT NULL AND LEN(creation_fingerprint) = 64 AND creation_fingerprint COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9a-f]%')))",
 )
+@Index('conversations_cloud_owner', ['creatorId'], {
+  unique: true,
+  where: "type = 'self'",
+})
 @Index('conversations_creator_idx', ['creatorId'])
 @Index('conversations_direct_high_idx', ['directUserHighId'], {
   where: "type = 'direct'",
@@ -79,7 +83,7 @@ export class Conversation {
     default: () => "'{}'",
   })
   nicknames!: Record<string, string>;
-  @Column({ type: 'nvarchar', length: 16 }) type!: 'direct' | 'group';
+  @Column({ type: 'nvarchar', length: 16 }) type!: 'direct' | 'group' | 'self';
   @Column({ type: 'nvarchar', length: 200, nullable: true }) title!:
     string | null;
   @Column({ name: 'creator_id', type: 'uniqueidentifier' }) creatorId!: string;

@@ -421,6 +421,8 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
       });
       if (!conversation)
         fail(404, 'CONVERSATION_NOT_FOUND', 'Conversation was not found');
+      if (conversation.type === 'self')
+        fail(400, 'CLOUD_CALL_FORBIDDEN', 'Cannot call personal Cloud');
       if (conversation.type === 'direct') {
         const friendship = await manager.getRepository(Friendship).findOneBy({
           pairLowId: conversation.directUserLowId!,

@@ -124,6 +124,7 @@ interface MessageBubbleProps {
   message: Message;
   mine: boolean;
   currentUserId: string;
+  isCloud?: boolean;
   isGroup?: boolean;
   showSenderName?: boolean;
   pinned?: boolean;
@@ -161,6 +162,7 @@ export function MessageBubble({
   message,
   mine,
   currentUserId,
+  isCloud,
   isGroup,
   showSenderName,
   pinned,
@@ -583,6 +585,7 @@ export function MessageBubble({
           )}
           {!isCall && (
             <MessageActions
+              isCloud={isCloud}
               pinned={pinned}
               message={message}
               mine={mine}

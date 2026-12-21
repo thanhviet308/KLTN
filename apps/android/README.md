@@ -10,6 +10,14 @@
 - gọi thoại/video 1–1 hoặc nhóm nhỏ với Web hoặc Android qua WebRTC thuần (Signaling qua Socket.IO), nhận/từ chối/kết thúc;
 - bật/tắt micro và camera, chuyển loa trong/ngoài, xem lịch sử cuộc gọi trong chat.
 
+## PingPong Cloud
+
+Mở **PingPong Cloud** ở đầu danh sách **Tất cả** để gửi ghi chú và tệp cho chính mình.
+Nhấn giữ tin nhắn trong cuộc trò chuyện khác rồi chọn **Lưu vào Cloud**.
+Chạm tên Cloud để tìm tệp, ảnh, video hoặc liên kết. Nhấn giữ một tin trong Cloud
+và chọn **Xóa khỏi Cloud** để giải phóng dung lượng. Kho riêng có 500 MB cho mỗi tài khoản
+và đồng bộ với bản web.
+
 ## Gọi thoại và video
 
 Trong hội thoại cá nhân, chọn **Gọi** hoặc **Video**. Android hỏi quyền micro,

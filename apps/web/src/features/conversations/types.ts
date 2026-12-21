@@ -35,7 +35,7 @@ export interface Conversation {
   } | null;
   peer?: Peer | null;
   id: string;
-  type: 'direct' | 'group';
+  type: 'direct' | 'group' | 'self';
   title: string | null;
   membership: {
     role: Role;
@@ -95,7 +95,12 @@ export function visibleConversations(
       if (category === 'all') return true;
       return category === 'unread' ? !!item.unreadCount : item.type === 'group';
     })
-    .sort((a, b) => time(b) - time(a) || b.id.localeCompare(a.id))
+    .sort(
+      (a, b) =>
+        Number(b.type === 'self') - Number(a.type === 'self') ||
+        time(b) - time(a) ||
+        b.id.localeCompare(a.id),
+    )
     .filter((item) =>
       conversationTitle(item, directNames)
         .toLocaleLowerCase('vi')

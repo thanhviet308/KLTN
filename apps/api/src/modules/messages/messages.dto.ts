@@ -109,8 +109,8 @@ export class SendMessageDto {
 
 export class MessageHistoryDto {
   @ValidateIf((_object, value: unknown) => value !== undefined)
-  @IsIn(['image', 'file'])
-  mediaType?: 'image' | 'file';
+  @IsIn(['image', 'file', 'text'])
+  mediaType?: 'image' | 'file' | 'text';
 
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value,

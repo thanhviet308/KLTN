@@ -1,3 +1,4 @@
+import { attachmentUsage, CLOUD_LIMIT_BYTES } from './cloud-storage';
 import { HttpException, Inject, Injectable, Optional } from '@nestjs/common';
 import { DataSource, IsNull } from 'typeorm';
 import type { EntityManager } from 'typeorm';
@@ -51,7 +52,8 @@ export class ConversationsService {
       id: conversation.id,
       type: conversation.type,
       memberLimit: conversation.businessSponsor ? 1000 : GROUP_MEMBER_LIMIT,
-      title: conversation.title,
+      title:
+        conversation.type === 'self' ? 'PingPong Cloud' : conversation.title,
       background: conversation.background ?? 'default',
       nicknames: conversation.nicknames ?? {},
       creatorId: conversation.creatorId,
@@ -267,7 +269,11 @@ export class ConversationsService {
       where: { id, deletedAt: IsNull() },
       lock: { mode: write ? 'pessimistic_write' : 'pessimistic_read' },
     });
-    if (!conversation)
+    if (
+      !conversation ||
+      (conversation.type === 'self' &&
+        conversation.creatorId.toLowerCase() !== actorId.toLowerCase())
+    )
       fail(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found');
     const period = await manager
       .getRepository(ConversationMemberPeriod)
@@ -314,7 +320,7 @@ export class ConversationsService {
               ) THEN 1 ELSE 0 END AS unavailable
        FROM conversations c WITH (HOLDLOCK)
        JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = @1
-       WHERE c.id = @0 AND c.deleted_at IS NULL AND EXISTS (
+       WHERE c.id = @0 AND c.deleted_at IS NULL AND (c.type <> 'self' OR c.creator_id = @1) AND EXISTS (
          SELECT 1 FROM conversation_member_periods p
          WHERE p.conversation_id = c.id AND p.user_id = @1 AND p.left_at IS NULL
        )`,
@@ -504,6 +510,49 @@ export class ConversationsService {
     });
   }
 
+  private async cloudMember(actorId: string) {
+    const where = {
+      creatorId: actorId,
+      type: 'self' as const,
+      deletedAt: IsNull(),
+    };
+    const existing = await this.db.getRepository(ConversationMember).findOne({
+      where: { userId: actorId, conversation: where },
+      relations: { conversation: true },
+    });
+    if (existing) return existing;
+    return this.db.transaction(async (manager) => {
+      await manager.query(
+        "EXEC sp_getapplock @Resource = @0, @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
+        [`conversation:cloud:${actorId.toLowerCase()}`],
+      );
+      const repo = manager.getRepository(Conversation);
+      const conversation =
+        (await repo.findOneBy(where)) ??
+        (await repo.save({
+          creatorId: actorId,
+          type: 'self',
+          title: null,
+        }));
+      const member = await this.join(manager, conversation, actorId, 'owner');
+      member.conversation = conversation;
+      return member;
+    });
+  }
+
+  async cloud(actorId: string) {
+    const member = await this.cloudMember(actorId);
+    return {
+      id: member.conversationId,
+      usedBytes: await attachmentUsage(
+        this.db.manager,
+        actorId,
+        member.conversationId,
+      ),
+      limitBytes: CLOUD_LIMIT_BYTES,
+    };
+  }
+
   async list(actorId: string, input: PageDto) {
     if (!input.cursor) {
       await this.materializeLegacyRequestsForUser(actorId);
@@ -522,6 +571,7 @@ export class ConversationsService {
         'period.conversationId = member.conversationId AND period.userId = member.userId AND period.leftAt IS NULL',
       )
       .where('member.userId = :actorId', { actorId })
+      .andWhere("conversation.type <> 'self'")
       .andWhere(
         "(conversation.type <> 'direct' OR NOT EXISTS (SELECT 1 FROM users hidden_peer WHERE hidden_peer.id IN (conversation.direct_user_low_id,conversation.direct_user_high_id) AND hidden_peer.status <> 'active'))",
       )
@@ -560,15 +610,21 @@ export class ConversationsService {
         cursorResult.conversation.updatedAt instanceof Date
           ? cursorResult.conversation.updatedAt.toISOString()
           : String(cursorResult.conversation.updatedAt);
-      query.andWhere(
-        '(conversation.updatedAt < CAST(:cursorUpdatedAt AS DATETIMEOFFSET) OR (conversation.updatedAt = CAST(:cursorUpdatedAt AS DATETIMEOFFSET) AND member.conversationId < :cursor))',
-        {
-          cursorUpdatedAt,
-          cursor: input.cursor,
-        },
-      );
+      // A limit of one yields the pinned Cloud as the first cursor.
+      if (cursorResult.conversation.type !== 'self')
+        query.andWhere(
+          '(conversation.updatedAt < CAST(:cursorUpdatedAt AS DATETIMEOFFSET) OR (conversation.updatedAt = CAST(:cursorUpdatedAt AS DATETIMEOFFSET) AND member.conversationId < :cursor))',
+          {
+            cursorUpdatedAt,
+            cursor: input.cursor,
+          },
+        );
     }
-    const members = await query.getMany();
+    const [members, cloud] = await Promise.all([
+      query.getMany(),
+      input.cursor ? undefined : this.cloudMember(actorId),
+    ]);
+    if (cloud) members.unshift(cloud);
     const convIdsJson = JSON.stringify(
       members.map((member) => member.conversationId),
     );
@@ -1276,6 +1332,12 @@ export class ConversationsService {
         actorId,
         true,
       );
+      if (conversation.type === 'self')
+        fail(
+          400,
+          'CLOUD_CLEAR_FORBIDDEN',
+          'Hãy xóa từng mục để giải phóng dung lượng Cloud.',
+        );
       const latestSequence = BigInt(conversation.lastMessageSequence ?? '0');
       const currentCleared = BigInt(member.clearedAfterSequence ?? '0');
       const clearedAfterSequence = (
