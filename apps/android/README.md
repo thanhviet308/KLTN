@@ -51,6 +51,13 @@ Tải `google-services.json` cho ứng dụng `com.pingpong.android` từ Fireba
 
 Khi khóa máy, Android có thể hiện màn hình cuộc gọi riêng với **Trả lời** và **Từ chối**. Trên Android 14 trở lên, mở **Tài khoản → Cuộc gọi toàn màn hình** để kiểm tra quyền trong cài đặt hệ thống. Khi đang dùng máy hoặc khi quyền này tắt, Android có thể chỉ hiện thông báo cuộc gọi có hai nút. Màn hình cuộc gọi tự đóng khi hết hạn hoặc khi nhận được sự kiện kết thúc. Thử cả hai trạng thái khóa và mở máy, từ chối, nghe máy và hủy cuộc gọi từ phía người gọi.
 
+### Bong bóng chat trên Android 11 trở lên
+
+1. Cho phép PingPong gửi thông báo. Trong cuộc trò chuyện riêng hoặc nhóm, nhấn **⋯ → Bật bong bóng chat**.
+2. Chọn **Mở cài đặt** rồi cho phép tất cả cuộc trò chuyện tạo bong bóng trong Android. PingPong chỉ yêu cầu bong bóng cho các cuộc trò chuyện bạn đã bật trên thiết bị này.
+3. Đưa ứng dụng về nền và nhận tin nhắn mới. Nhấn vào ảnh đại diện để đọc và trả lời, kéo bong bóng để di chuyển hoặc kéo xuống để ẩn. Khi Android không cho phép bong bóng, tin nhắn vẫn dùng thông báo thường nếu bạn đã cấp quyền thông báo.
+4. Để ngừng tạo bong bóng cho cuộc trò chuyện đó, nhấn **⋯ → Tắt bong bóng chat**. Đăng xuất hoặc đổi tài khoản sẽ xóa các lối tắt và tùy chọn bong bóng trên thiết bị.
+
 Khóa riêng của tài khoản dịch vụ FCM chỉ dùng trên [máy chủ](../../deploy/vps/README.md#firebase-cloud-messaging). Không đưa khóa đó vào Android hoặc GitHub Actions.
 
 ## Chạy debug

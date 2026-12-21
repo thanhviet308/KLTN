@@ -15,6 +15,16 @@ interface PushAction {
   action: 'message' | 'answer' | 'reject' | 'open';
 }
 interface PushBridge {
+  bubbleEnabled(user: string, chat: string): Promise<boolean>;
+  setBubble(
+    user: string,
+    chat: string,
+    group: string,
+    enabled: boolean,
+  ): Promise<boolean>;
+  openBubbleSettings(): Promise<boolean>;
+  closeBubble(chat: string): void;
+  visibleBubble(): Promise<string | null>;
   bind(user: string): Promise<string | null>;
   cancel(id: string): void;
   takeAction(): Promise<PushAction | null>;

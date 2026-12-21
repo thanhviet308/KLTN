@@ -80,6 +80,7 @@ import { GameModal } from '../games/GameModal';
 import { GAME_INFO, type CaroSession } from '../games/game-rules';
 import { ChatHistoryCache, isFreshHistory } from './chat-history-cache';
 import { useReadReceipts } from './use-read-receipts';
+import { useBubbleOption, useVisibleBubble } from './bubbles';
 
 async function requestMicrophonePermission() {
   if (Platform.OS !== 'android') return true;
@@ -329,6 +330,7 @@ function ChatImageAttachment({
 }
 
 export function Chat({
+  bubble = false,
   conversation,
   history,
   jumpTarget,
@@ -338,6 +340,7 @@ export function Chat({
   onOpenBusiness,
   onExpired,
 }: {
+  bubble?: boolean;
   conversation: api.Conversation;
   history: ChatHistoryCache;
   jumpTarget?: { conversationId: string; messageId: string; token: number };
@@ -493,6 +496,11 @@ export function Chat({
   const [pendingRequest, setPendingRequest] = useState(
     conversation.messageRequest ?? null,
   );
+  const bubbleOptions = useBubbleOption(user.id, conversation, headerMenuOpen);
+  const expandedBubble = useVisibleBubble();
+  const visibleChat = bubble
+    ? expandedBubble === conversation.id.toLowerCase()
+    : !expandedBubble;
   const [requestBusy, setRequestBusy] = useState(false);
   const messagesRef = useRef<api.Message[]>(initial.messages ?? []);
   const verifiedHistory = useRef(initial.verified);
@@ -1177,7 +1185,11 @@ export function Chat({
   const trackVisibleMessages = useReadReceipts(
     conversation.id,
     user.id,
-    !!verifiedHistory.current && !infoOpen && !gameOpen && !calls.busy,
+    visibleChat &&
+      !!verifiedHistory.current &&
+      !infoOpen &&
+      !gameOpen &&
+      !calls.busy,
     fail,
   );
   const trackVisibleMessagesRef = useRef(trackVisibleMessages);
@@ -1870,6 +1882,7 @@ export function Chat({
   }, []);
 
   useEffect(() => {
+    if (!visibleChat) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (reportTarget) {
         setReportTarget(undefined);
@@ -1912,12 +1925,19 @@ export function Chat({
         setEmojiOpen(false);
         return true;
       }
+      if (bubble) {
+        onBack();
+        return true;
+      }
       return false;
     });
     return () => sub.remove();
   }, [
     actionTarget,
     aiModal,
+    bubble,
+    onBack,
+    visibleChat,
     emojiOpen,
     gameOpen,
     headerMenuOpen,
@@ -2132,7 +2152,9 @@ export function Chat({
       >
         <View style={[styles.chatHeader, isDarkTheme && styles.darkHeader]}>
           <Pressable
-            accessibilityLabel="Quay lại danh sách tin nhắn"
+            accessibilityLabel={
+              bubble ? 'Đóng bong bóng chat' : 'Quay lại danh sách tin nhắn'
+            }
             accessibilityRole="button"
             hitSlop={8}
             onPress={onBack}
@@ -2144,7 +2166,11 @@ export function Chat({
                   : styles.infoButtonActive),
             ]}
           >
-            <UiGlyph name="back" color={headerIconColor} size={18} />
+            <UiGlyph
+              name={bubble ? 'close' : 'back'}
+              color={headerIconColor}
+              size={18}
+            />
           </Pressable>
           {isCloud ? (
             <CloudAvatar size={34} />
@@ -2199,6 +2225,7 @@ export function Chat({
           </Pressable>
           <View style={styles.chatActionGroup}>
             {!isCloud &&
+              !bubble &&
               (['audio', 'video'] as const).map(type => (
                 <Pressable
                   key={type}
@@ -3773,6 +3800,7 @@ export function Chat({
                     else setSearchQuery('');
                   },
                 },
+                ...(!pendingRequest ? bubbleOptions : []),
                 {
                   icon: '✦',
                   label: 'Tóm tắt đoạn chat bằng AI',

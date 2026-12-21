@@ -58,6 +58,42 @@ class PushModule(private val ctx: ReactApplicationContext) : ReactContextBaseJav
   override fun getName() = "PingPongPush"
 
   @ReactMethod
+  fun visibleBubble(promise: Promise) = promise.resolve(ChatBubbles.expanded)
+
+  @ReactMethod
+  fun bubbleEnabled(user: String, chat: String, promise: Promise) {
+    promise.resolve(ChatBubbles.enabled(ctx, user, chat))
+  }
+
+  @ReactMethod
+  fun setBubble(user: String, chat: String, group: String, enabled: Boolean, promise: Promise) {
+    try {
+      ChatBubbles.set(ctx, user, chat, group, enabled)
+      promise.resolve(PushAlerts.manager(ctx).areNotificationsEnabled())
+    } catch (e: Exception) {
+      promise.reject("BUBBLE_UNAVAILABLE", "Chưa thể thay đổi bong bóng chat")
+    }
+  }
+
+  @ReactMethod
+  fun openBubbleSettings(promise: Promise) {
+    val activity = ctx.currentActivity
+    if (activity == null || Build.VERSION.SDK_INT < 30) return promise.resolve(false)
+    val action = if (PushAlerts.manager(ctx).areNotificationsEnabled())
+      Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS
+    val settings = Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+    promise.resolve(runCatching { activity.startActivity(settings) }.isSuccess)
+  }
+
+  @ReactMethod
+  fun closeBubble(chat: String) {
+    ctx.runOnUiQueueThread {
+      val screen = ctx.currentActivity as? BubbleActivity
+      if (screen?.intent?.getStringExtra("conversationId") == chat) screen.finish()
+    }
+  }
+
+  @ReactMethod
   fun canShowFullScreen(promise: Promise) = promise.resolve(PushAlerts.fullScreenAllowed(ctx))
 
   @ReactMethod
@@ -75,6 +111,7 @@ class PushModule(private val ctx: ReactApplicationContext) : ReactContextBaseJav
   fun bind(user: String, promise: Promise) {
     val prefs = PushAlerts.settings(ctx)
     if (prefs.getString("user", "") != user) {
+      ChatBubbles.clear(ctx)
       for (notice in PushAlerts.manager(ctx).activeNotifications) {
         if (notice.tag != null) PushAlerts.cancel(ctx, notice.tag)
       }
@@ -141,7 +178,8 @@ class PingPongMessagingService : FirebaseMessagingService() {
         timeZone = java.util.TimeZone.getTimeZone("UTC")
       }.parse(it)?.time
     }.getOrNull() } ?: return
-    if (deadline <= now || PushAlerts.visible) return
+    if (deadline <= now || PushAlerts.visible ||
+      (kind == "message" && ChatBubbles.expanded == conversation)) return
     val incoming = kind == "call"
     if (incoming) {
       if (prefs.contains("closed:$id")) return
@@ -205,6 +243,10 @@ class PingPongMessagingService : FirebaseMessagingService() {
       if (Build.VERSION.SDK_INT < 26) android.os.Handler(mainLooper).postDelayed({PushAlerts.cancel(this, id)},remaining)
     } else {
       builder.setCategory(NotificationCompat.CATEGORY_MESSAGE).setDefaults(NotificationCompat.DEFAULT_ALL)
+      if (Build.VERSION.SDK_INT >= 30 && ChatBubbles.enabled(this, recipient, conversation)) {
+        ChatBubbles.post(this, builder, data, deadline)
+        return
+      }
     }
     val notice = builder.build()
     if (incoming) notice.flags = notice.flags or android.app.Notification.FLAG_INSISTENT
