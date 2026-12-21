@@ -5,9 +5,11 @@ import {
   Cloud,
   Layers3,
   HardDrive,
+  LayoutGrid,
   Users,
   Wallet,
   RotateCw,
+  Search,
   Settings2,
   ReceiptText,
   UserPlus,
@@ -94,6 +96,24 @@ const memberFilters = {
   max: 'Cloud+ Max',
   near: 'Đã dùng từ 90%',
 };
+const tabIcons: Record<Tab, typeof Cloud> = {
+  summary: LayoutGrid,
+  plans: Layers3,
+  members: Users,
+  orders: ReceiptText,
+  storage: HardDrive,
+};
+const initials = (name: string) => {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return (
+    parts.length === 1
+      ? parts[0].slice(0, 2)
+      : parts[0][0] + parts[parts.length - 1][0]
+  ).toUpperCase();
+};
+const tierPill = (tier: CloudTier) =>
+  tier === 'max' ? 'ac-pill max' : tier === 'plus' ? 'ac-pill plus' : 'ac-pill';
 const base = '/cloud/admin/';
 const count = (n: number) => n.toLocaleString('vi-VN');
 const usage = (row: Member) => Number(row.usedBytes) / Number(row.limitBytes);
@@ -579,32 +599,46 @@ function Records({
       setLoadingInvoice(false);
     }
   }
+  const hasActiveFilter = Boolean(query.trim()) || filter !== 'all';
+  const EmptyIcon = storage ? HardDrive : orders ? ReceiptText : Users;
   return (
-    <section className="admin-panel">
+    <section className="admin-panel ac-records">
       <div className="admin-panel-heading">
-        <h2>
-          {storage
-            ? 'Dung lượng theo tài khoản'
-            : orders
-              ? 'Lịch sử giao dịch'
-              : 'Đăng ký theo tài khoản'}
-        </h2>
+        <div>
+          <h2>
+            {storage
+              ? 'Dung lượng theo tài khoản'
+              : orders
+                ? 'Lịch sử giao dịch'
+                : 'Đăng ký theo tài khoản'}
+          </h2>
+          <p>
+            {storage
+              ? 'Theo dõi mức sử dụng PingPong Cloud và phát hiện tài khoản sắp đầy hạn mức.'
+              : orders
+                ? 'Đối soát đơn thanh toán SePay và xem hóa đơn đã phát hành.'
+                : 'Quản lý gói Cloud+, gia hạn, tặng thêm hoặc thu hồi thời hạn theo tài khoản.'}
+          </p>
+        </div>
         <div className="ac-search">
-          <input
-            type="search"
-            value={query}
-            maxLength={100}
-            aria-label="Tìm trong Cloud"
-            placeholder={
-              orders
-                ? 'Tên, email, mã đơn hoặc giao dịch'
-                : 'Tên, email hoặc ID tài khoản'
-            }
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setPage(1);
-            }}
-          />
+          <div className="ac-search-box">
+            <Search size={15} aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              maxLength={100}
+              aria-label="Tìm trong Cloud"
+              placeholder={
+                orders
+                  ? 'Tên, email, mã đơn hoặc giao dịch'
+                  : 'Tên, email hoặc ID tài khoản'
+              }
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
           <select
             aria-label="Lọc danh sách"
             value={filter}
@@ -624,6 +658,20 @@ function Records({
               ),
             )}
           </select>
+          {hasActiveFilter && (
+            <button
+              type="button"
+              className="admin-button ac-clear-btn"
+              onClick={() => {
+                setQuery('');
+                setFilter('all');
+                setPage(1);
+              }}
+            >
+              <X size={14} />
+              Xóa lọc
+            </button>
+          )}
         </div>
       </div>
       {issue && (
@@ -632,11 +680,40 @@ function Records({
         </p>
       )}
       {busy ? (
-        <p className="ac-message" role="status">
-          Đang tải…
-        </p>
+        <div className="ac-empty" role="status">
+          <span className="ac-empty-icon is-loading">
+            <RotateCw size={22} />
+          </span>
+          <strong>Đang tải dữ liệu Cloud…</strong>
+          <span>Vui lòng chờ trong giây lát.</span>
+        </div>
       ) : result && !result.items.length ? (
-        <p className="ac-message">Không có kết quả phù hợp.</p>
+        <div className="ac-empty">
+          <span className="ac-empty-icon">
+            <EmptyIcon size={22} />
+          </span>
+          <strong>Không có kết quả phù hợp</strong>
+          <span>
+            {hasActiveFilter
+              ? 'Thử thay đổi từ khóa tìm kiếm hoặc chọn bộ lọc khác.'
+              : orders
+                ? 'Chưa có đơn thanh toán PingPong Cloud nào được ghi nhận.'
+                : 'Chưa có tài khoản nào trong danh sách này.'}
+          </span>
+          {hasActiveFilter && (
+            <button
+              type="button"
+              className="admin-button"
+              onClick={() => {
+                setQuery('');
+                setFilter('all');
+                setPage(1);
+              }}
+            >
+              Đặt lại bộ lọc
+            </button>
+          )}
+        </div>
       ) : (
         result && (
           <div className="admin-table-wrap">
@@ -678,11 +755,18 @@ function Records({
                   ? (result.items as Order[]).map((o) => (
                       <tr key={o.code}>
                         <td>
-                          <strong>{o.displayName}</strong>
-                          <small>{o.email}</small>
+                          <div className="ac-user-cell">
+                            <span className="ac-avatar" aria-hidden="true">
+                              {initials(o.displayName)}
+                            </span>
+                            <div>
+                              <strong>{o.displayName}</strong>
+                              <small>{o.email}</small>
+                            </div>
+                          </div>
                         </td>
                         <td>
-                          {o.code}
+                          <code className="ac-code">{o.code}</code>
                           <small>
                             {o.transactionId
                               ? 'SePay ' + o.transactionId
@@ -690,7 +774,7 @@ function Records({
                           </small>
                         </td>
                         <td>
-                          {planLabel(o.planId)}
+                          <strong>{planLabel(o.planId)}</strong>
                           <small>{formatVnd(o.amount)}</small>
                         </td>
                         <td>
@@ -727,43 +811,64 @@ function Records({
                   : (result.items as Member[]).map((m) => {
                       const fraction = usage(m);
                       const full = fraction >= 0.9;
+                      const mid = !full && fraction >= 0.7;
+                      const pct = Math.min(999, Math.floor(fraction * 100));
                       return (
                         <tr key={m.id}>
                           <td>
-                            <strong>{m.displayName}</strong>
-                            <small>{m.email}</small>
-                            {m.status !== 'active' && (
-                              <small>Đã khóa tài khoản</small>
-                            )}
+                            <div className="ac-user-cell">
+                              <span
+                                className={'ac-avatar ' + m.tier}
+                                aria-hidden="true"
+                              >
+                                {initials(m.displayName)}
+                              </span>
+                              <div>
+                                <strong>{m.displayName}</strong>
+                                <small>{m.email}</small>
+                                {m.status !== 'active' && (
+                                  <small className="ac-locked-tag">
+                                    Đã khóa tài khoản
+                                  </small>
+                                )}
+                              </div>
+                            </div>
                           </td>
                           <td>
-                            <span
-                              className={
-                                'ac-pill ' + (m.tier === 'free' ? '' : 'good')
-                              }
-                            >
+                            <span className={tierPill(m.tier)}>
                               {cloudName(m.tier)}
                             </span>
                           </td>
                           {storage ? (
                             <>
                               <td>
-                                {formatBytes(Number(m.usedBytes))} /{' '}
-                                {formatBytes(Number(m.limitBytes))}
-                                <progress
-                                  className={full ? 'warn' : ''}
-                                  value={Math.min(fraction, 1)}
-                                  max={1}
-                                  aria-label={'Dung lượng của ' + m.displayName}
-                                />
+                                <div className="ac-usage">
+                                  <div className="ac-usage-head">
+                                    <strong>
+                                      {formatBytes(Number(m.usedBytes))}
+                                    </strong>
+                                    <span>
+                                      / {formatBytes(Number(m.limitBytes))}
+                                    </span>
+                                  </div>
+                                  <progress
+                                    className={full ? 'warn' : mid ? 'mid' : ''}
+                                    value={Math.min(fraction, 1)}
+                                    max={1}
+                                    aria-label={
+                                      'Dung lượng của ' + m.displayName
+                                    }
+                                  />
+                                </div>
                               </td>
                               <td>
                                 <span
                                   className={
-                                    'ac-pill ' + (full ? 'warn' : 'good')
+                                    'ac-pill ' +
+                                    (full ? 'warn' : mid ? 'plus' : 'good')
                                   }
                                 >
-                                  {Math.floor(fraction * 100)}%
+                                  {pct}%
                                   {fraction > 1
                                     ? ' · Vượt hạn mức'
                                     : fraction === 1
@@ -803,7 +908,10 @@ function Records({
                           )}
                           <td>
                             <button
-                              className="admin-button"
+                              className={
+                                'admin-button' +
+                                (m.tier === 'free' ? ' primary' : '')
+                              }
                               disabled={
                                 m.status !== 'active' && m.tier === 'free'
                               }
@@ -821,14 +929,18 @@ function Records({
         )
       )}
       <footer>
-        <span>Trang {page}</span>
+        <span>
+          Trang {page}
+          {result ? ` · ${count(result.items.length)} kết quả` : ''}
+        </span>
         <button
           className="admin-button"
           disabled={busy || page <= 1}
           onClick={() => setPage((p) => p - 1)}
           aria-label="Trang trước"
         >
-          <ArrowLeft size={17} />
+          <ArrowLeft size={16} />
+          Trước
         </button>
         <button
           className="admin-button"
@@ -836,7 +948,8 @@ function Records({
           onClick={() => setPage((p) => p + 1)}
           aria-label="Trang sau"
         >
-          <ArrowRight size={17} />
+          Sau
+          <ArrowRight size={16} />
         </button>
       </footer>
       {invoice && (
@@ -889,11 +1002,15 @@ export function AdminCloud({ refreshSeq }: { refreshSeq: number }) {
     <div className="ac">
       <div className="ac-toolbar">
         <div role="group" aria-label="Quản lý Cloud">
-          {(Object.keys(tabs) as Tab[]).map((t) => (
-            <button key={t} aria-pressed={tab === t} onClick={() => go(t)}>
-              {tabs[t]}
-            </button>
-          ))}
+          {(Object.keys(tabs) as Tab[]).map((t) => {
+            const Icon = tabIcons[t];
+            return (
+              <button key={t} aria-pressed={tab === t} onClick={() => go(t)}>
+                <Icon size={15} aria-hidden="true" />
+                {tabs[t]}
+              </button>
+            );
+          })}
         </div>
         <button
           className="admin-button"

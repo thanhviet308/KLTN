@@ -105,7 +105,7 @@ export class CloudAdminController {
     const rows = await this.db.query(
       `${members}
       SELECT * FROM members WHERE
-        (CHARINDEX(@0,displayName)>0 OR CHARINDEX(@0,email)>0 OR CONVERT(varchar(36),id)=@0)
+        (@0='' OR CHARINDEX(@0,displayName)>0 OR CHARINDEX(@0,email)>0 OR CONVERT(varchar(36),id)=@0)
         AND (@1='all' OR tier=@1 OR (@1='near' AND usedBytes*10>=limitBytes*9)
           OR (@1='active' AND tier<>'free')
           OR (@1='ended' AND tier='free' AND lastTier IS NOT NULL)
@@ -137,7 +137,7 @@ export class CloudAdminController {
         ELSE 'pending' END AS state
       FROM cloud_orders o JOIN users u ON u.id=o.user_id
     ) SELECT * FROM history WHERE (@1='all' OR state=@1)
-      AND (CHARINDEX(@0,email)>0 OR CHARINDEX(@0,displayName)>0 OR CHARINDEX(@0,code)>0 OR transactionId=@0)
+      AND (@0='' OR CHARINDEX(@0,email)>0 OR CHARINDEX(@0,displayName)>0 OR CHARINDEX(@0,code)>0 OR transactionId=@0)
       ORDER BY createdAt DESC,code OFFSET @2 ROWS FETCH NEXT 21 ROWS ONLY`,
       filters(query, ['paid', 'pending', 'expired']),
     );

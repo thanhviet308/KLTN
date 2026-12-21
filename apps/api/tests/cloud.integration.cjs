@@ -337,6 +337,8 @@ test(
       const panel = new CloudAdminController(db, { adminChanged() {} });
       const admin = { ...owner, role: 'admin' };
       const overview = await panel.overview();
+      assert.ok((await panel.members({})).items.length >= 2);
+      assert.ok((await panel.orders({})).items.length >= 2);
       const planConfig = overview.plans.find((p) => p.tier === 'plus');
       const [customer] = (
         await panel.members({ q: owner.email, filter: 'max' })
