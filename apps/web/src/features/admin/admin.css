@@ -1152,6 +1152,152 @@
   font-variant-numeric: tabular-nums;
 }
 
+.admin-cloud-revenue {
+  margin-bottom: 18px;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: linear-gradient(135deg, #fffdf9 0%, #fcf6ee 100%);
+}
+
+.admin-cloud-revenue-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.admin-cloud-revenue-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.admin-cloud-revenue-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  background: var(--ad-accent-soft);
+  color: var(--ad-accent);
+  border: 1px solid #f0d2be;
+}
+
+.admin-cloud-revenue-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-cloud-revenue-title h3 {
+  font-size: 15.5px;
+  font-weight: 800;
+  letter-spacing: -0.25px;
+  color: var(--ad-text);
+}
+
+.admin-cloud-revenue-period {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #f3eadf;
+  color: var(--ad-muted);
+  border: 1px solid var(--ad-line);
+}
+
+.admin-cloud-revenue-head p {
+  font-size: 12.5px;
+  color: var(--ad-muted);
+  margin-top: 2px;
+}
+
+.admin-cloud-revenue-total {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.admin-cloud-revenue-total strong {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  color: var(--ad-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-cloud-revenue-total span {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #ebf7f0;
+  color: var(--ad-green);
+  border: 1px solid #c3e4d0;
+}
+
+.admin-cloud-revenue-state {
+  font-size: 13px;
+  color: var(--ad-muted);
+  margin-left: auto;
+}
+
+.admin-cloud-revenue-state.is-error {
+  color: var(--ad-red);
+  font-weight: 600;
+}
+
+.admin-cloud-revenue-breakdown {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ad-line);
+}
+
+.admin-cloud-revenue-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--ad-paper);
+  border: 1px solid var(--ad-line);
+  font-size: 12.5px;
+  color: var(--ad-text);
+}
+
+.admin-cloud-revenue-pill b {
+  font-weight: 700;
+}
+
+.admin-cloud-revenue-pill span {
+  color: var(--ad-muted);
+}
+
+.admin-cloud-revenue-pill strong {
+  color: var(--ad-accent);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-cloud-revenue-empty {
+  font-size: 12.5px;
+  color: var(--ad-muted);
+}
+
 .admin-period-label {
   display: inline-flex;
   align-items: center;

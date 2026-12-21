@@ -8,6 +8,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  Cloud,
   Crown,
   Printer,
   QrCode,
@@ -1251,29 +1252,63 @@ export function AdminBusiness({
         </div>
       </div>
 
-      <section className="admin-panel" aria-label="Doanh thu Cloud riêng">
-        <h3>PingPong Cloud · {activePeriod.label}</h3>
-        {cloud ? (
-          <div className="admin-plan-bar">
-            <strong className="admin-plan-chip is-active">
-              Tổng thu{' '}
-              {formatVnd(
-                cloud.reduce((total, row) => total + Number(row.revenue), 0),
-              )}
-            </strong>
-            {cloud.map((row) => (
-              <span className="admin-plan-chip" key={row.planId}>
-                {planLabel(row.planId)} · {row.orders} đơn ·{' '}
-                {formatVnd(Number(row.revenue))}
-              </span>
-            ))}
+      <section
+        className="admin-panel admin-cloud-revenue"
+        aria-label="Doanh thu Cloud riêng"
+      >
+        <div className="admin-cloud-revenue-main">
+          <div className="admin-cloud-revenue-head">
+            <span className="admin-cloud-revenue-icon" aria-hidden="true">
+              <Cloud size={20} />
+            </span>
+            <div>
+              <div className="admin-cloud-revenue-title">
+                <h3>PingPong Cloud</h3>
+                <span className="admin-cloud-revenue-period">
+                  {activePeriod.label}
+                </span>
+              </div>
+              <p>Doanh thu gói lưu trữ cá nhân, tách riêng với Business.</p>
+            </div>
           </div>
-        ) : (
-          <p>
-            {cloudError
-              ? 'Không tải được doanh thu Cloud.'
-              : 'Đang tải doanh thu Cloud…'}
-          </p>
+          {cloud ? (
+            <div className="admin-cloud-revenue-total">
+              <strong>
+                {formatVnd(
+                  cloud.reduce((total, row) => total + Number(row.revenue), 0),
+                )}
+              </strong>
+              <span>
+                {cloud.reduce((total, row) => total + Number(row.orders), 0)} GD
+                thành công
+              </span>
+            </div>
+          ) : (
+            <p
+              className={`admin-cloud-revenue-state ${cloudError ? 'is-error' : ''}`}
+            >
+              {cloudError
+                ? 'Không tải được doanh thu Cloud.'
+                : 'Đang tải doanh thu Cloud…'}
+            </p>
+          )}
+        </div>
+        {cloud && (
+          <div className="admin-cloud-revenue-breakdown">
+            {cloud.length > 0 ? (
+              cloud.map((row) => (
+                <span className="admin-cloud-revenue-pill" key={row.planId}>
+                  <b>{planLabel(row.planId)}</b>
+                  <span>{row.orders} đơn</span>
+                  <strong>{formatVnd(Number(row.revenue))}</strong>
+                </span>
+              ))
+            ) : (
+              <span className="admin-cloud-revenue-empty">
+                Chưa có giao dịch PingPong Cloud trong kỳ này.
+              </span>
+            )}
+          </div>
         )}
       </section>
       <div

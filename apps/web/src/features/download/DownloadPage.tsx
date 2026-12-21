@@ -475,14 +475,6 @@ export default function DownloadPage() {
             {(setup === undefined || android.data === undefined) && (
               <p>Đang tải lịch sử…</p>
             )}
-            <a
-              className="dl-link"
-              href={releasesPage}
-              rel="noreferrer"
-              target="_blank"
-            >
-              Xem các bản phát hành trên GitHub <ArrowUpRight size={16} />
-            </a>
           </>
         )}
       </dialog>
