@@ -386,9 +386,7 @@ export function Chat({
   const [body, setBody] = useState(() => drafts.get(draftKey)?.body ?? '');
   const [emojiOpen, setEmojiOpen] = useState(false);
   const effectiveTier = user.businessTier ?? (user.isBusiness ? 'pro' : null);
-  const maxFileMb = isCloud
-    ? (cloudMaxMb ?? 20)
-    : maxFileMbForTier(effectiveTier);
+  const maxFileMb = isCloud ? (cloudMaxMb ?? 20) : maxFileMbForTier();
   const originalImages = isCloud && maxFileMb > 20;
   const quickReplies = useQuickReplies(
     user.id,
@@ -464,7 +462,7 @@ export function Chat({
     setMobileToolsExpanded(false);
   }, [conversationId]);
   const maxUploadBytes = Math.max(MAX_CHAT_FILE_BYTES, maxFileMb * 1024 * 1024);
-  const uploadSizeHint = `Chọn tệp có dung lượng từ 1 byte đến ${maxFileMb} MB${!isCloud && maxFileMb < 50 ? ' (nâng cấp Business để gửi tới 50 MB)' : ''}.`;
+  const uploadSizeHint = `Chọn tệp có dung lượng từ 1 byte đến ${maxFileMb} MB.`;
   function revokeStagedList(items: readonly StagedAttachment[]) {
     for (const item of items) {
       if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);

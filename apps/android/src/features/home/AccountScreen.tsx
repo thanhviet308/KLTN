@@ -337,8 +337,8 @@ export function AccountScreen({
                 </View>
                 <Text style={accStyles.spotlightDesc}>
                   {isProBusiness
-                    ? 'Đang kích hoạt cộng đồng 1.000 người, tệp 50 MB & tự động trả lời.'
-                    : 'Mở khóa cộng đồng 1.000 thành viên, gửi tệp lớn 50 MB & đặc quyền Pro.'}
+                    ? 'Đang kích hoạt cộng đồng 1.000 người, mẫu nhanh & tự động trả lời.'
+                    : 'Mở khóa cộng đồng 1.000 thành viên, mẫu nhanh & đặc quyền Pro.'}
                 </Text>
               </View>
               <Text style={accStyles.chevronText}>›</Text>

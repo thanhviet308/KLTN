@@ -9,8 +9,6 @@ export const LITE_COMMUNITY_LIMIT = 1;
 export const PRO_COMMUNITY_LIMIT = 5;
 
 export const FREE_MAX_FILE_MB = 10;
-export const LITE_MAX_FILE_MB = 25;
-export const PRO_MAX_FILE_MB = 50;
 
 export const FREE_QUICK_REPLY_LIMIT = 3;
 export const LITE_QUICK_REPLY_LIMIT = 15;
@@ -23,7 +21,6 @@ export interface BusinessPlanSpec {
   readonly amount: number;
   readonly days: number;
   readonly communityLimit: number;
-  readonly maxFileMb: number;
   readonly quickReplyLimit: number;
 }
 
@@ -35,7 +32,6 @@ export const BUSINESS_PLANS: readonly BusinessPlanSpec[] = [
     amount: 29000,
     days: 30,
     communityLimit: LITE_COMMUNITY_LIMIT,
-    maxFileMb: LITE_MAX_FILE_MB,
     quickReplyLimit: LITE_QUICK_REPLY_LIMIT,
   },
   {
@@ -45,7 +41,6 @@ export const BUSINESS_PLANS: readonly BusinessPlanSpec[] = [
     amount: 290000,
     days: 365,
     communityLimit: LITE_COMMUNITY_LIMIT,
-    maxFileMb: LITE_MAX_FILE_MB,
     quickReplyLimit: LITE_QUICK_REPLY_LIMIT,
   },
   {
@@ -55,7 +50,6 @@ export const BUSINESS_PLANS: readonly BusinessPlanSpec[] = [
     amount: 59000,
     days: 30,
     communityLimit: PRO_COMMUNITY_LIMIT,
-    maxFileMb: PRO_MAX_FILE_MB,
     quickReplyLimit: PRO_QUICK_REPLY_LIMIT,
   },
   {
@@ -65,7 +59,6 @@ export const BUSINESS_PLANS: readonly BusinessPlanSpec[] = [
     amount: 590000,
     days: 365,
     communityLimit: PRO_COMMUNITY_LIMIT,
-    maxFileMb: PRO_MAX_FILE_MB,
     quickReplyLimit: PRO_QUICK_REPLY_LIMIT,
   },
 ] as const;
@@ -80,14 +73,12 @@ export function communityLimitForTier(tier: BusinessTier | null): number {
   return 0;
 }
 
-export function maxFileMbForTier(tier: BusinessTier | null): number {
-  if (tier === 'pro') return PRO_MAX_FILE_MB;
-  if (tier === 'lite') return LITE_MAX_FILE_MB;
+export function maxFileMbForTier(): number {
   return FREE_MAX_FILE_MB;
 }
 
-export function maxFileBytesForTier(tier: BusinessTier | null): number {
-  return maxFileMbForTier(tier) * 1024 * 1024;
+export function maxFileBytesForTier(): number {
+  return FREE_MAX_FILE_MB * 1024 * 1024;
 }
 
 export function quickReplyLimitForTier(tier: BusinessTier | null): number {

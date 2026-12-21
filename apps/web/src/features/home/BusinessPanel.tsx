@@ -288,7 +288,7 @@ export function BusinessPanel({
             </strong>
             <span>
               {isActive
-                ? `Cộng đồng: ${status?.communitiesUsed ?? 0}/${status?.communityLimit ?? 0} · Tệp tối đa: ${status?.maxFileMb ?? 10} MB · Tin nhắn nhanh: ${status?.quickReplyLimit ?? 3} mẫu.${deferredLiteExpiry ? ` Gói Lite còn dư được bảo lưu đến ${deferredLiteExpiry}.` : ''}`
+                ? `Cộng đồng: ${status?.communitiesUsed ?? 0}/${status?.communityLimit ?? 0} · Tin nhắn nhanh: ${status?.quickReplyLimit ?? 3} mẫu.${deferredLiteExpiry ? ` Gói Lite còn dư được bảo lưu đến ${deferredLiteExpiry}.` : ''}`
                 : 'Thành viên hiện có vẫn được giữ nguyên. Gia hạn để tiếp tục mời thêm trên 100 người.'}
             </span>
           </div>

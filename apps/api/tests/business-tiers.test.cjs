@@ -6,10 +6,8 @@ const {
   FREE_MAX_FILE_MB,
   FREE_QUICK_REPLY_LIMIT,
   LITE_COMMUNITY_LIMIT,
-  LITE_MAX_FILE_MB,
   LITE_QUICK_REPLY_LIMIT,
   PRO_COMMUNITY_LIMIT,
-  PRO_MAX_FILE_MB,
   PRO_QUICK_REPLY_LIMIT,
   activeBusinessTier,
   communityLimitForTier,
@@ -49,20 +47,34 @@ test('BUSINESS_PLANS define Lite and Pro tiers within varchar(12) plan_id column
   assert.equal(LITE_COMMUNITY_LIMIT, 1);
   assert.equal(PRO_COMMUNITY_LIMIT, 5);
 
-  assert.equal(maxFileMbForTier(null), FREE_MAX_FILE_MB);
-  assert.equal(maxFileMbForTier('lite'), LITE_MAX_FILE_MB);
-  assert.equal(maxFileMbForTier('pro'), PRO_MAX_FILE_MB);
-  assert.equal(FREE_MAX_FILE_MB, 10);
-  assert.equal(LITE_MAX_FILE_MB, 25);
-  assert.equal(PRO_MAX_FILE_MB, 50);
-  assert.equal(maxFileBytesForTier('pro'), 50 * 1024 * 1024);
-
   assert.equal(quickReplyLimitForTier(null), FREE_QUICK_REPLY_LIMIT);
   assert.equal(quickReplyLimitForTier('lite'), LITE_QUICK_REPLY_LIMIT);
   assert.equal(quickReplyLimitForTier('pro'), PRO_QUICK_REPLY_LIMIT);
   assert.equal(FREE_QUICK_REPLY_LIMIT, 3);
   assert.equal(LITE_QUICK_REPLY_LIMIT, 15);
   assert.equal(PRO_QUICK_REPLY_LIMIT, 50);
+});
+
+test('direct and group uploads use the shared 10 MB limit without a Business lookup', async () => {
+  const {
+    MessagesService,
+  } = require('../dist/modules/messages/messages.service');
+  const shared = await import('@chat/contracts/business-rules');
+  assert.equal(maxFileMbForTier(), 10);
+  assert.equal(maxFileBytesForTier(), 10 * 1024 * 1024);
+  assert.equal(shared.maxFileMbForTier(), maxFileMbForTier());
+  assert.equal(shared.maxFileBytesForTier(), maxFileBytesForTier());
+
+  for (const type of ['direct', 'group']) {
+    const messages = new MessagesService(
+      { transaction: (work) => work({}) },
+      { requireAccess: async () => ({ conversation: { type } }) },
+      {},
+      { take() {} },
+    );
+    const limit = await messages.authorizeUpload('user', 'conversation');
+    assert.equal(limit.maxFileBytes, maxFileBytesForTier());
+  }
 });
 
 test('userView and publicUserView grant isBusiness badge only to Pro tier', () => {
@@ -849,8 +861,6 @@ test('BusinessModule exports BusinessService and keeps plan specs aligned with @
   assert.equal(typeof BusinessService, 'function');
   assert.deepEqual(BUSINESS_PLANS, shared.BUSINESS_PLANS);
   assert.equal(FREE_MAX_FILE_MB, shared.FREE_MAX_FILE_MB);
-  assert.equal(LITE_MAX_FILE_MB, shared.LITE_MAX_FILE_MB);
-  assert.equal(PRO_MAX_FILE_MB, shared.PRO_MAX_FILE_MB);
   assert.equal(FREE_QUICK_REPLY_LIMIT, shared.FREE_QUICK_REPLY_LIMIT);
   assert.equal(LITE_QUICK_REPLY_LIMIT, shared.LITE_QUICK_REPLY_LIMIT);
   assert.equal(PRO_QUICK_REPLY_LIMIT, shared.PRO_QUICK_REPLY_LIMIT);

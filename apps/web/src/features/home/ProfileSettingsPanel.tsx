@@ -217,8 +217,8 @@ export function ProfileSettingsPanel({
               </strong>
               <small>
                 {isProBusiness
-                  ? 'Đang kích hoạt đặc quyền cộng đồng 1.000 người, tệp 50 MB và phản hồi tự động ngoài giờ.'
-                  : 'Mở khóa cộng đồng tới 1.000 thành viên, gửi tệp lớn 50 MB, tin nhắn nhanh & tự động trả lời.'}
+                  ? 'Đang kích hoạt đặc quyền cộng đồng 1.000 người, tin nhắn nhanh và phản hồi tự động ngoài giờ.'
+                  : 'Mở khóa cộng đồng tới 1.000 thành viên, tin nhắn nhanh & phản hồi tự động ngoài giờ.'}
               </small>
             </span>
             <span className="account-spotlight-arrow" aria-hidden="true">

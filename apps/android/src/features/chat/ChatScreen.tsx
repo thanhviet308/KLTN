@@ -454,7 +454,7 @@ export function Chat({
   );
   const maxFileMb = isCloud
     ? (cloudUsage?.maxFileMb ?? 20)
-    : maxFileMbForTier(userTier);
+    : maxFileMbForTier();
   const quickReplies = useQuickReplies(
     user.id,
     quickReplyLimitForTier(userTier),
@@ -1285,7 +1285,7 @@ export function Chat({
       return;
     }
     if (image.fileSize && image.fileSize > maxFileMb * 1024 * 1024) {
-      setError(`Ảnh vượt quá giới hạn ${maxFileMb} MB của gói hiện tại.`);
+      setError(`Ảnh vượt quá giới hạn ${maxFileMb} MB.`);
       return;
     }
     let name = image.fileName ?? `image-${Date.now()}.jpg`;
@@ -1337,7 +1337,7 @@ export function Chat({
         return;
       }
       if (file.size !== null && file.size > maxFileMb * 1024 * 1024) {
-        setError(`Tệp vượt quá giới hạn ${maxFileMb} MB của gói hiện tại.`);
+        setError(`Tệp vượt quá giới hạn ${maxFileMb} MB.`);
         return;
       }
       const displayName = file.name ?? `file-${Date.now()}`;

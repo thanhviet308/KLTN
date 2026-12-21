@@ -85,7 +85,7 @@ export class MessagesController {
       throw new HttpException(
         {
           code: 'FILE_TOO_LARGE',
-          message: `Tệp vượt quá giới hạn gói hiện tại (${Math.round(maxFileBytes / (1024 * 1024))} MB).`,
+          message: `Tệp vượt quá giới hạn ${Math.round(maxFileBytes / (1024 * 1024))} MB.`,
         },
         413,
       );

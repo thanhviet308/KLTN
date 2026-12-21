@@ -806,7 +806,7 @@ export function errorMessage(error: unknown) {
     MESSAGE_EDIT_UNSUPPORTED: 'Tin nhắn này không hỗ trợ chỉnh sửa.',
     FORWARD_SOURCE_CHANGED:
       'Tin nhắn nguồn đã thay đổi. Hãy tải lại và chuyển tiếp lại.',
-    FILE_TOO_LARGE: 'Tệp vượt quá giới hạn dung lượng của gói hiện tại.',
+    FILE_TOO_LARGE: 'Tệp vượt quá dung lượng cho phép.',
     CLOUD_PLAN_CHANGED:
       'Gói vừa thay đổi hoặc đã tạm ngừng bán. Hãy tải lại bảng giá.',
     EMPTY_FILE: 'Không thể gửi tệp rỗng.',

@@ -1,5 +1,5 @@
 {
-  "evaluatedAt": "2026-12-11T04:04:17.902Z",
+  "evaluatedAt": "2026-12-21T09:07:56.853Z",
   "mode": "offline-rag-only",
   "ragRetrieval": {
     "topK": 4,
@@ -20,7 +20,7 @@
       },
       {
         "id": "test-02-file-limits",
-        "expected": ["media-voice-location", "business-plans"],
+        "expected": ["media-voice-location"],
         "retrieved": [
           "business-plans",
           "media-voice-location",
@@ -168,7 +168,7 @@
           "admin-dashboard-export",
           "safety-scam-reports",
           "faq-troubleshooting",
-          "friends-requests"
+          "auth-sessions"
         ],
         "hit": true
       },

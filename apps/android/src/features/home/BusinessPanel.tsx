@@ -606,8 +606,8 @@ export function BusinessPanel({
           </Text>
           {isActive && (
             <Text style={{ fontSize: 12.5, color: '#28593c' }}>
-              Cộng đồng: {status.communitiesUsed}/{status.communityLimit} · Tệp:{' '}
-              {status.maxFileMb} MB · Mẫu nhanh: {status.quickReplyLimit}
+              Cộng đồng: {status.communitiesUsed}/{status.communityLimit} · Mẫu
+              nhanh: {status.quickReplyLimit}
             </Text>
           )}
           {isActive && activeTier === 'pro' && onOpenAutoReply && (

@@ -294,7 +294,7 @@ export function MediaTools({
     setLocationOpen(false);
   }, [disabled]);
   const maxBytes = Math.max(MAX_CHAT_FILE_BYTES, maxFileMb * 1024 * 1024);
-  const sizeHint = `Chọn tệp có dung lượng từ 1 byte đến ${maxFileMb} MB${!isCloud && maxFileMb < 50 ? ' (nâng cấp Business để gửi tới 50 MB)' : ''}.`;
+  const sizeHint = `Chọn tệp có dung lượng từ 1 byte đến ${maxFileMb} MB.`;
   const send = async (draft: MediaDraft) => {
     if (draft.file && draft.file.size === 0) {
       onError(sizeHint);

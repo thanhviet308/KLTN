@@ -223,7 +223,7 @@ export class BusinessService implements OnModuleInit, OnModuleDestroy {
       proExpiresAt,
       communitiesUsed: Number(communityRow?.cnt ?? 0),
       communityLimit: communityLimitForTier(tier),
-      maxFileMb: maxFileMbForTier(tier),
+      maxFileMb: maxFileMbForTier(),
       quickReplyLimit: quickReplyLimitForTier(tier),
       orderPaid: paid.length > 0,
     };

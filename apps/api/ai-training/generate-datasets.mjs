@@ -174,7 +174,7 @@ const TRAIN_SAMPLES = [
       },
     ],
     reply:
-      'Giới hạn dung lượng tệp đính kèm phụ thuộc vào gói tài khoản của bạn: tài khoản Miễn phí (Free) tối đa 10 MB, gói Business Lite tối đa 25 MB và gói Business Pro tối đa 50 MB. Các tệp được lưu trữ riêng tư trên Cloudflare R2.',
+      'Trong cuộc trò chuyện thông thường, mọi tài khoản đều gửi được tối đa 10 MB mỗi tệp. PingPong Cloud áp dụng giới hạn riêng theo gói Cloud. Các tệp được lưu trữ riêng tư trên Cloudflare R2.',
     suggestions: [
       'So sánh chi tiết gói Lite và Pro',
       'Tin nhắn thoại có giới hạn dung lượng không?',
@@ -356,7 +356,7 @@ const TRAIN_SAMPLES = [
       },
     ],
     reply:
-      'Bảng giá PingPong Business hiện tại:\n- Business Lite: 29.000đ/tháng (30 ngày) hoặc 290.000đ/năm (365 ngày) — 1 cộng đồng, file tối đa 25 MB, 15 câu trả lời nhanh.\n- Business Pro: 59.000đ/tháng (30 ngày) hoặc 590.000đ/năm (365 ngày) — 5 cộng đồng, file tối đa 50 MB, 50 câu trả lời nhanh và có Lễ tân AI tự động trả lời.',
+      'Bảng giá PingPong Business hiện tại:\n- Business Lite: 29.000đ/tháng (30 ngày) hoặc 290.000đ/năm (365 ngày) — 1 cộng đồng, 15 câu trả lời nhanh.\n- Business Pro: 59.000đ/tháng (30 ngày) hoặc 590.000đ/năm (365 ngày) — 5 cộng đồng, 50 câu trả lời nhanh và có Lễ tân AI tự động trả lời.',
     suggestions: [
       'Cách thanh toán nâng cấp gói Business?',
       'Lễ tân AI trên gói Pro hoạt động thế nào?',
@@ -371,7 +371,7 @@ const TRAIN_SAMPLES = [
       },
     ],
     reply:
-      'So sánh nhanh 3 cấp:\n- Miễn phí (Free): gửi file tối đa 10 MB, 3 câu trả lời nhanh, 0 cộng đồng.\n- Business Lite (29.000đ/tháng): file 25 MB, 15 câu trả lời nhanh, 1 cộng đồng.\n- Business Pro (59.000đ/tháng): file 50 MB, 50 câu trả lời nhanh, 5 cộng đồng và có Lễ tân AI tự động trả lời.',
+      'So sánh nhanh 3 cấp:\n- Miễn phí (Free): 3 câu trả lời nhanh, 0 cộng đồng.\n- Business Lite (29.000đ/tháng): 15 câu trả lời nhanh, 1 cộng đồng.\n- Business Pro (59.000đ/tháng): 50 câu trả lời nhanh, 5 cộng đồng và có Lễ tân AI tự động trả lời.',
     suggestions: [
       'Mua gói theo năm có tiết kiệm không?',
       'Thanh toán bằng phương thức nào?',
@@ -597,7 +597,7 @@ const VALIDATION_SAMPLES = [
       },
     ],
     reply:
-      'Gói Business Lite theo năm có giá 290.000đ cho 365 ngày sử dụng. Gói này cho phép tạo tối đa 1 cộng đồng, gửi tệp tối đa 25 MB và lưu tối đa 15 câu trả lời nhanh.',
+      'Gói Business Lite theo năm có giá 290.000đ cho 365 ngày sử dụng. Gói này cho phép tạo tối đa 1 cộng đồng và lưu tối đa 15 câu trả lời nhanh.',
     suggestions: [
       'So sánh với gói Business Pro năm',
       'Cách thanh toán qua VietQR SePay?',
@@ -612,7 +612,7 @@ const VALIDATION_SAMPLES = [
       },
     ],
     reply:
-      'Gói Business Pro hỗ trợ tối đa 50 câu trả lời nhanh (Quick Replies), gửi tệp đính kèm tối đa 50 MB, tạo tối đa 5 cộng đồng và mở khóa Lễ tân AI tự động trả lời.',
+      'Gói Business Pro hỗ trợ tối đa 50 câu trả lời nhanh (Quick Replies). Trong cuộc trò chuyện thông thường, giới hạn là 10 MB mỗi tệp trên mọi gói.',
     suggestions: [
       'Giá gói Business Pro theo tháng và năm?',
       'Cách bật Lễ tân AI?',
@@ -751,17 +751,17 @@ const TEST_SAMPLES = [
   {
     id: 'test-02-file-limits',
     domain: 'media',
-    expectedChunkIds: ['media-voice-location', 'business-plans'],
+    expectedChunkIds: ['media-voice-location'],
     messages: [
       {
         role: 'user',
         text: 'Giới hạn dung lượng gửi file của tài khoản Free, Lite và Pro lần lượt là bao nhiêu?',
       },
     ],
-    expectedKeywords: ['10', '25', '50', 'MB'],
-    forbiddenKeywords: ['100 MB', '200 MB'],
+    expectedKeywords: ['10 MB'],
+    forbiddenKeywords: ['25 MB', '50 MB', '100 MB', '200 MB'],
     referenceReply:
-      'Tài khoản Free tối đa 10 MB, Business Lite tối đa 25 MB và Business Pro tối đa 50 MB.',
+      'Tài khoản Free, Business Lite và Business Pro đều gửi được tối đa 10 MB mỗi tệp trong cuộc trò chuyện thông thường.',
   },
   {
     id: 'test-03-sepay-ttl',

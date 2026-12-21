@@ -933,8 +933,7 @@ export class MessagesService {
           originalImages: access.tier !== 'free',
         };
       }
-      const tier = await activeBusinessTier(manager, actorId);
-      return { maxFileBytes: maxFileBytesForTier(tier) };
+      return { maxFileBytes: maxFileBytesForTier() };
     });
   }
 

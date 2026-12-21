@@ -108,7 +108,7 @@ export const PINGPONG_KNOWLEDGE_BASE: readonly KnowledgeChunk[] = [
       'cloudflare r2',
     ],
     content:
-      'Trong cuộc trò chuyện, người dùng có thể gửi hình ảnh, tệp đính kèm, ghi âm tin nhắn thoại (voice) và chia sẻ vị trí địa lý hiển thị trực quan trên bản đồ Leaflet. Giới hạn dung lượng tệp đính kèm theo gói: tài khoản miễn phí (Free) tối đa 10 MB, Business Lite tối đa 25 MB, Business Pro tối đa 50 MB. Tệp tải lên được lưu trữ riêng tư trên Cloudflare R2.',
+      'Trong cuộc trò chuyện thông thường, người dùng có thể gửi hình ảnh, tệp đính kèm (tối đa 10 MB/tệp cho mọi tài khoản), ghi âm tin nhắn thoại (voice) và chia sẻ vị trí địa lý hiển thị trực quan trên bản đồ Leaflet. PingPong Cloud áp dụng giới hạn riêng theo gói Cloud. Tệp tải lên được lưu trữ riêng tư trên Cloudflare R2.',
   },
   {
     id: 'encryption-security',
@@ -290,7 +290,7 @@ export const PINGPONG_KNOWLEDGE_BASE: readonly KnowledgeChunk[] = [
       'câu trả lời nhanh',
     ],
     content:
-      'PingPong có 3 cấp sử dụng: (1) Miễn phí (Free): gửi file tối đa 10 MB, 3 câu trả lời nhanh (Quick Replies), 0 cộng đồng. (2) Business Lite: 29.000đ/tháng (30 ngày) hoặc 290.000đ/năm (365 ngày) — tạo tối đa 1 cộng đồng, gửi file tối đa 25 MB, 15 câu trả lời nhanh. (3) Business Pro: 59.000đ/tháng (30 ngày) hoặc 590.000đ/năm (365 ngày) — tạo tối đa 5 cộng đồng, gửi file tối đa 50 MB, 50 câu trả lời nhanh và mở khóa Lễ tân AI tự động trả lời.',
+      'PingPong có 3 cấp sử dụng: (1) Miễn phí (Free): 3 câu trả lời nhanh (Quick Replies), 0 cộng đồng. (2) Business Lite: 29.000đ/tháng (30 ngày) hoặc 290.000đ/năm (365 ngày) — tạo tối đa 1 cộng đồng, 15 câu trả lời nhanh. (3) Business Pro: 59.000đ/tháng (30 ngày) hoặc 590.000đ/năm (365 ngày) — tạo tối đa 5 cộng đồng, 50 câu trả lời nhanh và mở khóa Lễ tân AI tự động trả lời.',
   },
   {
     id: 'business-payment-sepay',

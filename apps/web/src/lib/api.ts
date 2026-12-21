@@ -755,7 +755,7 @@ export function clearSession() {
 export function errorMessage(error: unknown) {
   if (error instanceof ApiError) {
     const messages: Record<string, string> = {
-      FILE_TOO_LARGE: 'Tệp vượt quá giới hạn dung lượng của gói hiện tại.',
+      FILE_TOO_LARGE: 'Tệp vượt quá dung lượng cho phép.',
       CLOUD_PLAN_CHANGED:
         'Gói vừa thay đổi hoặc đã tạm ngừng bán. Hãy tải lại bảng giá.',
       CLOUD_ADMIN_CHANGED:
