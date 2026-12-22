@@ -517,6 +517,24 @@ export class WebRtcRoom {
     this.notify();
   }
 
+  private async openCameraTrack(facing: 'front' | 'back') {
+    const stream = await mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: facing === 'front' ? 'user' : 'environment',
+        width: 960,
+        height: 540,
+        frameRate: 30,
+      },
+    });
+    const track = stream.getVideoTracks()[0];
+    if (!track) {
+      stream.getTracks().forEach(item => item.stop());
+      throw new Error('Không thể mở camera.');
+    }
+    return { stream, track };
+  }
+
   async setCameraEnabled(enabled: boolean) {
     if (this.disposed) return;
     this.camDesired = enabled;
@@ -526,7 +544,7 @@ export class WebRtcRoom {
         this.localVideoTrack = undefined;
       }
       this.rebuildLocalStream();
-      for (const entry of this.peers.values()) {
+      for (const entry of [...this.peers.values()]) {
         if (entry.videoSender && entry.pc.signalingState !== 'closed') {
           await entry.videoSender.replaceTrack(null).catch(() => {});
         }
@@ -539,23 +557,11 @@ export class WebRtcRoom {
       return;
     }
 
-    const stream = await mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        facingMode: 'user',
-        width: 960,
-        height: 540,
-        frameRate: 30,
-      },
-    });
+    const { stream, track } = await this.openCameraTrack('front');
     if (this.disposed || !this.camDesired) {
-      stream.getTracks().forEach(track => track.stop());
-      return;
-    }
-    const track = stream.getVideoTracks()[0];
-    if (!track) {
+      track.stop();
       stream.getTracks().forEach(item => item.stop());
-      throw new Error('Không thể mở camera.');
+      return;
     }
     await this.attachLocalVideoTrack(track);
     if (this.disposed || !this.camDesired) {
@@ -570,13 +576,42 @@ export class WebRtcRoom {
   }
 
   async switchCamera() {
-    const raw = this.localVideoTrack as
-      (MediaStreamTrack & { _switchCamera?: () => void }) | undefined;
-    if (raw && typeof raw._switchCamera === 'function') {
-      raw._switchCamera();
-      this.cameraFacingValue =
-        this.cameraFacingValue === 'front' ? 'back' : 'front';
+    if (this.disposed || !this.videoEnabled || !this.localVideoTrack) return;
+    const prevFacing = this.cameraFacingValue;
+    const nextFacing = prevFacing === 'front' ? 'back' : 'front';
+    // @livekit/react-native-webrtc's CameraCaptureController ignores facingMode in
+    // applyConstraints/_switchCamera, so stop the active camera and acquire a fresh
+    // track with the requested facingMode instead.
+    const prevTrack = this.localVideoTrack;
+    prevTrack.stop();
+    this.localVideoTrack = undefined;
+    try {
+      const { stream, track } = await this.openCameraTrack(nextFacing);
+      if (this.disposed || !this.camDesired) {
+        track.stop();
+        stream.getTracks().forEach(item => item.stop());
+        return;
+      }
+      await this.attachLocalVideoTrack(track);
+      if (this.disposed || !this.camDesired) {
+        track.stop();
+        stream.getTracks().forEach(item => item.stop());
+        return;
+      }
+      this.cameraFacingValue = nextFacing;
       this.notify();
+    } catch (error) {
+      if (!this.disposed && this.camDesired) {
+        const fallback = await this.openCameraTrack(prevFacing).catch(
+          () => null,
+        );
+        if (fallback) {
+          await this.attachLocalVideoTrack(fallback.track).catch(() => {});
+          this.cameraFacingValue = prevFacing;
+          this.notify();
+        }
+      }
+      throw error;
     }
   }
 

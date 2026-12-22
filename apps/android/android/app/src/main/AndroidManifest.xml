@@ -32,7 +32,7 @@
       <activity android:name=".PushActivity" android:exported="false"
         android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay" />
       <activity android:name=".BubbleActivity" android:exported="false"
-        android:allowEmbedded="true" android:resizeableActivity="true"
+        android:resizeableActivity="true"
         android:documentLaunchMode="always" android:excludeFromRecents="true"
         android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
         android:windowSoftInputMode="adjustResize" />

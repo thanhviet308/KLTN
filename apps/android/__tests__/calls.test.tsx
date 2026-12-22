@@ -1124,6 +1124,7 @@ test('CallScreen fits all 5 video controls within 360dp width and keeps hangup e
     );
     const labels = buttons.map(btn => btn.props.accessibilityLabel);
     expect(labels).toEqual([
+      'Thu vừa khung hình',
       'Tắt mic',
       'Tắt cam',
       'Đổi cam',
@@ -1323,7 +1324,13 @@ async function checkCameraPreview(textureAvailable: boolean) {
         .findByProps({ accessibilityLabel: 'Đổi cam' })
         .props.onPress();
     });
-    expect(switchSpy).toHaveBeenCalledTimes(1);
+    expect(videoTrack.stop).toHaveBeenCalled();
+    expect(mockGetUserMedia).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        audio: false,
+        video: expect.objectContaining({ facingMode: 'environment' }),
+      }),
+    );
     expect(room.cameraFacing).toBe('back');
     expect(room.isFrontCamera).toBe(false);
     expect(previewProps()).toMatchObject({

@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { RTCView } from '@livekit/react-native-webrtc';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { UiGlyph } from '../../components/Icons';
 import { AudioRoute } from './audio-route';
 import { isOpen, type Call } from './call-model';
 import type {
@@ -93,6 +94,234 @@ function getDockLayout(windowWidth: number): DockLayout {
   };
 }
 
+type CallIconName =
+  | 'mic'
+  | 'micOff'
+  | 'video'
+  | 'videoOff'
+  | 'switchCamera'
+  | 'speaker'
+  | 'speakerOff'
+  | 'phone'
+  | 'phoneOff'
+  | 'fit'
+  | 'back'
+  | 'close';
+
+function CallIcon({
+  name,
+  color,
+  size = 22,
+}: {
+  name: CallIconName;
+  color: string;
+  size?: number;
+}) {
+  if (
+    name === 'mic' ||
+    name === 'video' ||
+    name === 'phone' ||
+    name === 'back' ||
+    name === 'close'
+  ) {
+    return <UiGlyph name={name} color={color} size={size} />;
+  }
+  if (name === 'phoneOff') {
+    return (
+      <View style={{ transform: [{ rotate: '135deg' }] }}>
+        <UiGlyph name="phone" color={color} size={size} />
+      </View>
+    );
+  }
+  if (name === 'micOff' || name === 'videoOff') {
+    return (
+      <View
+        style={{
+          width: size,
+          height: size,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <UiGlyph
+          name={name === 'micOff' ? 'mic' : 'video'}
+          color={color}
+          size={size}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            width: size + 4,
+            height: 2.2,
+            borderRadius: 2,
+            backgroundColor: color,
+            transform: [{ rotate: '-45deg' }],
+          }}
+        />
+      </View>
+    );
+  }
+  if (name === 'switchCamera') {
+    const ring = Math.max(16, size - 2);
+    return (
+      <View
+        style={{
+          width: size,
+          height: size,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <View
+          style={{
+            width: ring,
+            height: ring,
+            borderRadius: ring / 2,
+            borderWidth: 2,
+            borderColor: color,
+            borderTopColor: 'transparent',
+            borderBottomColor: 'transparent',
+            transform: [{ rotate: '35deg' }],
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            top: 2,
+            right: 2,
+            width: 0,
+            height: 0,
+            borderLeftWidth: 4,
+            borderRightWidth: 4,
+            borderBottomWidth: 5,
+            borderLeftColor: 'transparent',
+            borderRightColor: 'transparent',
+            borderBottomColor: color,
+            transform: [{ rotate: '125deg' }],
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            bottom: 2,
+            left: 2,
+            width: 0,
+            height: 0,
+            borderLeftWidth: 4,
+            borderRightWidth: 4,
+            borderBottomWidth: 5,
+            borderLeftColor: 'transparent',
+            borderRightColor: 'transparent',
+            borderBottomColor: color,
+            transform: [{ rotate: '-55deg' }],
+          }}
+        />
+      </View>
+    );
+  }
+  if (name === 'fit') {
+    const box = Math.max(14, size - 4);
+    return (
+      <View
+        style={{
+          width: box,
+          height: box,
+          borderWidth: 1.8,
+          borderColor: color,
+          borderRadius: 4,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <View
+          style={{
+            width: box - 7,
+            height: box - 7,
+            borderRadius: 1.5,
+            backgroundColor: color,
+            opacity: 0.75,
+          }}
+        />
+      </View>
+    );
+  }
+  // speaker / speakerOff
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 2,
+      }}
+    >
+      <View
+        style={{
+          width: 4,
+          height: 8,
+          borderRadius: 1.5,
+          backgroundColor: color,
+        }}
+      />
+      <View
+        style={{
+          width: 0,
+          height: 0,
+          marginLeft: -2,
+          borderTopWidth: 7,
+          borderBottomWidth: 7,
+          borderRightWidth: 7,
+          borderTopColor: 'transparent',
+          borderBottomColor: 'transparent',
+          borderRightColor: color,
+        }}
+      />
+      {name === 'speaker' ? (
+        <>
+          <View
+            style={{
+              width: 4,
+              height: 10,
+              borderTopRightRadius: 6,
+              borderBottomRightRadius: 6,
+              borderWidth: 1.8,
+              borderLeftWidth: 0,
+              borderColor: color,
+            }}
+          />
+          <View
+            style={{
+              width: 4,
+              height: 15,
+              marginLeft: -1,
+              borderTopRightRadius: 8,
+              borderBottomRightRadius: 8,
+              borderWidth: 1.8,
+              borderLeftWidth: 0,
+              borderColor: color,
+            }}
+          />
+        </>
+      ) : (
+        <View
+          style={{
+            width: 3,
+            height: 8,
+            borderTopRightRadius: 4,
+            borderBottomRightRadius: 4,
+            borderWidth: 1.8,
+            borderLeftWidth: 0,
+            borderColor: color,
+            opacity: 0.7,
+          }}
+        />
+      )}
+    </View>
+  );
+}
+
 function DockButton({
   icon,
   label,
@@ -104,7 +333,7 @@ function DockButton({
   layout,
   constrainWidth,
 }: {
-  icon: string;
+  icon: CallIconName;
   label: string;
   onPress: () => void;
   disabled?: boolean;
@@ -114,6 +343,7 @@ function DockButton({
   layout: DockLayout;
   constrainWidth?: boolean;
 }) {
+  const iconColor = selected && !danger && !accept ? '#111827' : '#ffffff';
   return (
     <Pressable
       accessibilityLabel={label}
@@ -143,15 +373,7 @@ function DockButton({
           danger && s.circleBtnDanger,
         ]}
       >
-        <Text
-          style={[
-            s.circleBtnIcon,
-            { fontSize: layout.iconFontSize },
-            selected && !danger && !accept && s.circleBtnIconSelected,
-          ]}
-        >
-          {icon}
-        </Text>
+        <CallIcon name={icon} color={iconColor} size={layout.iconFontSize} />
       </View>
       <Text
         adjustsFontSizeToFit
@@ -206,7 +428,7 @@ function MediaControls({
   return (
     <>
       <DockButton
-        icon={mic ? '🎙' : '🔇'}
+        icon={mic ? 'mic' : 'micOff'}
         label={mic ? 'Tắt mic' : 'Bật mic'}
         selected={!mic}
         disabled={working}
@@ -221,7 +443,7 @@ function MediaControls({
       />
       {video && (
         <DockButton
-          icon={camera ? '📹' : '🚫'}
+          icon={camera ? 'video' : 'videoOff'}
           label={camera ? 'Tắt cam' : 'Bật cam'}
           selected={!camera}
           disabled={working}
@@ -237,7 +459,7 @@ function MediaControls({
       )}
       {video && camera && (
         <DockButton
-          icon="🔄"
+          icon="switchCamera"
           label="Đổi cam"
           disabled={working}
           layout={layout}
@@ -250,7 +472,7 @@ function MediaControls({
         />
       )}
       <DockButton
-        icon={speaker ? '🔊' : '🔈'}
+        icon={speaker ? 'speaker' : 'speakerOff'}
         label={speaker ? 'Loa ngoài' : 'Loa trong'}
         selected={speaker}
         disabled={working}
@@ -267,12 +489,18 @@ function MediaControls({
   );
 }
 
-function RemoteVideo({ peer }: { peer: RemotePeerView }) {
+function RemoteVideo({
+  peer,
+  objectFit = 'cover',
+}: {
+  peer: RemotePeerView;
+  objectFit?: 'cover' | 'contain';
+}) {
   return (
     <RTCView
       key={peer.videoTrackId ?? peer.streamUrl}
       mirror={false}
-      objectFit="contain"
+      objectFit={objectFit}
       streamURL={peer.streamUrl}
       zOrder={0}
       style={s.remoteFullVideo}
@@ -285,11 +513,15 @@ function VideoStage({
   title,
   topOffset,
   bottomOffset,
+  videoFit,
+  onToggleChrome,
 }: {
   room: WebRtcRoom;
   title: string;
   topOffset: number;
   bottomOffset: number;
+  videoFit: 'cover' | 'contain';
+  onToggleChrome: () => void;
 }) {
   const [, setVersion] = useState(0);
   useEffect(() => room.subscribe(() => setVersion(v => v + 1)), [room]);
@@ -311,7 +543,7 @@ function VideoStage({
   };
 
   return (
-    <View style={s.stage}>
+    <Pressable style={s.stage} onPress={onToggleChrome}>
       {remotePeers.length === 0 ? (
         <View style={s.waitingStage}>
           <View style={s.avatarLarge}>
@@ -322,7 +554,11 @@ function VideoStage({
           <Text style={s.waitingHint}>Đang chờ hình ảnh từ đối phương…</Text>
         </View>
       ) : remotePeers.length === 1 ? (
-        <RemoteVideo key={remotePeers[0].userId} peer={remotePeers[0]} />
+        <RemoteVideo
+          key={remotePeers[0].userId}
+          peer={remotePeers[0]}
+          objectFit={videoFit}
+        />
       ) : (
         <View
           style={[
@@ -332,7 +568,7 @@ function VideoStage({
         >
           {remotePeers.map(peer => (
             <View key={peer.userId} style={s.groupTile}>
-              <RemoteVideo peer={peer} />
+              <RemoteVideo peer={peer} objectFit="cover" />
               <View style={s.tileBadge}>
                 <Text numberOfLines={1} style={s.tileBadgeText}>
                   {peer.displayName || 'Thành viên'}
@@ -366,11 +602,11 @@ function VideoStage({
             />
           )}
           <View style={s.pipBadge}>
-            <Text style={s.pipBadgeText}>Bạn · Đổi góc</Text>
+            <Text style={s.pipBadgeText}>Bạn</Text>
           </View>
         </Pressable>
       )}
-    </View>
+    </Pressable>
   );
 }
 
@@ -406,10 +642,14 @@ export function CallScreen({
   const dockLayout = getDockLayout(windowWidth);
   const [now, setNow] = useState(Date.now());
   const [deviceError, setDeviceError] = useState('');
+  const [videoFit, setVideoFit] = useState<'cover' | 'contain'>('cover');
+  const [chromeHidden, setChromeHidden] = useState(false);
   const visible = !!call || !!error || busy;
 
   useEffect(() => {
     setDeviceError('');
+    setChromeHidden(false);
+    setVideoFit('cover');
   }, [call?.id, visible]);
 
   useEffect(() => {
@@ -478,8 +718,10 @@ export function CallScreen({
                 key={call.id}
                 room={room}
                 title={title}
-                topOffset={insets.top + 82}
-                bottomOffset={Math.max(insets.bottom + 128, 136)}
+                topOffset={insets.top + 74}
+                bottomOffset={Math.max(insets.bottom + 124, 132)}
+                videoFit={videoFit}
+                onToggleChrome={() => setChromeHidden(prev => !prev)}
               />
             ) : (
               <View style={s.audioStage}>
@@ -499,15 +741,35 @@ export function CallScreen({
               </View>
             )}
 
-            <View style={[s.topBar, { top: insets.top + 12 }]}>
-              <View style={s.topPill}>
-                <View style={s.liveDot} />
-                <Text numberOfLines={1} style={s.topTitle}>
-                  {title}
-                </Text>
-                <Text style={s.topStatus}>· {status}</Text>
+            {(!isVideo || !chromeHidden) && (
+              <View style={[s.topBar, { top: insets.top + 12 }]}>
+                <View style={s.topPill}>
+                  <View style={s.liveDot} />
+                  <Text numberOfLines={1} style={s.topTitle}>
+                    {title}
+                  </Text>
+                  <Text style={s.topStatus}>· {status}</Text>
+                </View>
+                {isVideo && (
+                  <Pressable
+                    accessibilityLabel={
+                      videoFit === 'cover'
+                        ? 'Thu vừa khung hình'
+                        : 'Phóng tràn màn hình'
+                    }
+                    accessibilityRole="button"
+                    onPress={() =>
+                      setVideoFit(prev =>
+                        prev === 'cover' ? 'contain' : 'cover',
+                      )
+                    }
+                    style={s.topActionBtn}
+                  >
+                    <CallIcon name="fit" color="#ffffff" size={18} />
+                  </Pressable>
+                )}
               </View>
-            </View>
+            )}
 
             {!!combinedError && (
               <View
@@ -522,34 +784,36 @@ export function CallScreen({
               </View>
             )}
 
-            <View
-              style={[
-                s.bottomDockWrap,
-                { paddingBottom: Math.max(insets.bottom + 14, 22) },
-              ]}
-            >
-              <View style={dockStyle}>
-                <MediaControls
-                  room={room}
-                  video={isVideo}
-                  onError={setDeviceError}
-                  layout={dockLayout}
-                />
-                <DockButton
-                  icon="✕"
-                  label={
-                    call?.status === 'active' && call.participants.length > 2
-                      ? 'Rời cuộc gọi'
-                      : 'Kết thúc'
-                  }
-                  danger
-                  disabled={hangupDisabled}
-                  layout={dockLayout}
-                  constrainWidth={isVideo}
-                  onPress={onHangup}
-                />
+            {(!isVideo || !chromeHidden) && (
+              <View
+                style={[
+                  s.bottomDockWrap,
+                  { paddingBottom: Math.max(insets.bottom + 14, 22) },
+                ]}
+              >
+                <View style={dockStyle}>
+                  <MediaControls
+                    room={room}
+                    video={isVideo}
+                    onError={setDeviceError}
+                    layout={dockLayout}
+                  />
+                  <DockButton
+                    icon="phoneOff"
+                    label={
+                      call?.status === 'active' && call.participants.length > 2
+                        ? 'Rời cuộc gọi'
+                        : 'Kết thúc'
+                    }
+                    danger
+                    disabled={hangupDisabled}
+                    layout={dockLayout}
+                    constrainWidth={isVideo}
+                    onPress={onHangup}
+                  />
+                </View>
               </View>
-            </View>
+            )}
           </>
         ) : (
           <View
@@ -563,8 +827,13 @@ export function CallScreen({
           >
             <View style={s.preCallTop}>
               <View style={s.callTypeBadge}>
+                <CallIcon
+                  name={isVideo ? 'video' : 'phone'}
+                  color="#f3d2b8"
+                  size={13}
+                />
                 <Text style={s.callTypeBadgeText}>
-                  {isVideo ? '📹 CUỘC GỌI VIDEO' : '📞 CUỘC GỌI THOẠI'}
+                  {isVideo ? 'CUỘC GỌI VIDEO' : 'CUỘC GỌI THOẠI'}
                 </Text>
               </View>
               <View style={s.avatarPulseRing}>
@@ -600,7 +869,7 @@ export function CallScreen({
               {open ? (
                 <>
                   <DockButton
-                    icon="📞"
+                    icon={isVideo ? 'video' : 'phone'}
                     label={incoming ? 'Trả lời' : 'Kết nối'}
                     accept
                     disabled={busy}
@@ -608,7 +877,7 @@ export function CallScreen({
                     onPress={onJoin}
                   />
                   <DockButton
-                    icon="✕"
+                    icon="phoneOff"
                     label={
                       incoming
                         ? 'Từ chối'
@@ -624,7 +893,7 @@ export function CallScreen({
                   />
                   {!!error && !busy && (
                     <DockButton
-                      icon="←"
+                      icon="back"
                       label="Đóng"
                       layout={dockLayout}
                       onPress={onDismiss}
@@ -633,7 +902,7 @@ export function CallScreen({
                 </>
               ) : (
                 <DockButton
-                  icon="✕"
+                  icon="close"
                   label="Đóng"
                   layout={dockLayout}
                   onPress={onDismiss}
@@ -740,7 +1009,20 @@ const s = StyleSheet.create({
     position: 'absolute',
     left: 16,
     right: 16,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  topActionBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(18, 20, 28, 0.76)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   topPill: {
     maxWidth: '92%',
@@ -793,6 +1075,9 @@ const s = StyleSheet.create({
     width: '100%',
   },
   callTypeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 14,
