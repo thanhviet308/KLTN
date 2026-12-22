@@ -1,87 +1,103 @@
 {
-  "best_model": "Linear SVM",
-  "source_rows": 2629,
-  "selection_metric": "F1 Validation",
-  "splits": [
-    {
-      "name": "train",
-      "total": 1840,
-      "normal": 1342,
-      "spam": 498,
-      "spam_rate": 0.27065217391304347
-    },
-    {
-      "name": "validation",
-      "total": 394,
-      "normal": 288,
-      "spam": 106,
-      "spam_rate": 0.26903553299492383
-    },
-    {
-      "name": "test",
-      "total": 395,
-      "normal": 288,
-      "spam": 107,
-      "spam_rate": 0.2708860759493671
-    }
-  ],
+  "best_model": "Character N-gram SVM",
+  "source_rows": 2072,
   "models": [
     {
+      "key": "char",
+      "model": "Character N-gram SVM",
+      "misses": 38,
+      "false_alarms": 37,
+      "accuracy": 0.9638030382399162,
+      "precision": 0.9357124804523986,
+      "recall": 0.9342128935532233,
+      "f1": 0.9348886847055904
+    },
+    {
+      "key": "phobert",
+      "model": "PhoBERT-base",
+      "misses": 46,
+      "false_alarms": 32,
+      "accuracy": 0.962361911413771,
+      "precision": 0.9432461360443012,
+      "recall": 0.9203898050974513,
+      "f1": 0.9314359004980426
+    },
+    {
+      "key": "linear",
       "model": "Linear SVM",
-      "accuracy": 0.9593908629441624,
-      "precision": 0.8947368421052632,
-      "recall": 0.9622641509433962,
-      "f1": 0.9272727272727272,
-      "roc_auc": 0.9944313417190775
+      "misses": 44,
+      "false_alarms": 44,
+      "accuracy": 0.9575298294627786,
+      "precision": 0.9241149378854298,
+      "recall": 0.9237931034482759,
+      "f1": 0.9237050295693833
     },
     {
-      "model": "Random Forest",
-      "accuracy": 0.9593908629441624,
-      "precision": 0.9166666666666666,
-      "recall": 0.9339622641509434,
-      "f1": 0.9252336448598131,
-      "roc_auc": 0.9934322589098532
+      "key": "rbf",
+      "model": "RBF SVM",
+      "misses": 51,
+      "false_alarms": 49,
+      "accuracy": 0.9517397124730808,
+      "precision": 0.9149060636176441,
+      "recall": 0.9116791604197901,
+      "f1": 0.9130936720174648
     },
     {
-      "model": "SGD Classifier",
-      "accuracy": 0.9568527918781726,
-      "precision": 0.8938053097345132,
-      "recall": 0.9528301886792453,
-      "f1": 0.9223744292237442,
-      "roc_auc": 0.9851284067085953
-    },
-    {
-      "model": "Logistic Regression",
-      "accuracy": 0.9390862944162437,
-      "precision": 0.8203125,
-      "recall": 0.9905660377358491,
-      "f1": 0.8974358974358975,
-      "roc_auc": 0.9926297169811321
-    },
-    {
-      "model": "Complement Naive Bayes",
-      "accuracy": 0.916243654822335,
-      "precision": 0.8924731182795699,
-      "recall": 0.7830188679245284,
-      "f1": 0.8341708542713567,
-      "roc_auc": 0.9836543501048218
+      "key": "mlp",
+      "model": "MLP",
+      "misses": 68,
+      "false_alarms": 43,
+      "accuracy": 0.9464315231942262,
+      "precision": 0.9222728755707993,
+      "recall": 0.8823388305847076,
+      "f1": 0.9018197261327455
     }
   ],
-  "test_metrics": {
-    "accuracy": 0.9822784810126582,
-    "precision": 0.9629629629629629,
-    "recall": 0.9719626168224299,
-    "f1": 0.9674418604651163,
-    "roc_auc": 0.9963979750778816
-  },
+  "splits": [
+    {
+      "name": "Fold 1",
+      "total": 415,
+      "normal": 299,
+      "spam": 116,
+      "spam_rate": 0.27951807228915665
+    },
+    {
+      "name": "Fold 2",
+      "total": 415,
+      "normal": 299,
+      "spam": 116,
+      "spam_rate": 0.27951807228915665
+    },
+    {
+      "name": "Fold 3",
+      "total": 414,
+      "normal": 299,
+      "spam": 115,
+      "spam_rate": 0.2777777777777778
+    },
+    {
+      "name": "Fold 4",
+      "total": 414,
+      "normal": 299,
+      "spam": 115,
+      "spam_rate": 0.2777777777777778
+    },
+    {
+      "name": "Fold 5",
+      "total": 414,
+      "normal": 298,
+      "spam": 116,
+      "spam_rate": 0.28019323671497587
+    }
+  ],
   "confusion_matrix": [
     [
-      284,
-      4
+      1457,
+      37
     ],
     [
-      3,
-      104
+      38,
+      540
     ]
   ]
 }

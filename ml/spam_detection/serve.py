@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import threading
 import webbrowser
@@ -19,6 +20,7 @@ METADATA_PATH = ROOT / "artifacts" / "model_metadata.json"
 class DashboardHandler(SimpleHTTPRequestHandler):
     model = None
     model_name = "unknown"
+    weights_sha256 = ""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEB_DIR), **kwargs)
@@ -57,7 +59,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 score = float(1.0 / (1.0 + np.exp(-np.clip(decision, -30, 30))))
             self.send_json(
                 200,
-                {"label": label, "risk_score": round(score, 6), "model": self.model_name},
+                {"label": label, "risk_score": round(score, 6), "model": self.model_name,
+                 "weights_sha256": self.weights_sha256},
             )
         except (ValueError, json.JSONDecodeError, UnicodeDecodeError):
             self.send_json(400, {"error": "INVALID_REQUEST"})
@@ -73,10 +76,12 @@ def main() -> None:
 
     if not MODEL_PATH.exists() or not METADATA_PATH.exists():
         raise FileNotFoundError("Model not found. Run src/train.py first.")
+    metadata = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
+    if hashlib.sha256(MODEL_PATH.read_bytes()).hexdigest() != metadata["joblib_sha256"]:
+        raise ValueError("Inconsistent spam model and metadata")
     DashboardHandler.model = joblib.load(MODEL_PATH)
-    DashboardHandler.model_name = json.loads(
-        METADATA_PATH.read_text(encoding="utf-8")
-    )["best_model"]
+    DashboardHandler.model_name = metadata["best_model"]
+    DashboardHandler.weights_sha256 = metadata["weights_sha256"]
     server = ThreadingHTTPServer(("127.0.0.1", args.port), DashboardHandler)
     url = f"http://127.0.0.1:{args.port}"
     print(f"ML dashboard: {url}")

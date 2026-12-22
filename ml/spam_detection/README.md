@@ -1,68 +1,45 @@
-# Phát hiện tin nhắn spam/lừa đảo
+# Phát hiện tin nhắn spam và lừa đảo
 
-Module này huấn luyện và so sánh 5 mô hình phân loại văn bản trên dữ liệu CSV:
+Quy trình phát hành so sánh PhoBERT-base, Character N-gram SVM, RBF SVM, Linear SVM và MLP bằng kiểm định chéo 5 phần có phân tầng. Mỗi lần đánh giá chỉ học đặc trưng từ phần huấn luyện. [Báo cáo thực nghiệm](reports/benchmark_sms/README.md) mô tả nguồn dữ liệu, cách lọc gần trùng, cấu hình và khác biệt với kết quả công bố.
 
-1. Complement Naive Bayes
-2. Logistic Regression
-3. Linear SVM
-4. SGD Classifier
-5. Random Forest
+## Huấn luyện trên máy cá nhân
 
-## Cấu trúc
-
-- `data/full_dataset.csv`: dữ liệu đầu vào (`message`, `label`)
-- `src/train.py`: chia Train/Validation/Test, huấn luyện và đánh giá
-- `src/predict.py`: dự đoán tin nhắn mới bằng mô hình tốt nhất
-- `artifacts/`: mô hình và metadata sau huấn luyện
-- `reports/`: bảng kết quả và biểu đồ
-
-## Huấn luyện
+Chạy các lệnh từ thư mục gốc của kho mã. Môi trường Python chính dùng scikit-learn 1.9.1 để huấn luyện và đọc tệp Joblib của lần phát hành này.
 
 ```powershell
-py -3.14 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe src\train.py
+python -m venv ml/spam_detection/.venv
+ml/spam_detection/.venv/Scripts/python.exe -m pip install -r ml/spam_detection/requirements.txt scikit-learn==1.9.1
 ```
 
-Dữ liệu được chia có phân tầng theo nhãn với tỷ lệ 70% Train, 15% Validation và 15% Test. Mô hình được chọn theo F1-score trên Validation, sau đó huấn luyện lại bằng Train + Validation và đánh giá đúng một lần trên Test.
-
-## Dự đoán
+Khi đã có đủ 25 kết quả trong `reports/benchmark_sms` cho phiên bản CSV hiện tại, dùng lệnh sau để kiểm tra từng phần, chọn mô hình và huấn luyện lại trên toàn bộ tin đã lọc.
 
 ```powershell
-.\.venv\Scripts\python.exe src\predict.py "Chúc mừng bạn nhận thưởng, bấm link để xác nhận"
+ml/spam_detection/.venv/Scripts/python.exe ml/spam_detection/src/train.py --reuse-folds
 ```
 
-Kết quả trả về JSON gồm nhãn dự đoán, tên nhãn, điểm rủi ro và tên mô hình.
-
-## Dashboard web độc lập
-
-Dashboard chạy riêng tại cổng `8501`, không nằm trong ứng dụng PingPong:
+Khi thay đổi cấu hình mô hình hoặc cách chia dữ liệu, chạy lại toàn bộ 5 mô hình. Cần thêm môi trường CUDA và trọng số PhoBERT-base như [hướng dẫn thực nghiệm](reports/benchmark_sms/README.md#chạy-lại). Hai tham số đường dẫn dưới đây cũng là giá trị mặc định trên máy Windows đã chạy.
 
 ```powershell
-.\.venv\Scripts\python.exe serve.py
+ml/spam_detection/.venv/Scripts/python.exe ml/spam_detection/src/train.py --phobert-python .tmp/sms-env/Scripts/python.exe --phobert .tmp/sms-phobert
 ```
 
-Trình duyệt sẽ tự mở `http://127.0.0.1:8501`. Sau mỗi lần huấn luyện lại bằng `src/train.py`, dữ liệu của dashboard cũng được cập nhật.
+Mô hình có F1 trung bình cao nhất cho nhãn 1 được chọn bằng số liệu chưa làm tròn. Nếu bằng điểm, ưu tiên Recall rồi Accuracy. Mã kiểm tra phiên bản dữ liệu trong `benchmark_sms.py` giúp tránh sử dụng nhầm báo cáo cho CSV khác.
 
-## Chạy tích hợp với PingPong
+## Phát hành
 
-Giữ dịch vụ ML chạy ở terminal riêng:
+- `src/train.py` ghi mô hình Python và thông tin phiên bản vào `artifacts/`, cập nhật dashboard và xuất trọng số cho API vào `apps/api/src/modules/messages/linear-svm-weights.json`. Tên tệp này được giữ để tương thích với cấu hình của kho mã.
+- NestJS chạy trực tiếp bốn loại mô hình TF-IDF. Nếu PhoBERT đứng đầu, quy trình dừng trước khi thay trọng số. Cần môi trường suy luận Transformer riêng để triển khai PhoBERT.
+- Chạy `npm run test:api` để đối chiếu kết quả 25 phần, phiên bản mô hình, điểm dự đoán mẫu và các quy tắc cảnh báo. Đưa báo cáo, mô hình, metadata, dữ liệu dashboard và trọng số API vào cùng commit.
+- Khi đẩy thay đổi trọng số trong `apps/api/` lên `main`, GitHub Actions kiểm thử, đóng gói và triển khai API lên VPS. Máy chủ chỉ chạy dự đoán. Đẩy riêng các tệp trong `ml/` không kích hoạt triển khai backend trong quy trình thông thường.
+- `src/train_holdout.py` giữ lại thí nghiệm 70/15/15 trước đây, ghi mô hình riêng vào `artifacts/holdout/`. Các biểu đồ và báo cáo cũ ở thư mục gốc `reports/` thuộc thí nghiệm đó.
+
+## Dự đoán và dashboard
 
 ```powershell
-cd D:\KLTN\src\ml\spam_detection
-.\.venv\Scripts\python.exe serve.py --no-browser
+ml/spam_detection/.venv/Scripts/python.exe ml/spam_detection/src/predict.py "Chúc mừng bạn nhận thưởng, bấm link để xác nhận"
+ml/spam_detection/.venv/Scripts/python.exe ml/spam_detection/serve.py --no-browser
 ```
 
-Sau đó chạy API và web như bình thường ở hai terminal khác:
+Dashboard tại http://127.0.0.1:8501 hiển thị kết quả kiểm định chéo. Khi chạy dịch vụ Python, khởi động lại sau mỗi lần thay trọng số. API chỉ dùng điểm từ `SPAM_DETECTION_URL` khi tên và mã SHA-256 của phiên bản khớp với mô hình nhúng. Nếu không khớp hoặc dịch vụ ngừng phản hồi, API tự dùng trọng số nhúng.
 
-```powershell
-cd D:\KLTN\src
-npm run dev:api
-```
-
-```powershell
-cd D:\KLTN\src
-npm run dev:web
-```
-
-Trong môi trường development, API mặc định gọi `http://127.0.0.1:8501/api/predict`. Có thể đổi địa chỉ bằng biến `SPAM_DETECTION_URL`. Tin nhắn văn bản đáng ngờ sẽ có cảnh báo ở phía người nhận. Nếu dịch vụ ML không khả dụng, tin nhắn vẫn được gửi nhưng không có kết quả phân loại.
+Điểm mô hình được xử lý thêm theo ngữ cảnh trò chuyện và quy tắc Scam Shield. Accuracy và F1 trong báo cáo đo khả năng phân loại SMS trước các quy tắc này.

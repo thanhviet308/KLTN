@@ -6,7 +6,7 @@ import {
   type ScamCategory,
   type ScamSeverity,
 } from './scam-shield';
-import { predictEmbeddedLinearSvm } from './linear-svm-classifier';
+import { predictChatSpam, selectedModel } from './spam-classifier';
 
 export interface SpamPrediction {
   label: boolean;
@@ -28,13 +28,9 @@ export class SpamDetectionService {
     private readonly config: ConfigService<Environment, true>,
   ) {}
 
-  private async fetchExternalMl(message: string): Promise<{
-    label: boolean;
-    score: number;
-    model: string;
-  } | null> {
+  private async fetchExternalMl(message: string): Promise<number | undefined> {
     const origin = this.config.get('SPAM_DETECTION_URL', { infer: true });
-    if (!origin) return null;
+    if (!origin) return;
     try {
       const response = await fetch(`${origin}/api/predict`, {
         method: 'POST',
@@ -52,22 +48,17 @@ export class SpamDetectionService {
         !Number.isFinite(result.risk_score) ||
         result.risk_score < 0 ||
         result.risk_score > 1 ||
-        typeof result.model !== 'string' ||
-        !result.model.trim() ||
-        result.model.length > 100
+        result.model !== selectedModel.name ||
+        result.weights_sha256 !== selectedModel.sha256
       ) {
         throw new Error('INVALID_RESULT');
       }
-      return {
-        label: result.label === 1,
-        score: result.risk_score,
-        model: result.model.trim().slice(0, 80),
-      };
+      return result.risk_score;
     } catch (error) {
       this.logger.warn(
         `Spam detection ML fallback active: ${error instanceof Error ? error.message : 'unknown error'}`,
       );
-      return null;
+      return;
     }
   }
 
@@ -77,7 +68,7 @@ export class SpamDetectionService {
   ): Promise<SpamPrediction | null> {
     if (!message.trim()) return null;
     const remoteMl = await this.fetchExternalMl(message);
-    const mlPrediction = remoteMl ?? predictEmbeddedLinearSvm(message);
+    const mlPrediction = predictChatSpam(message, remoteMl);
     const assessment = analyzeMessageScamRisk(message, mlPrediction, options);
     return {
       label: assessment.suspicious,

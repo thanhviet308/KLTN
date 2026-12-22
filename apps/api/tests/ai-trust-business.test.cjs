@@ -8,8 +8,9 @@ const {
   analyzeMessageScamRisk,
 } = require('../dist/modules/messages/scam-shield');
 const {
-  predictEmbeddedLinearSvm,
-} = require('../dist/modules/messages/linear-svm-classifier');
+  predictChatSpam,
+  selectedModel,
+} = require('../dist/modules/messages/spam-classifier');
 const {
   SpamDetectionService,
 } = require('../dist/modules/messages/spam-detection.service');
@@ -67,14 +68,14 @@ test('Hybrid Scam Shield classifies OTP phishing, CTV job scams, urgent transfer
   assert.equal(clean.suspicious, false);
   assert.equal(clean.category, 'clean');
 
-  // Embedded self-trained Linear SVM runs in-process without Python/SPAM_DETECTION_URL
-  const bankPhishSvm = predictEmbeddedLinearSvm(
+  // The selected model runs in-process without Python/SPAM_DETECTION_URL.
+  const bankPhishSvm = predictChatSpam(
     'Thông báo từ VIETINBANK: vui lòng đăng nhập vào vietinbamk.com ngay để xác thực tránh khóa tài khoản',
   );
   assert.equal(bankPhishSvm.label, true);
-  assert.equal(bankPhishSvm.model, 'Linear SVM');
+  assert.equal(bankPhishSvm.model, selectedModel.name);
 
-  const casualChatSvm = predictEmbeddedLinearSvm(
+  const casualChatSvm = predictChatSpam(
     'Alo tối nay ăn cơm chưa bạn ơi, chiều họp nhóm khóa luận nhé!',
   );
   assert.equal(casualChatSvm.label, false);
@@ -84,7 +85,7 @@ test('Hybrid Scam Shield classifies OTP phishing, CTV job scams, urgent transfer
     'Tai khoan ACB cua ban dang giao dich la, vui long dang nhap https://acb.i-pay.vip de huy giao dich',
   );
   assert.equal(livePred.label, true);
-  assert.ok(livePred.model.includes('Linear SVM'));
+  assert.ok(livePred.model.includes(selectedModel.name));
 
   const cleanPred = await detector.predict('Ok cảm ơn bạn nhiều nha!');
   assert.equal(cleanPred.label, false);
