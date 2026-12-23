@@ -130,8 +130,14 @@ lần đầu. Các bản tiếp theo dùng cùng mã ứng dụng và cùng khó
 ### Các lần phát hành sau
 
 - Thay đổi Android, hợp đồng dùng chung, lockfile hoặc workflow trên `main`
-  sẽ tạo bản cập nhật tùy chọn. Mỗi lần chạy có số phiên bản mới. Gradle tạo
+  sẽ tạo bản cập nhật tùy chọn và tăng số cuối (`1.0.10` → `1.0.11`). Gradle tạo
   APK chưa ký, sau đó GitHub Actions ký và kiểm tra trước khi đăng.
+- Khi chạy **Release PingPong Android** thủ công, chọn `version_change`.
+  Từ `1.0.10`, chọn `patch` để lên `1.0.11`, `minor` để lên `1.1.0` hoặc
+  `major` để lên `2.0.0`. Sau `2.0.0`, bản tự động kế tiếp là `2.0.1`.
+  Mã cài đặt Android (`versionCode`) vẫn tăng theo lượt chạy GitHub Actions.
+- Nhập `notes` để mô tả thay đổi. Trang tải hiển thị tóm tắt tối đa 180 ký tự
+  từ nhãn của từng APK trên GitHub. Ứng dụng nhận nội dung đầy đủ qua `android.json`.
 - Để yêu cầu mọi bản cũ cập nhật, chạy workflow thủ công, chọn
   `required_update` và nhập `notes` (tối đa 1.500 ký tự). Bản tùy chọn kế
   tiếp giữ nguyên ngưỡng bắt buộc. Không xóa tag hoặc tệp `android.json`

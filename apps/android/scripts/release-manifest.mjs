@@ -4,8 +4,13 @@ import { parseAndroidRelease } from '../../../packages/contracts/src/android-rel
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const previous = process.argv[2] ? read(process.argv[2]) : null;
-const { VERSION_CODE, CERT_SHA256, REQUIRED_UPDATE, UPDATE_NOTES } =
-  process.env;
+const {
+  VERSION_CODE,
+  VERSION_NAME,
+  CERT_SHA256,
+  REQUIRED_UPDATE,
+  UPDATE_NOTES,
+} = process.env;
 const versionCode = Number(VERSION_CODE);
 const output = read(
   'apps/android/android/app/build/outputs/apk/release/output-metadata.json',
@@ -15,6 +20,7 @@ if (
   output.applicationId !== 'com.pingpong.android' ||
   output.elements.length !== 1 ||
   apk.versionCode !== versionCode ||
+  apk.versionName !== VERSION_NAME ||
   !/^[a-f0-9]{64}$/.test(CERT_SHA256 ?? '')
 ) {
   throw new Error('Unexpected APK metadata or signer');
@@ -47,4 +53,14 @@ if (!release)
 writeFileSync(
   'android.json',
   JSON.stringify({ ...release, certificate: CERT_SHA256 }, null, 2),
+);
+// The tag is reused, so keep a short public description on each APK asset.
+const summary = Array.from(UPDATE_NOTES?.trim().replace(/\s+/g, ' ') ?? '');
+const label =
+  summary.length > 180
+    ? summary.slice(0, 179).join('') + '…'
+    : summary.join('');
+writeFileSync(
+  'apk-label.txt',
+  `v${release.versionName}${label ? ' · ' + label : ''}`,
 );

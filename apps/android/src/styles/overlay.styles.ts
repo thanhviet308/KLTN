@@ -458,9 +458,26 @@ export const overlayStyles = {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 8,
     paddingHorizontal: 6,
-    borderRadius: 12,
+  },
+  noteTrackChoice: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 8,
+  },
+  noteTrackPreview: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f9ece3',
+  },
+  noteTrackPreviewIcon: {
+    color: '#a44b35',
+    fontSize: 17,
   },
   noteTrackArt: {
     width: 44,

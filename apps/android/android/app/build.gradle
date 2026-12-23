@@ -93,7 +93,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         def buildNumber = providers.gradleProperty("pingPongVersionCode").getOrElse("1").toInteger()
         versionCode buildNumber
-        versionName "1.0.${buildNumber - 1}"
+        versionName providers.gradleProperty("pingPongVersionName").getOrElse("1.0.${buildNumber - 1}")
     }
     signingConfigs {
         debug {

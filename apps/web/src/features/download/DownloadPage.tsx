@@ -3,8 +3,10 @@ import {
   ArrowDown,
   ArrowUpRight,
   BookOpen,
+  ChevronDown,
   Download,
   History,
+  Laptop,
   QrCode,
   Share,
   Smartphone,
@@ -18,7 +20,8 @@ import {
   formatDate,
   formatSize,
   loadAndroid,
-  loadWindows,
+  loadDesktop,
+  macUrl,
   portableUrl,
   releasesPage,
   type Build,
@@ -58,13 +61,15 @@ function useRelease<T>(load: (signal: AbortSignal) => Promise<T>) {
   };
 }
 
-function PlatformIcon({ name }: { name: 'windows' | 'android' | 'ios' }) {
+function PlatformIcon({ name }: { name: keyof typeof guideLabels }) {
   return (
     <span className={`dl-os dl-${name}`} aria-hidden="true">
       {name === 'windows' ? (
         <svg viewBox="0 0 24 24" fill="currentColor">
           <path d="M1 1h10.3v10.3H1zm11.7 0H23v10.3H12.7zM1 12.7h10.3V23H1zm11.7 0H23V23H12.7z" />
         </svg>
+      ) : name === 'macos' ? (
+        <Laptop />
       ) : name === 'android' ? (
         <svg viewBox="0 0 32 32" fill="currentColor">
           <path d="M1 24a15 15 0 0 1 30 0Z" />
@@ -146,8 +151,38 @@ function AndroidSteps() {
   );
 }
 
+function MacSteps() {
+  return (
+    <>
+      <p>
+        Một bộ cài dùng được cho cả Mac dùng chip Apple Silicon và Mac Intel.
+      </p>
+      <ol>
+        <li>
+          Mở tệp <strong>PingPong-macOS.dmg</strong> trong thư mục Tải về.
+        </li>
+        <li>
+          Kéo <strong>PingPong</strong> vào thư mục{' '}
+          <strong>Applications</strong> (Ứng dụng).
+        </li>
+        <li>
+          Tháo ổ đĩa PingPong trong Finder rồi mở PingPong từ thư mục Ứng dụng.
+        </li>
+      </ol>
+      <p>
+        Bản này chưa được Apple xác minh. Nếu macOS chặn ứng dụng, bạn có thể{' '}
+        <a className="dl-link" href="/">
+          dùng bản web
+        </a>
+        .
+      </p>
+    </>
+  );
+}
+
 const guideLabels = {
   windows: 'Windows',
+  macos: 'macOS',
   android: 'Android',
   ios: 'iPhone và iPad',
 };
@@ -159,7 +194,7 @@ function InstallGuide() {
   return (
     <>
       <div className="dl-guide-options" role="group" aria-label="Chọn thiết bị">
-        {(['windows', 'android', 'ios'] as const).map((name) => (
+        {(['windows', 'macos', 'android', 'ios'] as const).map((name) => (
           <button
             key={name}
             type="button"
@@ -172,6 +207,8 @@ function InstallGuide() {
       </div>
       {selected === 'android' ? (
         <AndroidSteps />
+      ) : selected === 'macos' ? (
+        <MacSteps />
       ) : selected === 'ios' ? (
         <SafariSteps />
       ) : (
@@ -186,6 +223,7 @@ function InstallGuide() {
 }
 
 const headings = {
+  macos: 'Cài PingPong trên máy Mac',
   android: 'Cài APK trên Android',
   ios: 'Cài qua Safari',
   qr: 'Tải trên điện thoại Android',
@@ -194,28 +232,34 @@ const headings = {
 };
 type Panel = keyof typeof headings;
 const deviceGuide = mobile ? platform : 'guide';
+const historyPageSize = 5;
 
 export default function DownloadPage() {
   const android = useRelease(loadAndroid);
-  const windows = useRelease(loadWindows);
+  const desktop = useRelease(loadDesktop);
   const apk = android.data?.builds[0];
-  const setup = windows.data;
+  const setup = desktop.data === null ? null : desktop.data?.windows;
+  const mac = desktop.data?.macos;
   const dialog = useRef<HTMLDialogElement>(null);
   const [panel, setPanel] = useState<Panel>('guide');
+  const [historyLimit, setHistoryLimit] = useState(historyPageSize);
   function open(next: Panel) {
     setPanel(next);
+    setHistoryLimit(historyPageSize);
     dialog.current?.showModal();
+    dialog.current?.scrollTo(0, 0);
   }
   const history: Build[] = [
     ...(android.data?.builds ?? []),
     ...(setup ? [setup] : []),
+    ...(mac ? [mac] : []),
   ].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   useEffect(() => {
-    document.title = 'Tải PingPong cho Windows, Android, iPhone và iPad';
+    document.title = 'Tải PingPong cho Windows, macOS, Android, iPhone và iPad';
     function followPlatformLink() {
       if (location.hash === '#ios') open('ios');
-      if (location.hash === '#android')
-        document.getElementById('android')?.scrollIntoView();
+      if (location.hash === '#android' || location.hash === '#macos')
+        document.getElementById(location.hash.slice(1))?.scrollIntoView();
     }
     followPlatformLink();
     window.addEventListener('hashchange', followPlatformLink);
@@ -224,17 +268,19 @@ export default function DownloadPage() {
   const primary =
     platform === 'windows'
       ? { href: DESKTOP_DOWNLOAD_URL, label: 'Tải cho Windows', icon: Download }
-      : platform === 'android' && android.data
-        ? {
-            href: android.data.url,
-            label: 'Tải APK cho Android',
-            icon: Download,
-          }
-        : {
-            href: '#platforms',
-            label: 'Chọn bản tải xuống',
-            icon: ArrowDown,
-          };
+      : platform === 'macos' && mac
+        ? { href: macUrl, label: 'Tải cho macOS', icon: Download }
+        : platform === 'android' && android.data
+          ? {
+              href: android.data.url,
+              label: 'Tải APK cho Android',
+              icon: Download,
+            }
+          : {
+              href: '#platforms',
+              label: 'Chọn bản tải xuống',
+              icon: ArrowDown,
+            };
   const ActionIcon = primary.icon;
 
   return (
@@ -332,6 +378,44 @@ export default function DownloadPage() {
             </article>
             <article
               className="dl-card"
+              id="macos"
+              data-current={platform === 'macos'}
+            >
+              <div className="dl-card-head">
+                <PlatformIcon name="macos" />
+                <div>
+                  <h3>macOS</h3>
+                  {mac === null ? (
+                    <div className="dl-meta">Chưa có bản tải xuống</div>
+                  ) : (
+                    <Version build={desktop.data === null ? null : mac} />
+                  )}
+                </div>
+              </div>
+              {mac ? (
+                <a className="dl-file" href={macUrl}>
+                  <Download size={17} /> Tải DMG
+                  <small>{formatSize(mac.size)}</small>
+                </a>
+              ) : desktop.data === undefined ? (
+                <span className="dl-file" role="status">
+                  Đang tìm bản DMG…
+                </span>
+              ) : (
+                <a className="dl-file" href="/">
+                  Dùng bản web <ArrowUpRight size={15} />
+                </a>
+              )}
+              <button
+                className="dl-link"
+                aria-label="Hướng dẫn cài đặt trên Mac Intel và Apple Silicon"
+                onClick={() => open('macos')}
+              >
+                <BookOpen size={15} /> Mac Intel và Apple Silicon
+              </button>
+            </article>
+            <article
+              className="dl-card"
               id="android"
               data-current={platform === 'android'}
             >
@@ -382,13 +466,13 @@ export default function DownloadPage() {
               </a>
             </article>
           </div>
-          {(setup === null || android.data === null) && (
+          {(desktop.data === null || android.data === null) && (
             <div className="dl-retry" role="status">
               Không tải được một số thông tin từ GitHub.
               <button
                 className="dl-link"
                 onClick={() => {
-                  if (setup === null) windows.retry();
+                  if (desktop.data === null) desktop.retry();
                   if (android.data === null) android.retry();
                 }}
               >
@@ -419,6 +503,8 @@ export default function DownloadPage() {
         </div>
         {panel === 'guide' ? (
           <InstallGuide />
+        ) : panel === 'macos' ? (
+          <MacSteps />
         ) : panel === 'android' ? (
           <AndroidSteps />
         ) : panel === 'ios' ? (
@@ -459,21 +545,41 @@ export default function DownloadPage() {
         ) : (
           <>
             {history.length > 0 && (
-              <ul className="dl-history">
-                {history.map((build) => (
+              <ul className="dl-history" id="dl-history">
+                {history.slice(0, historyLimit).map((build) => (
                   <li key={build.platform + build.date + build.version}>
-                    <strong>
-                      {build.platform} {build.version}
-                    </strong>
+                    <div className="dl-history-title">
+                      <strong>
+                        {build.platform} {build.version && `v${build.version}`}
+                      </strong>
+                      {(build === apk || build === setup || build === mac) && (
+                        <span className="dl-latest">Mới nhất</span>
+                      )}
+                    </div>
                     <span>
                       {formatDate(build.date)} · {formatSize(build.size)}
                     </span>
+                    {build.notes && <p>{build.notes}</p>}
                   </li>
                 ))}
               </ul>
             )}
-            {(setup === undefined || android.data === undefined) && (
+            {historyLimit < history.length && (
+              <button
+                className="dl-history-more"
+                aria-controls="dl-history"
+                onClick={() =>
+                  setHistoryLimit((limit) => limit + historyPageSize)
+                }
+              >
+                Xem thêm <ChevronDown size={16} aria-hidden="true" />
+              </button>
+            )}
+            {(desktop.data === undefined || android.data === undefined) && (
               <p>Đang tải lịch sử…</p>
+            )}
+            {desktop.data === null && android.data === null && (
+              <p>Chưa tải được lịch sử cập nhật. Vui lòng thử lại sau.</p>
             )}
           </>
         )}

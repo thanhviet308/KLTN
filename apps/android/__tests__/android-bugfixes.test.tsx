@@ -17,6 +17,7 @@ import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import Geolocation from '@react-native-community/geolocation';
 import * as Keychain from 'react-native-keychain';
 import ReactNativeBlobUtil from 'react-native-blob-util';
+import Sound from 'react-native-nitro-sound';
 import { launchImageLibrary } from 'react-native-image-picker';
 import App from '../App';
 import * as api from '../src/api';
@@ -2016,6 +2017,88 @@ describe('Android Medium/Low bugfixes (Batch 2: A-M1, A-M6, A-M11, A-L1..A-L3)',
     }
   });
 
+  test('Note music shows covers and previews tracks independently of selection', async () => {
+    jest.useFakeTimers();
+    const track = {
+      id: '1',
+      title: 'Waiting For You',
+      artist: 'MONO, Onionn',
+      artworkUrl: 'https://example.test/cover.jpg',
+      previewUrl: 'https://example.test/preview.m4a',
+      trackUrl: 'https://example.test/song',
+    };
+    const other = {
+      ...track,
+      id: '2',
+      title: 'Từng Quen',
+      artist: 'Wren Evans, itsnk',
+      previewUrl: 'https://example.test/other.m4a',
+    };
+    jest.spyOn(api, 'accessToken').mockResolvedValue('tok');
+    jest.spyOn(api, 'authenticated').mockImplementation(async path => {
+      if (path === '/notes/music/search') return { items: [track, other] };
+      if (path === '/notes/music/search?q=MONO') return { items: [track] };
+      return { items: [], nextCursor: null };
+    });
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    const button = (label: string) =>
+      findPressables(tree).find(n => n.props.accessibilityLabel === label);
+    const press = async (label: string) => {
+      await act(async () => button(label)!.props.onPress());
+    };
+    const cover = () =>
+      tree.root
+        .findAllByType(Image)
+        .find(n => n.props.source.uri === track.artworkUrl);
+    try {
+      await act(async () => {
+        tree = ReactTestRenderer.create(
+          <ConversationList
+            active
+            presence={{}}
+            user={sampleUser}
+            onExpired={jest.fn()}
+            onOpen={jest.fn()}
+            onPreload={jest.fn()}
+          />,
+        );
+      });
+      await press('Tạo ghi chú mới');
+      await act(async () =>
+        findButtonByText(tree, 'Thêm bài hát')!.props.onPress(),
+      );
+      expect(cover()).toBeDefined();
+      await press('Nghe thử Waiting For You');
+      expect(Sound.startPlayer).toHaveBeenLastCalledWith(track.previewUrl);
+      expect(button('Dừng nghe thử Waiting For You')).toBeDefined();
+      await press('Nghe thử Từng Quen');
+      expect(Sound.startPlayer).toHaveBeenLastCalledWith(other.previewUrl);
+      expect(button('Nghe thử Waiting For You')).toBeDefined();
+      jest.mocked(Sound.stopPlayer).mockClear();
+      await press('Dừng nghe thử Từng Quen');
+      expect(Sound.stopPlayer).toHaveBeenCalledTimes(1);
+
+      const input = tree.root.findByProps({
+        accessibilityLabel: 'Tìm kiếm nhạc',
+      });
+      await act(async () => input.props.onChangeText('MONO'));
+      await act(async () => {
+        jest.advanceTimersByTime(300);
+      });
+      expect(button('Nghe thử Từng Quen')).toBeUndefined();
+      await act(async () => cover()!.props.onError());
+      expect(cover()).toBeUndefined();
+      await press('Nghe thử Waiting For You');
+      jest.mocked(Sound.stopPlayer).mockClear();
+      await press('Chọn Waiting For You, MONO, Onionn');
+      expect(Sound.stopPlayer).toHaveBeenCalledTimes(1);
+      expect(cover()).toBeDefined();
+      expect(findButtonByText(tree, 'Đổi bài')).toBeDefined();
+    } finally {
+      await act(async () => tree?.unmount());
+    }
+  });
+
   test('A-L3: ConversationList clears stale searchedUsers and note music tracks on query clear/close', async () => {
     jest.useFakeTimers();
     jest.spyOn(api, 'accessToken').mockResolvedValue('tok');
@@ -2121,6 +2204,11 @@ describe('Android Medium/Low bugfixes (Batch 2: A-M1, A-M6, A-M11, A-L1..A-L3)',
       expect(
         tree.root.findAllByType(Text).some(n => textOf(n).includes('Lạc Trôi')),
       ).toBe(true);
+      expect(
+        findPressables(tree).some(
+          n => n.props.accessibilityLabel === 'Nghe thử Lạc Trôi',
+        ),
+      ).toBe(false);
 
       // Search with empty API result -> stale 'Lạc Trôi' MUST disappear
       await act(async () => {

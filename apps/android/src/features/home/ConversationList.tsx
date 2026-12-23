@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   BackHandler,
   FlatList,
+  Image,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -78,7 +79,7 @@ interface MusicCatalogTrack {
   trackUrl: string | null;
 }
 
-const DEFAULT_TRENDING_TRACKS: MusicCatalogTrack[] = [
+const FALLBACK_TRACKS: MusicCatalogTrack[] = [
   {
     id: '1723659102',
     title: 'Ahhhhhh',
@@ -146,6 +147,70 @@ const DEFAULT_TRENDING_TRACKS: MusicCatalogTrack[] = [
 ];
 
 const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+
+function TrackArtwork({ uri }: { uri: string | null }) {
+  const [failedUri, setFailedUri] = useState<string>();
+  return uri && uri !== failedUri ? (
+    <Image
+      source={{ uri }}
+      style={styles.noteTrackArt}
+      onError={() => setFailedUri(uri)}
+    />
+  ) : (
+    <View style={styles.noteTrackArt}>
+      <UiGlyph name="music" color="#a44b35" size={18} />
+    </View>
+  );
+}
+
+function NoteTrackRow({
+  track,
+  preview,
+  onSelect,
+  onPreview,
+}: {
+  track: MusicCatalogTrack;
+  preview?: 'loading' | 'playing';
+  onSelect: () => void;
+  onPreview: () => void;
+}) {
+  return (
+    <View style={styles.noteTrackRow}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Chọn ${track.title}, ${track.artist}`}
+        onPress={onSelect}
+        style={styles.noteTrackChoice}
+      >
+        <TrackArtwork uri={track.artworkUrl} />
+        <View style={{ flex: 1 }}>
+          <Text numberOfLines={1} style={styles.conversationName}>
+            {track.title}
+          </Text>
+          <Text numberOfLines={1} style={styles.personPresence}>
+            {track.artist}
+          </Text>
+        </View>
+      </Pressable>
+      {!!track.previewUrl?.trim() && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${preview ? 'Dừng nghe thử' : 'Nghe thử'} ${track.title}`}
+          onPress={onPreview}
+          style={styles.noteTrackPreview}
+        >
+          {preview === 'loading' ? (
+            <ActivityIndicator color="#a44b35" size="small" />
+          ) : (
+            <Text style={styles.noteTrackPreviewIcon}>
+              {preview ? '■' : '▶'}
+            </Text>
+          )}
+        </Pressable>
+      )}
+    </View>
+  );
+}
 
 function sameId(a?: string | null, b?: string | null): boolean {
   return Boolean(a && b && a.toLowerCase() === b.toLowerCase());
@@ -409,85 +474,91 @@ export function ConversationList({
   const [noteMusicArtist, setNoteMusicArtist] = useState('');
   const [noteMusicUrl, setNoteMusicUrl] = useState('');
   const [noteMusicPreviewUrl, setNoteMusicPreviewUrl] = useState('');
+  const [noteArtwork, setNoteArtwork] = useState<string | null>(null);
   const [notePickingMusic, setNotePickingMusic] = useState(false);
   const [noteMusicQuery, setNoteMusicQuery] = useState('');
-  const [noteTracks, setNoteTracks] = useState<MusicCatalogTrack[]>(
-    DEFAULT_TRENDING_TRACKS,
+  const trendingTracks = useRef<MusicCatalogTrack[] | null>(null);
+  const [noteTracks, setNoteTracks] = useState<MusicCatalogTrack[] | null>(
+    null,
   );
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteError, setNoteError] = useState('');
 
   // 24h Note Viewer & Music Preview Player state
   const [viewingNote, setViewingNote] = useState<FriendNote | null>(null);
-  const [playingNoteAudio, setPlayingNoteAudio] = useState(false);
-  const [loadingNoteAudio, setLoadingNoteAudio] = useState(false);
+  const [noteAudio, setNoteAudio] = useState<{
+    trackId: string | null;
+    status: 'loading' | 'playing';
+  } | null>(null);
+  const playingNoteAudio = noteAudio?.status === 'playing';
+  const loadingNoteAudio = noteAudio?.status === 'loading';
   const [noteAudioError, setNoteAudioError] = useState('');
   const noteAudioSeqRef = useRef(0);
 
   const stopNoteAudio = useCallback(() => {
     noteAudioSeqRef.current += 1;
-    setPlayingNoteAudio(false);
-    setLoadingNoteAudio(false);
+    setNoteAudio(null);
+    setNoteAudioError('');
     Sound.removePlaybackEndListener();
     void Sound.stopPlayer().catch(() => undefined);
   }, []);
 
   const closeViewingNote = useCallback(() => {
     stopNoteAudio();
-    setNoteAudioError('');
     setViewingNote(null);
   }, [stopNoteAudio]);
 
-  const startNoteAudio = useCallback(async (note: FriendNote) => {
-    if (!note.musicTitle) return;
-    const seq = ++noteAudioSeqRef.current;
-    setNoteAudioError('');
-    setLoadingNoteAudio(true);
-    setPlayingNoteAudio(false);
-    Sound.removePlaybackEndListener();
-    await Sound.stopPlayer().catch(() => undefined);
-    try {
-      let preview = note.musicPreviewUrl?.trim() || '';
-      if (!preview) {
-        const queryText = [note.musicTitle, note.musicArtist]
-          .filter(Boolean)
-          .join(' ')
-          .trim();
-        if (queryText) {
-          const res = await api
-            .authenticated<{ items: MusicCatalogTrack[] }>(
-              `/notes/music/search?q=${encodeURIComponent(queryText)}`,
-            )
-            .catch(() => ({ items: [] as MusicCatalogTrack[] }));
-          preview =
-            res.items.find(track => track.previewUrl)?.previewUrl?.trim() || '';
+  const startNoteAudio = useCallback(
+    async (source: FriendNote | MusicCatalogTrack) => {
+      const trackId = 'id' in source ? source.id : null;
+      const seq = ++noteAudioSeqRef.current;
+      setNoteAudioError('');
+      setNoteAudio({ trackId, status: 'loading' });
+      Sound.removePlaybackEndListener();
+      await Sound.stopPlayer().catch(() => undefined);
+      try {
+        let preview = (
+          'previewUrl' in source ? source.previewUrl : source.musicPreviewUrl
+        )?.trim();
+        if (!preview && 'musicTitle' in source) {
+          const queryText = [source.musicTitle, source.musicArtist]
+            .filter(Boolean)
+            .join(' ')
+            .trim();
+          if (queryText) {
+            const res = await api
+              .authenticated<{ items: MusicCatalogTrack[] }>(
+                `/notes/music/search?q=${encodeURIComponent(queryText)}`,
+              )
+              .catch(() => ({ items: [] as MusicCatalogTrack[] }));
+            preview =
+              res.items.find(track => track.previewUrl)?.previewUrl?.trim() ||
+              '';
+          }
         }
-      }
-      if (noteAudioSeqRef.current !== seq) return;
-      if (!preview) {
-        setLoadingNoteAudio(false);
-        setNoteAudioError('Bài hát này chưa có đoạn nghe thử.');
-        return;
-      }
-      Sound.addPlaybackEndListener(() => {
-        if (noteAudioSeqRef.current === seq) {
-          setPlayingNoteAudio(false);
+        if (noteAudioSeqRef.current !== seq) return;
+        if (!preview) {
+          setNoteAudio(null);
+          setNoteAudioError('Bài hát này chưa có đoạn nghe thử.');
+          return;
         }
-      });
-      await Sound.startPlayer(preview);
-      if (noteAudioSeqRef.current !== seq) {
-        await Sound.stopPlayer().catch(() => undefined);
-        return;
+        Sound.addPlaybackEndListener(() => {
+          if (noteAudioSeqRef.current === seq) {
+            setNoteAudio(null);
+          }
+        });
+        await Sound.startPlayer(preview);
+        // A newer preview may already own the shared player.
+        if (noteAudioSeqRef.current !== seq) return;
+        setNoteAudio({ trackId, status: 'playing' });
+      } catch {
+        if (noteAudioSeqRef.current !== seq) return;
+        setNoteAudio(null);
+        setNoteAudioError('Không thể phát đoạn nhạc nghe thử.');
       }
-      setLoadingNoteAudio(false);
-      setPlayingNoteAudio(true);
-    } catch {
-      if (noteAudioSeqRef.current !== seq) return;
-      setLoadingNoteAudio(false);
-      setPlayingNoteAudio(false);
-      setNoteAudioError('Không thể phát đoạn nhạc nghe thử.');
-    }
-  }, []);
+    },
+    [],
+  );
 
   const openViewingNote = useCallback(
     (note: FriendNote) => {
@@ -620,18 +691,22 @@ export function ConversationList({
   }, []);
 
   const closeMusicPicker = useCallback(() => {
+    stopNoteAudio();
     setNotePickingMusic(false);
     setNoteMusicQuery('');
-    setNoteTracks(DEFAULT_TRENDING_TRACKS);
-  }, []);
+    setNoteTracks(trendingTracks.current);
+  }, [stopNoteAudio]);
+
+  function changeMusicQuery(queryText: string) {
+    if (noteAudio || noteAudioError) stopNoteAudio();
+    setNoteMusicQuery(queryText);
+  }
 
   const closeNoteModal = useCallback(() => {
     setNoteModalOpen(false);
-    setNotePickingMusic(false);
-    setNoteMusicQuery('');
-    setNoteTracks(DEFAULT_TRENDING_TRACKS);
+    closeMusicPicker();
     setNoteError('');
-  }, []);
+  }, [closeMusicPicker]);
 
   useEffect(() => {
     if (!active || !composing) return;
@@ -828,26 +903,26 @@ export function ConversationList({
   useEffect(() => {
     if (!notePickingMusic) return;
     const q = noteMusicQuery.trim();
-    if (!q) {
-      setNoteTracks(DEFAULT_TRENDING_TRACKS);
-      return;
-    }
+    setNoteTracks(q ? null : trendingTracks.current);
     let cancelled = false;
     const filterLocalTracks = () => {
       const lower = q.toLowerCase();
-      return DEFAULT_TRENDING_TRACKS.filter(
+      return (trendingTracks.current ?? FALLBACK_TRACKS).filter(
         t =>
           t.title.toLowerCase().includes(lower) ||
           t.artist.toLowerCase().includes(lower),
       );
     };
-    const timer = setTimeout(() => {
+    const loadTracks = () => {
       void api
         .authenticated<{ items: MusicCatalogTrack[] }>(
-          `/notes/music/search?q=${encodeURIComponent(q)}`,
+          q
+            ? `/notes/music/search?q=${encodeURIComponent(q)}`
+            : '/notes/music/search',
         )
         .then(res => {
           if (cancelled) return;
+          if (!q && res.items.length) trendingTracks.current = res.items;
           setNoteTracks(res.items.length > 0 ? res.items : filterLocalTracks());
         })
         .catch(next => {
@@ -858,7 +933,9 @@ export function ConversationList({
           }
           setNoteTracks(filterLocalTracks());
         });
-    }, 250);
+    };
+    const timer = q ? setTimeout(loadTracks, 250) : undefined;
+    if (!q) loadTracks();
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -961,9 +1038,12 @@ export function ConversationList({
     setNoteMusicArtist(myNote?.musicArtist ?? '');
     setNoteMusicUrl(myNote?.musicUrl ?? '');
     setNoteMusicPreviewUrl(myNote?.musicPreviewUrl ?? '');
-    setNotePickingMusic(false);
-    setNoteMusicQuery('');
-    setNoteTracks(DEFAULT_TRENDING_TRACKS);
+    setNoteArtwork(
+      trendingTracks.current?.find(
+        track =>
+          track.previewUrl && track.previewUrl === myNote?.musicPreviewUrl,
+      )?.artworkUrl ?? null,
+    );
     setNoteError('');
     setNoteModalOpen(true);
   }
@@ -2091,7 +2171,7 @@ export function ConversationList({
                       <TextInput
                         accessibilityLabel="Tìm kiếm nhạc"
                         autoFocus
-                        onChangeText={setNoteMusicQuery}
+                        onChangeText={changeMusicQuery}
                         placeholder="Tìm kiếm nhạc"
                         placeholderTextColor="#888e99"
                         style={styles.searchInput}
@@ -2100,10 +2180,7 @@ export function ConversationList({
                       {!!noteMusicQuery && (
                         <Pressable
                           accessibilityLabel="Xóa tìm kiếm nhạc"
-                          onPress={() => {
-                            setNoteMusicQuery('');
-                            setNoteTracks(DEFAULT_TRENDING_TRACKS);
-                          }}
+                          onPress={() => changeMusicQuery('')}
                           style={{ paddingHorizontal: 6, paddingVertical: 4 }}
                         >
                           <Text style={{ color: '#8c7662', fontSize: 18 }}>
@@ -2127,11 +2204,19 @@ export function ConversationList({
                       </Text>
                     </Pressable>
                   </View>
+                  {!!noteAudioError && (
+                    <Text style={styles.fieldError}>{noteAudioError}</Text>
+                  )}
                   <ScrollView
                     keyboardShouldPersistTaps="handled"
                     style={{ maxHeight: 320, marginTop: 10 }}
                   >
-                    {noteTracks.length === 0 ? (
+                    {noteTracks === null ? (
+                      <ActivityIndicator
+                        color="#a44b35"
+                        style={styles.emptyInline}
+                      />
+                    ) : noteTracks.length === 0 ? (
                       <View style={styles.emptyInline}>
                         <Text style={styles.empty}>
                           Không tìm thấy bài hát phù hợp.
@@ -2139,35 +2224,28 @@ export function ConversationList({
                       </View>
                     ) : (
                       noteTracks.map(track => (
-                        <Pressable
+                        <NoteTrackRow
                           key={track.id}
-                          onPress={() => {
+                          track={track}
+                          preview={
+                            noteAudio?.trackId === track.id
+                              ? noteAudio.status
+                              : undefined
+                          }
+                          onPreview={() => {
+                            if (noteAudio?.trackId === track.id)
+                              stopNoteAudio();
+                            else void startNoteAudio(track);
+                          }}
+                          onSelect={() => {
                             setNoteMusicTitle(track.title);
                             setNoteMusicArtist(track.artist);
                             setNoteMusicUrl(track.trackUrl ?? '');
                             setNoteMusicPreviewUrl(track.previewUrl ?? '');
+                            setNoteArtwork(track.artworkUrl);
                             closeMusicPicker();
                           }}
-                          style={styles.noteTrackRow}
-                        >
-                          <View style={styles.noteTrackArt}>
-                            <UiGlyph name="music" color="#a44b35" size={18} />
-                          </View>
-                          <View style={{ flex: 1 }}>
-                            <Text
-                              numberOfLines={1}
-                              style={styles.conversationName}
-                            >
-                              {track.title}
-                            </Text>
-                            <Text
-                              numberOfLines={1}
-                              style={styles.personPresence}
-                            >
-                              {track.artist}
-                            </Text>
-                          </View>
-                        </Pressable>
+                        />
                       ))
                     )}
                   </ScrollView>
@@ -2211,9 +2289,7 @@ export function ConversationList({
 
                   {noteMusicTitle ? (
                     <View style={styles.noteSelectedSongCard}>
-                      <View style={styles.noteTrackArt}>
-                        <UiGlyph name="music" color="#a44b35" size={18} />
-                      </View>
+                      <TrackArtwork uri={noteArtwork} />
                       <View style={{ flex: 1 }}>
                         <Text numberOfLines={1} style={styles.conversationName}>
                           {noteMusicTitle}
@@ -2234,6 +2310,7 @@ export function ConversationList({
                           setNoteMusicArtist('');
                           setNoteMusicUrl('');
                           setNoteMusicPreviewUrl('');
+                          setNoteArtwork(null);
                         }}
                         style={styles.noteCloseBtn}
                       >

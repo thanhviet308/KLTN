@@ -3365,6 +3365,15 @@
     max-height: var(--app-h, 100dvh);
   }
 
+  .home-shell .chat-composer-bar {
+    /* iOS keeps the home indicator inset even when --app-h ends above the keyboard. */
+    --covered-height: max(0px, 100dvh - var(--app-h, 100dvh));
+    --composer-safe-bottom: max(
+      0px,
+      env(safe-area-inset-bottom, 0px) - var(--covered-height)
+    );
+  }
+
   .home-shell .incoming-message-toast {
     top: calc(var(--app-top, 0px) + 12px + env(safe-area-inset-top, 0px));
     bottom: auto;
@@ -3810,7 +3819,7 @@
 
   .home-shell .chat-composer-bar {
     gap: 5px;
-    padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+    padding: 8px 10px calc(10px + var(--composer-safe-bottom));
     background: #fffdf9;
     border-top: 1px solid #ece2d6;
     align-items: center;
@@ -4100,7 +4109,7 @@
   }
 
   .home-shell .chat-composer-bar {
-    padding: 5px 10px calc(6px + env(safe-area-inset-bottom, 0px));
+    padding: 5px 10px calc(6px + var(--composer-safe-bottom));
     gap: 5px;
   }
 

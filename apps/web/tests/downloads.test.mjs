@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   androidBuilds,
+  desktopBuilds,
   detectPlatform,
   formatDate,
   formatSize,
-  loadWindows,
-  windowsBuild,
+  loadDesktop,
+  macUrl,
 } from '../src/features/download/releases.ts';
 
 const asset = (name, size = 1048576) => ({
@@ -20,7 +21,11 @@ test('selects mobile platforms and keeps unsupported devices on the web', () => 
   assert.equal(detectPlatform('Mozilla (Linux; Android 14)'), 'android');
   assert.equal(detectPlatform('Mozilla (iPhone; CPU iPhone OS 17)'), 'ios');
   assert.equal(detectPlatform('Mozilla (Macintosh; Intel Mac OS X)', 5), 'ios');
-  assert.equal(detectPlatform('Mozilla (Macintosh; Intel Mac OS X)'), 'web');
+  assert.equal(detectPlatform('Mozilla (Macintosh; Intel Mac OS X)'), 'macos');
+  assert.equal(
+    detectPlatform('Mozilla (iPhone; CPU iPhone OS 17 like Mac OS X)'),
+    'ios',
+  );
   assert.equal(
     detectPlatform('Mozilla (Windows NT 10.0; Win64; x64)'),
     'windows',
@@ -53,12 +58,58 @@ test('sorts published APKs numerically and never follows an arbitrary asset URL'
   assert.throws(() => androidBuilds({ assets: [asset('android.json')] }));
 });
 
-test('uses Windows package version at the build commit and separate file sizes', async (t) => {
+test('keeps the APK download code separate from v2 names and release notes', () => {
+  const { url, builds } = androidBuilds({
+    assets: [
+      { ...asset('PingPong-11.apk'), label: null },
+      {
+        ...asset('PingPong-12.apk'),
+        label: 'v2.0.0 · Nghe thử nhạc trước khi chọn',
+      },
+      { ...asset('PingPong-13.apk'), label: 'v2.0.1' },
+    ],
+  });
+  assert.match(url, /\/PingPong-13\.apk$/);
+  assert.deepEqual(
+    builds.map((build) => build.version),
+    ['2.0.1', '2.0.0', '1.0.10'],
+  );
+  assert.equal(builds[1].notes, 'Nghe thử nhạc trước khi chọn');
+  assert.equal(builds[0].notes, undefined);
+});
+
+test('only offers a Mac download for the published universal DMG', () => {
+  const windows = [asset('PingPong-Setup.exe'), asset('PingPong-Portable.exe')];
+  const dmg = asset('PingPong-macOS.dmg');
+  for (const assets of [
+    windows,
+    [...windows, asset('other.dmg')],
+    [...windows, { ...dmg, state: 'open' }],
+    [...windows, { ...dmg, size: 0 }],
+    [...windows, { ...dmg, updated_at: 'invalid' }],
+  ]) {
+    const builds = desktopBuilds({ assets });
+    assert.equal(builds.macos, null);
+    assert.equal(builds.windows.platform, 'Windows');
+  }
+  assert.equal(desktopBuilds({ assets: [dmg] }).macos.platform, 'macOS');
+  assert.throws(() => desktopBuilds({ assets: [windows[0]] }));
+  assert.equal(
+    macUrl,
+    'https://github.com/thanhviet308/KLTN/releases/download/desktop-latest/PingPong-macOS.dmg',
+  );
+});
+
+test('uses one desktop package version at the build commit and separate file sizes', async (t) => {
   const release = {
-    body: 'commit `1c2eead`.',
+    body: 'commit `1c2eead`.\n\n## Thay đổi\nSửa lỗi cuộc gọi.\nNhanh hơn.\n\n## Cài đặt\nHướng dẫn',
     assets: [
       asset('PingPong-Setup.exe', 2097152),
       asset('PingPong-Portable.exe'),
+      {
+        ...asset('PingPong-macOS.dmg', 3145728),
+        updated_at: '2026-12-22T01:00:00Z',
+      },
     ],
   };
   const calls = [];
@@ -66,11 +117,18 @@ test('uses Windows package version at the build commit and separate file sizes',
     calls.push(url);
     return Response.json(calls.length === 1 ? release : { version: '1.2.0' });
   });
-  const result = await loadWindows(new AbortController().signal);
+  const { windows: result, macos } = await loadDesktop(
+    new AbortController().signal,
+  );
+  assert.equal(calls.length, 2);
   assert.match(calls[1], /package\.json\?ref=1c2eead$/);
   assert.equal(result.version, '1.2.0');
+  assert.equal(result.notes, 'Sửa lỗi cuộc gọi.\nNhanh hơn.');
   assert.equal(formatSize(result.size), '2 MB');
   assert.equal(formatSize(result.portableSize), '1 MB');
   assert.equal(formatDate(result.date), '17/12/2026');
-  assert.throws(() => windowsBuild({ assets: [release.assets[0]] }));
+  assert.equal(macos.version, result.version);
+  assert.equal(macos.notes, result.notes);
+  assert.equal(formatSize(macos.size), '3 MB');
+  assert.equal(formatDate(macos.date), '22/12/2026');
 });

@@ -1,4 +1,4 @@
-name: Build and release PingPong Desktop (Windows)
+name: Build and release PingPong Desktop (Windows, macOS)
 
 on:
   push:
@@ -13,19 +13,37 @@ on:
         required: false
         default: 'desktop-latest'
         type: string
+      notes:
+        description: 'Nội dung thay đổi trên trang tải xuống Windows và macOS'
+        type: string
+        required: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: desktop-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  windows-installer:
-    name: windows-x64
-    runs-on: windows-latest
-    timeout-minutes: 25
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            name: windows-x64
+            script: dist:win
+            files: |
+              apps/desktop/release/PingPong-Setup.exe
+              apps/desktop/release/PingPong-Portable.exe
+          - runner: macos-latest
+            name: macos-universal
+            script: dist:mac
+            files: apps/desktop/release/PingPong-macOS.dmg
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +51,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '24.21.0'
+          node-version: '24'
           cache: npm
 
       - name: Install workspace dependencies
@@ -44,50 +62,81 @@ jobs:
           npm run typecheck --workspace=@chat/desktop
           npx eslint apps/desktop/src
 
-      - name: Package Windows NSIS installer and Portable executable
+      - name: Package desktop app
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run dist:desktop
+        run: npm run ${{ matrix.script }} --workspace=@chat/desktop
+
+      - name: Verify DMG, app signature and both Mac architectures
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=apps/desktop/release/PingPong-macOS.dmg
+          hdiutil verify "$image"
+          volume=$(mktemp -d)
+          hdiutil attach "$image" -readonly -nobrowse -mountpoint "$volume"
+          trap 'hdiutil detach "$volume"' EXIT
+          app="$volume/PingPong.app"
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/PingPong" -verify_arch arm64 x86_64
+          lipo "$app/Contents/Frameworks/Electron Framework.framework/Electron Framework" -verify_arch arm64 x86_64
 
       - name: Upload installer artifacts to workflow run
         uses: actions/upload-artifact@v4
         with:
-          name: pingpong-desktop-windows-x64
-          path: |
-            apps/desktop/release/PingPong-Setup.exe
-            apps/desktop/release/PingPong-Portable.exe
+          name: pingpong-desktop-${{ matrix.name }}
+          path: ${{ matrix.files }}
+          compression-level: 0
           if-no-files-found: error
           retention-days: 30
 
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pingpong-desktop-*
+          merge-multiple: true
+          path: installers
+
       - name: Publish to GitHub Releases (latest download URL)
         shell: bash
+        working-directory: installers
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           INPUT_TAG: ${{ inputs.tag }}
+          UPDATE_NOTES: ${{ inputs.notes }}
         run: |
           set -euo pipefail
           TAG="${INPUT_TAG:-desktop-latest}"
 
-          NOTES="Bản cài đặt ứng dụng **PingPong Desktop cho Windows (64-bit)** được đóng gói tự động từ commit \`${GITHUB_SHA:0:7}\`.
+          files=(PingPong-Setup.exe PingPong-Portable.exe PingPong-macOS.dmg)
+          for file in "${files[@]}"; do test -s "$file"; done
+
+          NOTES="Bản cài đặt **PingPong Desktop** được đóng gói từ commit \`${GITHUB_SHA:0:7}\`.
 
           - **PingPong-Setup.exe**: Trình cài đặt chuẩn Windows (tự tạo biểu tượng ngoài Màn hình chính & Start Menu).
-          - **PingPong-Portable.exe**: Bản chạy ngay không cần cài đặt."
+          - **PingPong-Portable.exe**: Bản Windows chạy ngay không cần cài đặt.
+          - **PingPong-macOS.dmg**: Bản macOS cho Apple Silicon và Intel, ký ad hoc và chưa được Apple công chứng."
+          if [[ -n "$UPDATE_NOTES" ]]; then
+            NOTES+=$'\n\n## Thay đổi\n'"$UPDATE_NOTES"
+          fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" \
-              apps/desktop/release/PingPong-Setup.exe \
-              apps/desktop/release/PingPong-Portable.exe \
-              --clobber
+            gh release upload "$TAG" "${files[@]}" --clobber
             gh release edit "$TAG" \
-              --title "PingPong Desktop cho Windows ($TAG)" \
+              --title "PingPong Desktop cho Windows và macOS ($TAG)" \
               --notes "$NOTES" \
               --latest
           else
-            gh release create "$TAG" \
-              apps/desktop/release/PingPong-Setup.exe \
-              apps/desktop/release/PingPong-Portable.exe \
+            gh release create "$TAG" "${files[@]}" \
               --target "$GITHUB_SHA" \
-              --title "PingPong Desktop cho Windows ($TAG)" \
+              --title "PingPong Desktop cho Windows và macOS ($TAG)" \
               --notes "$NOTES" \
               --latest
           fi

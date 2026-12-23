@@ -10,13 +10,21 @@ on:
       - '.github/workflows/release-android.yml'
   workflow_dispatch:
     inputs:
+      version_change:
+        description: 'Tăng phiên bản Android (patch = sửa lỗi, minor = tính năng, major = phiên bản lớn)'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: patch
       required_update:
         description: 'Bắt buộc các bản cũ cập nhật lên ít nhất bản này'
         required: true
         type: boolean
         default: false
       notes:
-        description: 'Nội dung cập nhật hiển thị trong ứng dụng'
+        description: 'Nội dung cập nhật trong ứng dụng và trên trang tải xuống'
         type: string
         required: false
 
@@ -54,6 +62,7 @@ jobs:
         run: npm ci --prefer-offline --no-audit --no-fund
       - name: Check Android
         run: |
+          node --test apps/android/scripts/release-version.test.mjs
           npm run typecheck --workspace=@chat/android
           npm test --workspace=@chat/android -- --runInBand
       - name: Configure Firebase for Android
@@ -67,12 +76,25 @@ jobs:
           fi
           umask 077
           printf '%s' "$ANDROID_GOOGLE_SERVICES_JSON" > apps/android/android/app/google-services.json
+      - name: Determine Android version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_CHANGE: ${{ inputs.version_change }}
+        run: |
+          set -euo pipefail
+          if gh release view android-latest > /dev/null 2>&1; then
+            gh release download android-latest --pattern android.json --output previous.json
+            version=$(node apps/android/scripts/release-version.mjs previous.json)
+          else
+            version=$(node apps/android/scripts/release-version.mjs)
+          fi
+          echo "VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$version" >> "$GITHUB_ENV"
       - name: Build universal APK
         working-directory: apps/android/android
         run: |
-          code=$((GITHUB_RUN_NUMBER + 1))
-          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
-          bash gradlew --no-daemon :app:assembleRelease -PpingPongVersionCode="$code"
+          bash gradlew --no-daemon :app:assembleRelease \
+            -PpingPongVersionCode="$VERSION_CODE" -PpingPongVersionName="$VERSION_NAME"
       - name: Sign and verify APK
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -107,14 +129,13 @@ jobs:
           set -euo pipefail
           tag=android-latest
           apk="PingPong-$VERSION_CODE.apk"
-          if gh release view "$tag" > /dev/null 2>&1; then
-            gh release download "$tag" --pattern android.json --output previous.json
+          if [[ -f previous.json ]]; then
             node apps/android/scripts/release-manifest.mjs previous.json
-            gh release upload "$tag" "$apk" --clobber
+            gh release upload "$tag" "$apk#$(cat apk-label.txt)" --clobber
             gh release upload "$tag" android.json --clobber
           else
             node apps/android/scripts/release-manifest.mjs
-            gh release create "$tag" "$apk" android.json --target "$GITHUB_SHA" \
+            gh release create "$tag" "$apk#$(cat apk-label.txt)" android.json --target "$GITHUB_SHA" \
               --title "PingPong cho Android" --latest=false \
               --notes "Chọn tệp PingPong có số phiên bản lớn nhất để cài đặt trên Android."
           fi

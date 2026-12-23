@@ -7,6 +7,8 @@ import {
 const repository = 'thanhviet308/KLTN';
 export const releasesPage = `https://github.com/${repository}/releases`;
 export const portableUrl = `${releasesPage}/download/desktop-latest/PingPong-Portable.exe`;
+const macFile = 'PingPong-macOS.dmg';
+export const macUrl = `${releasesPage}/download/desktop-latest/${macFile}`;
 const api = `https://api.github.com/repos/${repository}`;
 
 export function detectPlatform(userAgent: string, touchPoints = 0) {
@@ -17,11 +19,13 @@ export function detectPlatform(userAgent: string, touchPoints = 0) {
   )
     return 'ios';
   if (/Windows NT/i.test(userAgent)) return 'windows';
+  if (/Macintosh|Mac OS X/i.test(userAgent)) return 'macos';
   return 'web';
 }
 
 interface Asset {
   name: string;
+  label?: string | null;
   state: string;
   size: number;
   updated_at: string;
@@ -33,8 +37,9 @@ interface Release {
 }
 
 export interface Build {
-  platform: 'Android' | 'Windows';
+  platform: 'Android' | 'Windows' | 'macOS';
   version: string;
+  notes?: string;
   date: string;
   size: number;
 }
@@ -55,12 +60,14 @@ export function androidBuilds(release: Release) {
         !Number.isFinite(Date.parse(asset.updated_at))
       )
         return [];
-      // The Android Gradle build uses versionName 1.0.(versionCode - 1).
+      // Only legacy APKs derive their display version from the build number.
+      const label = /^v(\d+\.\d+\.\d+)(?: · (.+))?$/.exec(asset.label ?? '');
       return [
         {
           code,
           platform: 'Android' as const,
-          version: `1.0.${code - 1}`,
+          version: label?.[1] ?? `1.0.${code - 1}`,
+          notes: label?.[2],
           date: asset.updated_at,
           size: asset.size,
         },
@@ -72,26 +79,45 @@ export function androidBuilds(release: Release) {
   return { url, builds };
 }
 
-export function windowsBuild(release: Release) {
+export function desktopBuilds(release: Release, version = '') {
   const find = (name: string) =>
     release.assets.find(
       (asset) =>
         asset.name === name &&
         asset.state === 'uploaded' &&
+        Number.isSafeInteger(asset.size) &&
         asset.size > 0 &&
         Number.isFinite(Date.parse(asset.updated_at)),
     );
   const setup = find('PingPong-Setup.exe');
   const portable = find('PingPong-Portable.exe');
-  if (!setup || !portable) throw new Error('Missing Windows release');
-  return {
-    platform: 'Windows' as const,
-    size: setup.size,
-    date: setup.updated_at,
-    portableSize: portable.size,
-    version: '',
-    commit: /commit `([a-f0-9]{7,40})`/i.exec(release.body ?? '')?.[1],
-  };
+  const dmg = find(macFile);
+  const notes = release.body
+    ?.split(/^## Thay đổi[ \t]*\r?$/m)[1]
+    ?.split(/^## /m)[0]
+    .trim();
+  const windows =
+    setup && portable
+      ? {
+          platform: 'Windows' as const,
+          size: setup.size,
+          date: setup.updated_at,
+          portableSize: portable.size,
+          version,
+          notes,
+        }
+      : null;
+  const macos = dmg
+    ? {
+        platform: 'macOS' as const,
+        size: dmg.size,
+        date: dmg.updated_at,
+        version,
+        notes,
+      }
+    : null;
+  if (!windows && !macos) throw new Error('Missing desktop release');
+  return { windows, macos };
 }
 
 async function readGitHub<T>(
@@ -112,21 +138,24 @@ export async function loadAndroid(signal: AbortSignal) {
   return androidBuilds(await readGitHub<Release>(androidTagUrl, signal));
 }
 
-export async function loadWindows(signal: AbortSignal) {
-  const build = windowsBuild(
-    await readGitHub<Release>(`${api}/releases/tags/desktop-latest`, signal),
+export async function loadDesktop(signal: AbortSignal) {
+  const release = await readGitHub<Release>(
+    `${api}/releases/tags/desktop-latest`,
+    signal,
   );
-  // This tag is reused. Read the package at the build commit, not at HEAD.
-  if (build.commit) {
+  // Both installers use the same package version at the build commit.
+  const commit = /commit `([a-f0-9]{7,40})`/i.exec(release.body ?? '')?.[1];
+  let version = '';
+  if (commit) {
     const pkg = await readGitHub<{ version?: string }>(
-      `${api}/contents/apps/desktop/package.json?ref=${build.commit}`,
+      `${api}/contents/apps/desktop/package.json?ref=${commit}`,
       signal,
       true,
     ).catch(() => null);
     if (pkg?.version && /^\d+\.\d+\.\d+$/.test(pkg.version))
-      build.version = pkg.version;
+      version = pkg.version;
   }
-  return build;
+  return desktopBuilds(release, version);
 }
 
 export function formatSize(bytes: number) {

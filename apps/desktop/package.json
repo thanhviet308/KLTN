@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "start": "npm run build && electron .",
     "dev": "npm run build && electron . --dev",
-    "dist:win": "npm run build && electron-builder --win --x64"
+    "dist:win": "npm run build && electron-builder --win --x64",
+    "dist:mac": "npm run build && electron-builder --mac dmg --universal --publish never"
   },
   "build": {
     "appId": "vn.id.pingpong.desktop",
@@ -30,6 +31,20 @@
       "assets/**/*",
       "package.json"
     ],
+    "mac": {
+      "category": "public.app-category.social-networking",
+      "icon": "assets/icon.png",
+      "identity": "-",
+      "entitlements": "entitlements.mac.plist",
+      "extendInfo": {
+        "NSCameraUsageDescription": "PingPong dùng camera khi bạn gọi video.",
+        "NSMicrophoneUsageDescription": "PingPong dùng micrô khi bạn gọi hoặc ghi tin nhắn thoại.",
+        "NSLocationUsageDescription": "PingPong dùng vị trí khi bạn chọn chia sẻ vị trí trong cuộc trò chuyện."
+      }
+    },
+    "dmg": {
+      "artifactName": "PingPong-macOS.${ext}"
+    },
     "win": {
       "icon": "assets/icon.ico",
       "artifactName": "PingPong-Setup.${ext}",

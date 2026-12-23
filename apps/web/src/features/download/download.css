@@ -159,15 +159,15 @@
 }
 .dl-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
 }
 .dl-card {
   min-width: 0;
   background: #fffefd;
   border: 1px solid var(--line);
   border-radius: 24px;
-  padding: 24px 24px 12px;
+  padding: 22px 17px 10px;
   box-shadow: 0 10px 26px rgb(93 24 54 / 4%);
   display: flex;
   flex-direction: column;
@@ -178,7 +178,7 @@
   box-shadow: 0 10px 30px #d7594114;
 }
 .dl-card-head {
-  gap: 15px;
+  gap: 11px;
   margin-bottom: 22px;
   flex: 1;
 }
@@ -203,9 +203,9 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 54px;
-  height: 54px;
-  border-radius: 16px;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
 }
 .dl-os svg {
   width: 50%;
@@ -214,6 +214,14 @@
 .dl-windows {
   color: #1676cf;
   background: #e8f3ff;
+}
+.dl-macos {
+  color: #34465f;
+  background: #eaf0f6;
+}
+.dl-macos svg {
+  width: 62%;
+  height: 62%;
 }
 .dl-android {
   color: #128a52;
@@ -331,6 +339,11 @@
 .dl-dialog ol {
   padding-left: 22px;
 }
+.downloads .dl-dialog p a {
+  display: inline;
+  color: var(--accent);
+  text-decoration: underline;
+}
 .dl-dialog .dl-safari {
   list-style: none;
   padding: 0;
@@ -378,17 +391,51 @@
   padding: 0;
   list-style: none;
 }
-.dl-history li {
+.dl-history li,
+.dl-history-title {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.dl-history li {
   justify-content: space-between;
-  gap: 6px;
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
+.dl-dialog .dl-history li + li {
+  margin-top: 0;
+}
+.dl-history-title {
+  color: var(--ink);
+}
 .dl-history span {
   font-size: 13px;
+}
+.dl-history .dl-latest {
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #166447;
+  background: #e5f5ee;
+  font-size: 11px;
+  font-weight: 700;
+}
+.dl-history li p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+.downloads .dl-history-more {
+  width: 100%;
+  margin-top: 8px;
+  background: #f8edf2;
+  border-radius: 12px;
+  color: var(--ink);
+}
+.downloads .dl-history-more:hover {
+  background: #f2dee8;
 }
 @media (min-width: 901px) {
   .dl-footer {
@@ -413,6 +460,28 @@
   }
   .dl-hero p {
     margin: 24px 0 22px;
+  }
+}
+@media (min-width: 1161px) and (max-width: 1300px) {
+  .downloads .dl-wrap {
+    width: 94%;
+  }
+  .dl-grid {
+    gap: 12px;
+  }
+  .dl-card {
+    padding-inline: 14px;
+  }
+  .dl-card h3 {
+    font-size: 19px;
+  }
+  .dl-meta {
+    font-size: 12px;
+  }
+}
+@media (max-width: 1160px) {
+  .dl-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 1050px) {
@@ -537,6 +606,15 @@
   }
   .dl-dialog {
     padding: 16px 20px 20px;
+  }
+}
+@media (max-width: 480px) {
+  .dl-guide-options {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .dl-history li > span {
+    flex-basis: 100%;
   }
 }
 @media (max-width: 370px) {
