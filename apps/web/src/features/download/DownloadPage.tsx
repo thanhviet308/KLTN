@@ -401,6 +401,13 @@ export default function DownloadPage() {
                 <span className="dl-file" role="status">
                   Đang tìm bản DMG…
                 </span>
+              ) : desktop.data === null ? (
+                <a
+                  className="dl-file"
+                  href={`${releasesPage}/tag/desktop-latest`}
+                >
+                  Xem trên GitHub <ArrowUpRight size={16} />
+                </a>
               ) : (
                 <a className="dl-file" href="/">
                   Dùng bản web <ArrowUpRight size={15} />

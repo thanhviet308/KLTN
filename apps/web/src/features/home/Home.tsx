@@ -12,14 +12,7 @@ import '../games/games.css';
 import { UnfriendDialog } from './UnfriendDialog';
 import { SessionsPanel } from '../workspace/WorkspacePanels';
 import { useEffect, useRef, useState } from 'react';
-import {
-  Clock,
-  Download,
-  LogOut,
-  MonitorSmartphone,
-  ShieldCheck,
-  UserCog,
-} from 'lucide-react';
+import { Clock, Download, LogOut, ShieldCheck, UserCog } from 'lucide-react';
 import * as api from '../../lib/api';
 import { badgeEnabled, isStandalone, syncBadge } from '../../lib/pwa';
 import { acquireChatSocket } from '../../lib/realtime';
@@ -663,21 +656,6 @@ export function Home({
                   )}
                 </button>
               )}
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setAccountOpen(false);
-                  setSessionsOpen(true);
-                }}
-              >
-                <MonitorSmartphone
-                  size={18}
-                  strokeWidth={1.8}
-                  aria-hidden="true"
-                />
-                Thiết bị đăng nhập
-              </button>
               {onAdmin && (
                 <button
                   type="button"

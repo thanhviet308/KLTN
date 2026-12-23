@@ -21,8 +21,10 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { ReportsModule } from './modules/reports/reports.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { WorkspaceModule } from './modules/workspace/workspace.module';
+import { ReleasesController } from './modules/releases/releases.controller';
 
 @Module({
+  controllers: [ReleasesController],
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,

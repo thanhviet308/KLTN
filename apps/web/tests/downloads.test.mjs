@@ -6,6 +6,7 @@ import {
   detectPlatform,
   formatDate,
   formatSize,
+  loadAndroid,
   loadDesktop,
   macUrl,
 } from '../src/features/download/releases.ts';
@@ -15,6 +16,50 @@ const asset = (name, size = 1048576) => ({
   size,
   updated_at: '2026-12-16T19:20:00Z',
   state: 'uploaded',
+});
+
+test('uses PingPong release metadata without requiring browser GitHub quota', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push(url);
+    assert.equal(options.credentials, 'omit');
+    if (url === '/api/v1/releases/android')
+      return Response.json({
+        assets: [{ ...asset('PingPong-12.apk'), label: 'v2.0.0' }],
+      });
+    return Response.json({
+      version: '1.2.3',
+      body: 'commit `1742b77`',
+      assets: [
+        asset('PingPong-Setup.exe'),
+        asset('PingPong-Portable.exe'),
+        asset('PingPong-macOS.dmg'),
+      ],
+    });
+  });
+  const { signal } = new AbortController();
+  assert.equal((await loadAndroid(signal)).builds[0].version, '2.0.0');
+  const desktop = await loadDesktop(signal);
+  assert.equal(desktop.windows.version, '1.2.3');
+  assert.equal(desktop.macos.version, '1.2.3');
+  assert.deepEqual(calls, [
+    '/api/v1/releases/android',
+    '/api/v1/releases/desktop',
+  ]);
+});
+
+test('falls back to the public GitHub release when the API has no cached version', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === '/api/v1/releases/android')
+      return new Response(null, { status: 503 });
+    assert.equal(
+      url,
+      'https://api.github.com/repos/thanhviet308/KLTN/releases/tags/android-latest',
+    );
+    return Response.json({ assets: [asset('PingPong-11.apk')] });
+  });
+  const release = await loadAndroid(new AbortController().signal);
+  assert.match(release.url, /PingPong-11\.apk$/);
 });
 
 test('selects mobile platforms and keeps unsupported devices on the web', () => {

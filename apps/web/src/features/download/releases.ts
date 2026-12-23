@@ -33,6 +33,7 @@ interface Asset {
 
 interface Release {
   body?: string;
+  version?: string;
   assets: Asset[];
 }
 
@@ -120,13 +121,14 @@ export function desktopBuilds(release: Release, version = '') {
   return { windows, macos };
 }
 
-async function readGitHub<T>(
+async function readJson<T>(
   url: string,
   signal: AbortSignal,
   raw = false,
 ): Promise<T> {
   const response = await fetch(url, {
     signal,
+    credentials: 'omit',
     referrerPolicy: 'no-referrer',
     headers: raw ? { Accept: 'application/vnd.github.raw+json' } : {},
   });
@@ -134,20 +136,42 @@ async function readGitHub<T>(
   return response.json();
 }
 
+async function readRelease(
+  platform: 'android' | 'desktop',
+  signal: AbortSignal,
+) {
+  try {
+    const release = await readJson<Release>(
+      `/api/v1/releases/${platform}`,
+      AbortSignal.any([signal, AbortSignal.timeout(5500)]),
+    );
+    if (!Array.isArray(release.assets)) throw new Error('Invalid release');
+    return release;
+  } catch (error) {
+    if (signal.aborted) throw error;
+    // Also works while the web and API deployments are on different revisions.
+    return readJson<Release>(
+      platform === 'android'
+        ? androidTagUrl
+        : `${api}/releases/tags/desktop-latest`,
+      signal,
+    );
+  }
+}
+
 export async function loadAndroid(signal: AbortSignal) {
-  return androidBuilds(await readGitHub<Release>(androidTagUrl, signal));
+  return androidBuilds(await readRelease('android', signal));
 }
 
 export async function loadDesktop(signal: AbortSignal) {
-  const release = await readGitHub<Release>(
-    `${api}/releases/tags/desktop-latest`,
-    signal,
-  );
+  const release = await readRelease('desktop', signal);
+  if (typeof release.version === 'string')
+    return desktopBuilds(release, release.version);
   // Both installers use the same package version at the build commit.
   const commit = /commit `([a-f0-9]{7,40})`/i.exec(release.body ?? '')?.[1];
   let version = '';
   if (commit) {
-    const pkg = await readGitHub<{ version?: string }>(
+    const pkg = await readJson<{ version?: string }>(
       `${api}/contents/apps/desktop/package.json?ref=${commit}`,
       signal,
       true,
