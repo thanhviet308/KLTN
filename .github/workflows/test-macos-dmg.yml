@@ -1,0 +1,81 @@
+name: Test published PingPong macOS DMG
+on:
+  push:
+    branches: ['test/macos-dmg-1-0-0-99c618f6']
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    name: PingPong 1.0.0 on ${{ matrix.arch }}
+    timeout-minutes: 12
+    env:
+      EXPECTED_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/mac-test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Download the released DMG and verify its exact digest
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          echo "macOS $(sw_vers -productVersion), $(uname -m)" >> "$GITHUB_STEP_SUMMARY"
+          curl --fail --location --proto '=https' --retry 2 --max-time 180 --output PingPong.dmg \
+            'https://github.com/thanhviet308/KLTN/releases/download/desktop-latest/PingPong-macOS.dmg'
+          echo '99c618f6c0c66b96f046f701fe04dc6a63b181f79f4a47d1b33cc4d01d317e0d  PingPong.dmg' | shasum -a 256 -c -
+          hdiutil verify PingPong.dmg
+      - name: Install the app into a temporary directory and verify its signature
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          mount=$(mktemp -d)
+          hdiutil attach PingPong.dmg -readonly -nobrowse -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
+          ditto "$mount/PingPong.app" PingPong.app
+          codesign --verify --deep --strict PingPong.app
+          lipo PingPong.app/Contents/MacOS/PingPong -verify_arch arm64 x86_64
+          lipo 'PingPong.app/Contents/Frameworks/Electron Framework.framework/Electron Framework' -verify_arch arm64 x86_64
+          test "$(plutil -extract CFBundleShortVersionString raw PingPong.app/Contents/Info.plist)" = 1.0.0
+      - name: Report Gatekeeper assessment separately from runtime tests
+        id: policy
+        working-directory: ${{ runner.temp }}
+        run: |
+          spctl --status | tee -a "$GITHUB_STEP_SUMMARY" || true
+          if spctl --assess --type execute --verbose=2 PingPong.app; then
+            echo 'accepted=yes' >> "$GITHUB_OUTPUT"
+            echo 'Gatekeeper assessment accepted the app.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'accepted=no' >> "$GITHUB_OUTPUT"
+            echo 'Gatekeeper did not approve the app. Check signing and notarization.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Gatekeeper did not approve this build
+        if: steps.policy.outputs.accepted == 'no'
+        run: echo "::warning::The downloaded app may be blocked on first launch."
+      - name: Prepare isolated UI test
+        working-directory: .github/mac-test
+        run: npm install --prefix "$PWD" --no-save --no-audit --no-fund --ignore-scripts playwright-core@1.55.1
+      - name: Launch packaged PingPong, interact with its login UI and relaunch
+        working-directory: .github/mac-test
+        timeout-minutes: 4
+        run: node login.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: login-${{ matrix.arch }}
+          path: .github/mac-test/login-*.png
+          if-no-files-found: warn
+          retention-days: 3
