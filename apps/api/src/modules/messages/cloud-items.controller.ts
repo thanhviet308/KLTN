@@ -24,6 +24,7 @@ import {
 } from '../database/message-encryption';
 import { attachmentUsage, cloudAccess } from '../conversations/cloud-storage';
 import { ConversationsService } from '../conversations/conversations.service';
+import { RealtimeEvents } from '../realtime/realtime-events.module';
 
 @Controller('cloud')
 export class CloudItemsController {
@@ -31,6 +32,7 @@ export class CloudItemsController {
     @Inject(DataSource) private readonly db: DataSource,
     @Inject(ConversationsService)
     private readonly conversations: ConversationsService,
+    @Inject(RealtimeEvents) private readonly events: RealtimeEvents,
   ) {}
 
   @Get('folders')
@@ -165,7 +167,7 @@ export class CloudItemsController {
     @Param('id', new DatabaseIdPipe()) id: string,
   ) {
     const cloud = await this.conversations.cloud(user.id);
-    return this.db.transaction(async (manager) => {
+    const result = await this.db.transaction(async (manager) => {
       await manager.query(
         "EXEC sp_getapplock @Resource=@0,@LockMode='Exclusive',@LockOwner='Transaction'",
         ['media-quota:' + user.id],
@@ -197,5 +199,7 @@ export class CloudItemsController {
       );
       return { success: true };
     });
+    this.events.requestSearchIndex(id);
+    return result;
   }
 }

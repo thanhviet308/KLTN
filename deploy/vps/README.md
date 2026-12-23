@@ -16,6 +16,12 @@ Tạo schema trong một database SQL Server trống bằng migration foundation
 
 Sau khi chuyển hệ quản trị, cả hai slot blue-green phải dùng cùng database. Script deploy kiểm tra migration và readiness trước khi chuyển Nginx. Nếu đã có ghi mới vào SQL Server, cần đối soát dữ liệu trước khi quay về phiên bản ghi PostgreSQL.
 
+## Chỉ mục tìm kiếm và lịch sử đăng nhập
+
+- Migration `CompactSearch1796947200000` rút gọn JSON trong `message_search_index` khi mọi mã băm đã có trong `message_search_tokens`. Giá trị `[]` đánh dấu tin nhắn đã được xử lý, kể cả tin chỉ có dấu câu. API cũ vẫn có thể ghi JSON khi chuyển slot. Migration cũng mở rộng chỉ mục hiện có trên `attachments` để tính dung lượng theo người gửi và cuộc trò chuyện.
+- API lập chỉ mục sau khi giao dịch ghi tin nhắn hoàn tất, tối đa 100 tin mỗi lô. Khi khởi động và mỗi phút, API rà soát các tin còn thiếu. Nếu gặp `SEARCH_INDEX_FAILED`, kiểm tra kết nối SQL và bộ khóa mã hóa đang dùng, kể cả các phiên bản khóa cũ.
+- Mỗi giờ, mỗi tiến trình API dọn tối đa 500 refresh token đã dùng hơn 30 ngày trước, chỉ với phiên đã hết hạn hoặc bị thu hồi hơn 30 ngày. Bản ghi cấp gần nhất của mỗi phiên được giữ cho trang quản trị. Việc quay lại bản API cũ không khôi phục các bản ghi đã dọn. Sao lưu SQL Server trước khi triển khai nếu cần giữ lịch sử này lâu hơn.
+
 ## Tệp trong đoạn chat
 
 API lưu ảnh/tệp/bản ghi âm vào volume `chat_files` tại `/app/storage/chat`;

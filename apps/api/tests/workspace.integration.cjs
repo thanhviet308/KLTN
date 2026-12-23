@@ -1,7 +1,7 @@
 // Run only against a disposable database: WORKSPACE_TEST_DATABASE_URL=... node --test ...
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { randomUUID } = require('node:crypto');
+const { randomBytes, randomUUID } = require('node:crypto');
 require('reflect-metadata');
 const { DataSource } = require('typeorm');
 const { typeormOptions } = require('../dist/modules/database/typeorm-options');
@@ -20,6 +20,12 @@ const {
   Friendship,
 } = require('../dist/modules/database/entities/friendship.entity');
 const { Session } = require('../dist/modules/database/entities/session.entity');
+const {
+  RefreshTokenCleanup,
+} = require('../dist/modules/auth/refresh-token-cleanup');
+const {
+  CompactSearch1796947200000,
+} = require('../dist/modules/database/migrations-sqlserver/1796947200000-compact-search');
 const code = (expected) => (error) => error.getResponse().code === expected;
 
 test(
@@ -150,7 +156,8 @@ test(
         send(owner, 'Bad mention', [outsider.id]),
         code('MENTION_UNAVAILABLE'),
       );
-      await workspace.indexBatch();
+      assert.equal(await workspace.indexBatch([message.id]), 1);
+      assert.equal(await workspace.indexBatch([message.id]), 0);
       assert.equal(
         (await workspace.search(peer.id, { query: 'chao gioi', limit: 20 }))
           .items[0].id,
@@ -165,12 +172,43 @@ test(
         message.id,
       ]);
       assert.match(stored.body, /^enc:v1:/);
-      const [indexed] = await db.query(
-        'SELECT tokens FROM message_search_index WHERE message_id=@0',
+      const marker = async () => {
+        const [indexed] = await db.query(
+          'SELECT tokens FROM message_search_index WHERE message_id=@0',
+          [message.id],
+        );
+        return JSON.parse(indexed.tokens);
+      };
+      assert.deepEqual(await marker(), []);
+      const tokens = await db.query(
+        'SELECT token_hash FROM message_search_tokens WHERE message_id=@0',
         [message.id],
       );
-      assert.ok(
-        JSON.parse(indexed.tokens).every((t) => /^[a-f0-9]{64}$/.test(t)),
+      assert.ok(tokens.length > 0);
+      assert.ok(tokens.every((t) => /^[a-f0-9]{64}$/.test(t.token_hash)));
+      const compact = new CompactSearch1796947200000();
+      await compact.down(db);
+      assert.deepEqual(
+        new Set(await marker()),
+        new Set(tokens.map((t) => t.token_hash)),
+      );
+      const extra = randomBytes(32).toString('hex');
+      const legacy = await marker();
+      const setMarker = (hashes) =>
+        db.query(
+          'UPDATE message_search_index SET tokens=@1 WHERE message_id=@0',
+          [message.id, JSON.stringify(hashes)],
+        );
+      await setMarker([...legacy, extra]);
+      await compact.up(db);
+      assert.deepEqual(await marker(), [...legacy, extra]);
+      await setMarker(legacy);
+      await compact.up(db);
+      assert.deepEqual(await marker(), []);
+      assert.equal(
+        (await workspace.search(peer.id, { query: 'chao gioi', limit: 20 }))
+          .items[0].id,
+        message.id,
       );
       await assert.rejects(
         workspace.pin(outsider.id, conversationId, message.id, false),
@@ -327,7 +365,27 @@ test(
         ),
         code('FORWARD_SOURCE_CHANGED'),
       );
-      await workspace.indexBatch();
+      // Other integration suites may share this DB with different test keys.
+      // Exercise a multi-message batch larger than nvarchar(4000).
+      const { message: punctuation } = await send(owner, '!!!');
+      const { message: longText } = await send(
+        owner,
+        Array.from({ length: 80 }, (_, i) => 'word' + i).join(' '),
+      );
+      const batch = [
+        message.id,
+        forwarded.message.id,
+        secondPin.id,
+        punctuation.id,
+        longText.id,
+      ];
+      assert.equal(await workspace.indexBatch(batch), batch.length);
+      assert.equal(await workspace.indexBatch(batch), 0);
+      const [longIndex] = await db.query(
+        'SELECT COUNT(*) AS total FROM message_search_tokens WHERE message_id=@0',
+        [longText.id],
+      );
+      assert.equal(longIndex.total, 80);
       assert.equal(
         (await workspace.search(peer.id, { query: 'changed', limit: 20 })).items
           .length,
@@ -338,6 +396,7 @@ test(
         deviceName: 'Test browser',
         expiresAt: new Date(Date.now() + 60000),
       });
+      await verifyTokenRetention(db, outsider.id);
       assert.equal(
         (await accounts.sessions(peer.id, session.id)).items[0].current,
         true,
@@ -510,3 +569,44 @@ test(
     }
   },
 );
+
+async function verifyTokenRetention(db, userId) {
+  const cleanup = new RefreshTokenCleanup(db);
+  const ids = [];
+  for (const [expiry, revoked] of [
+    [5, null],
+    [5, -2],
+    [5, -35],
+    [-35, null],
+  ]) {
+    const id = randomUUID();
+    ids.push(id);
+    await db.query(
+      `
+      DECLARE @now datetimeoffset = SYSDATETIMEOFFSET();
+      INSERT INTO sessions(id, user_id, created_at, expires_at, revoked_at)
+      VALUES (@0, @1, DATEADD(day,-50,@now), DATEADD(day,@2,@now), DATEADD(day,CAST(@3 AS int),@now));
+      INSERT INTO session_refresh_tokens(session_id, token_hash, created_at, expires_at, consumed_at)
+      VALUES (@0, @4, DATEADD(day,-50,@now), DATEADD(day,@2,@now), DATEADD(day,-45,@now)),
+             (@0, @5, DATEADD(day,-45,@now), DATEADD(day,@2,@now), NULL)`,
+      [
+        id,
+        userId,
+        expiry,
+        revoked,
+        randomBytes(32).toString('hex'),
+        randomBytes(32).toString('hex'),
+      ],
+    );
+  }
+  await cleanup.prune();
+  await cleanup.prune();
+  for (const [i, id] of ids.entries()) {
+    const rows = await db.query(
+      'SELECT consumed_at FROM session_refresh_tokens WHERE session_id=@0',
+      [id],
+    );
+    assert.equal(rows.length, i < 2 ? 2 : 1);
+    assert.ok(rows.some((row) => row.consumed_at === null));
+  }
+}

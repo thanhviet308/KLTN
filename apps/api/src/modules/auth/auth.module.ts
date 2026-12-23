@@ -13,6 +13,7 @@ import { RealtimeEventsModule } from '../realtime/realtime-events.module';
 import { RegistrationService } from './registration.service';
 import { VerificationMailService } from './verification-mail.service';
 import { PasswordResetService } from './password-reset.service';
+import { RefreshTokenCleanup } from './refresh-token-cleanup';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { PasswordResetService } from './password-reset.service';
   ],
   controllers: [AuthController],
   providers: [
+    RefreshTokenCleanup,
     PasswordResetService,
     RegistrationService,
     VerificationMailService,

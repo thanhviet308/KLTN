@@ -69,10 +69,15 @@ function fail(code: string, status = 404): never {
   throw new HttpException({ code, message: code }, status);
 }
 
+const INDEX_BATCH_SIZE = 100;
+
 @Injectable()
 export class WorkspaceService implements OnModuleInit, OnModuleDestroy {
-  private timer?: ReturnType<typeof setInterval>;
-  private indexing = false;
+  private recovery?: NodeJS.Timeout;
+  private timer?: NodeJS.Timeout;
+  private readonly pending = new Set<string>();
+  private recovering = false;
+  private running = false;
   private readonly logger = new Logger(WorkspaceService.name);
   constructor(
     @Inject(DataSource) private readonly db: DataSource,
@@ -82,57 +87,88 @@ export class WorkspaceService implements OnModuleInit, OnModuleDestroy {
     @Inject(RealtimeEvents) private readonly events: RealtimeEvents,
   ) {}
   onModuleInit() {
-    this.timer = setInterval(() => {
-      void this.indexBatch().catch(() =>
-        this.logger.error('SEARCH_INDEX_FAILED'),
-      );
-    }, 2000);
-    this.timer.unref();
+    // Only queue IDs after commit. A periodic sweep covers restarts, missed
+    // events and overflow without polling the entire history on each send.
+    this.events.onSearchIndex((id) => {
+      if (this.pending.size < 1000) this.pending.add(id);
+      else this.recovering = true;
+      this.schedule();
+    });
+    const recover = () => {
+      this.recovering = true;
+      this.schedule();
+    };
+    this.recovery = setInterval(recover, 60_000).unref();
+    recover();
   }
   onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+    this.events.onSearchIndex(undefined);
+    clearInterval(this.recovery);
+    this.recovery = undefined;
+    clearTimeout(this.timer);
+    this.pending.clear();
   }
-  async indexBatch() {
-    if (this.indexing) return;
-    this.indexing = true;
+  private schedule() {
+    if (!this.recovery || this.running || this.timer) return;
+    this.timer = setTimeout(() => void this.flush(), 250).unref();
+  }
+  private async flush() {
+    this.timer = undefined;
+    this.running = true;
+    const sweep = this.recovering;
+    this.recovering = false;
+    const ids = sweep
+      ? undefined
+      : [...this.pending].slice(0, INDEX_BATCH_SIZE);
+    for (const id of ids ?? []) this.pending.delete(id);
     try {
-      await this.db.transaction(async (manager) => {
-        const rows: { id: string; conversation_id: string; body: string }[] =
-          await manager.query(
-            `SELECT TOP (100) m.id, m.conversation_id, COALESCE(m.edited_body, m.body) AS body
+      const count = await this.indexBatch(ids);
+      if (sweep && count === INDEX_BATCH_SIZE) this.recovering = true;
+    } catch {
+      this.logger.error('SEARCH_INDEX_FAILED');
+    } finally {
+      this.running = false;
+      if (this.pending.size || this.recovering) this.schedule();
+    }
+  }
+  async indexBatch(ids?: string[]) {
+    return this.db.transaction(async (manager) => {
+      const rows: { id: string; conversation_id: string; body: string }[] =
+        await manager.query(
+          `SELECT TOP (${INDEX_BATCH_SIZE}) m.id, m.conversation_id, COALESCE(m.edited_body, m.body) AS body
            FROM messages m WITH (UPDLOCK, ROWLOCK, READPAST)
+           ${ids ? "JOIN OPENJSON(@0) WITH (id uniqueidentifier '$') q ON q.id = m.id" : ''}
            WHERE m.type = 'text' AND m.deleted_at IS NULL
              AND NOT EXISTS (SELECT 1 FROM message_search_index i WHERE i.message_id = m.id)
            ORDER BY m.id`,
-          );
-        for (const row of rows) {
-          const tokens = searchTokens(decryptMessageText(row.body));
-          const tokensJson = JSON.stringify(tokens);
-          await manager.query(
-            `IF NOT EXISTS (SELECT 1 FROM message_search_index WITH (UPDLOCK, HOLDLOCK) WHERE message_id = @0)
-               INSERT INTO message_search_index(message_id, tokens) VALUES (@0, @1)`,
-            [row.id, tokensJson],
-          );
-          if (tokens.length) {
-            await manager.query(
-              `INSERT INTO message_search_tokens(conversation_id, token_hash, message_id)
-               SELECT @0, CAST(j.[value] AS char(64)), @1
-               FROM OPENJSON(@2) j
-               WHERE LEN(j.[value]) = 64
-                 AND NOT EXISTS (
-                   SELECT 1 FROM message_search_tokens t
-                   WHERE t.conversation_id = @0
-                     AND t.token_hash = CAST(j.[value] AS char(64))
-                     AND t.message_id = @1
-                 )`,
-              [row.conversation_id, row.id, tokensJson],
-            );
-          }
-        }
-      });
-    } finally {
-      this.indexing = false;
-    }
+          ids ? [JSON.stringify(ids)] : [],
+        );
+      if (!rows.length) return 0;
+      const batch = rows.map(({ id, conversation_id, body }) => ({
+        id,
+        conversation_id,
+        tokens: searchTokens(decryptMessageText(body)),
+      }));
+      // Locked message rows serialize edits and workers. Keep a marker even
+      // for punctuation-only messages, but persist each hash only once.
+      await manager.query(
+        `INSERT INTO message_search_index(message_id, tokens)
+           SELECT id, N'[]' FROM OPENJSON(@0) WITH (id uniqueidentifier);
+           INSERT INTO message_search_tokens(conversation_id, token_hash, message_id)
+           SELECT b.conversation_id, j.token_hash, b.id
+           FROM OPENJSON(@0) WITH (
+             id uniqueidentifier, conversation_id uniqueidentifier, tokens nvarchar(max) AS JSON
+           ) b
+           CROSS APPLY OPENJSON(b.tokens) WITH (token_hash char(64) '$') j
+           WHERE NOT EXISTS (
+             SELECT 1 FROM message_search_tokens t
+             WHERE t.conversation_id = b.conversation_id AND t.message_id = b.id
+               AND t.token_hash = j.token_hash
+           )`,
+        [JSON.stringify(batch)],
+      );
+      return rows.length;
+    });
   }
   async search(actorId: string, input: SearchMessagesDto) {
     const tokens = searchTokens(input.query).slice(0, 12);

@@ -60,6 +60,13 @@ export class RealtimeEvents {
   }
   private listener?: (event: ChatEvent) => void;
   private pushListener?: (event: ChatEvent) => void;
+  private searchListener?: (messageId: string) => void;
+  onSearchIndex(listener?: (messageId: string) => void) {
+    this.searchListener = listener;
+  }
+  requestSearchIndex(messageId: string) {
+    this.searchListener?.(messageId);
+  }
   onPush(listener?: (event: ChatEvent) => void) {
     this.pushListener = listener;
   }
@@ -133,6 +140,12 @@ export class RealtimeEvents {
 
   // Call only after commit. A delivery failure must not undo a durable write.
   publish(event: ChatEvent) {
+    if (
+      event.messageId &&
+      (event.name === 'message:created' || event.name === 'message:updated') &&
+      (event.payload as { type?: string } | null)?.type === 'text'
+    )
+      this.requestSearchIndex(event.messageId);
     try {
       this.listener?.(event);
       this.pushListener?.(event);

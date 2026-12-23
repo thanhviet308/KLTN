@@ -232,7 +232,9 @@ test(
       };
       const billing = new BusinessService(db, { get: (k) => config[k] });
       const plans = new CloudBillingController(db, billing);
-      const library = new CloudItemsController(db, cs);
+      const library = new CloudItemsController(db, cs, {
+        requestSearchIndex() {},
+      });
       await assert.rejects(library.create(owner, 'Work'));
       await assert.rejects(plans.order(owner, 'lite_monthly'));
       await assert.rejects(billing.order(owner, 'plus_monthly'));
